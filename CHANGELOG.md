@@ -3,15 +3,18 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 0.7.0 (2026-12-10)
+
+Includes Bunker 1.16.4.
 
 ### Changed
 
-- **Windows build is two files:** the web builder and the offline builder now give `NierReincarnation.exe` (the launcher) and `NierReincarnation.pak` (your game data). Keep them in one folder. Windows Defender flagged the single large EXE on some computers. Existing one-file EXEs keep working. After the next update, a one-file install becomes two files the first time it starts.
+- **The Windows build is two files.** The web builder and the offline builder now give `NierReincarnation.exe` (the launcher) and `NierReincarnation.pak` (your game data). Keep them in one folder and under the same name. Windows Defender flagged the single large EXE on some computers.
+- **Existing installs keep working.** After this update, a one-file install becomes two files the first time it starts.
 
 ### Fixed
 
-- **Windows:** the EXE's properties now say what it is: product re[in]comp, its version and description. They were empty, which is one of the things that can make an antivirus distrust a file.
+- **Windows:** the EXE's properties now say what it is: product re[in]comp, its version and description.
 
 ## 0.6.6 (2026-12-10)
 
