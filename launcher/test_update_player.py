@@ -48,6 +48,25 @@ class InstallUpdateTest(unittest.TestCase):
         self.assertFalse(self.error_log.exists())
         restart.assert_called_once_with([self.exe, "-launcher"], cwd=self.folder)
 
+    def test_two_file_player_stays_two_files(self):
+        import struct
+        package = b"payload" + b'{"format":1}'
+        package += b"BUNKER.WINDOWS.1" + struct.pack("<IQ", 12, 7)
+        self.stage.write_bytes(b"new launcher" + package)
+        current = self.exe.with_suffix(".pak")
+        current.write_bytes(b"old data")
+        with patch("update_player.subprocess.Popen"):
+            self.apply()
+        self.assertEqual(self.exe.read_bytes(), b"new launcher")
+        self.assertEqual(current.read_bytes(), package)
+        self.assertFalse(self.stage.parent.exists())
+
+    def test_one_file_player_stays_one_file(self):
+        with patch("update_player.subprocess.Popen"):
+            self.apply()
+        self.assertEqual(self.exe.read_bytes(), b"verified update")
+        self.assertFalse(self.exe.with_suffix(".pak").exists())
+
     def test_permanent_failure_restores_old_player(self):
         import ctypes
         rename = os.rename

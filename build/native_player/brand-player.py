@@ -1,4 +1,4 @@
-"""Embed the original Android app icon in local Windows executables."""
+"""Embed the original Android app icon in local Windows executables, and the launcher's version information."""
 import argparse
 import ctypes as ct
 from ctypes import wintypes as wt
@@ -9,10 +9,9 @@ import struct
 import tempfile
 import zipfile
 
-from PIL import Image
-
 
 def icon_images(apk):
+    from PIL import Image  # only the icons need Pillow
     with zipfile.ZipFile(apk) as source:
         images = {}
         for density in ('ldpi', 'mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'):
@@ -28,7 +27,37 @@ def icon_images(apk):
     return result
 
 
-def embed(executable, images):
+def version_resource(version, name='reincomp.exe'):
+    """A VS_VERSIONINFO resource naming re[in]comp VERSION ("0.6.6"), so the EXE's properties say what it is."""
+    numbers = ([int(part) for part in version.split('.')] + [0, 0, 0, 0])[:4]
+    if any(not 0 <= n <= 0xffff for n in numbers):
+        raise ValueError(f'Unexpected version {version!r}')
+    def block(key, value=b'', text=False, children=b''):
+        # wLength, wValueLength (characters for text, bytes otherwise), wType, the key, then the value and the
+        # children, each starting on a 32-bit boundary.
+        head = key.encode('utf-16-le') + b'\0\0'
+        head += b'\0' * (-(6 + len(head)) % 4)
+        body = value + b'\0' * (-len(value) % 4) if children else value
+        size = 6 + len(head) + len(body) + len(children)
+        packed = struct.pack('<3H', size, len(value) // 2 if text else len(value), int(text)) + head + body + children
+        return packed + b'\0' * (-len(packed) % 4)
+    def string(key, value):
+        return block(key, (value + '\0').encode('utf-16-le'), text=True)
+    packed = numbers[0] << 16 | numbers[1], numbers[2] << 16 | numbers[3]
+    # VS_FIXEDFILEINFO: signature, structure version, file and product versions, flags, VOS_NT_WINDOWS32, VFT_APP.
+    fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, *packed, *packed, 0x3f, 0, 0x40004, 1, 0, 0, 0)
+    dotted = '.'.join(map(str, numbers))
+    strings = block('040904B0', children=b''.join(string(key, value) for key, value in (
+        ('CompanyName', 're[in]comp'), ('FileDescription', 're[in]comp launcher'), ('FileVersion', dotted),
+        ('InternalName', Path(name).stem), ('LegalCopyright', 'MIT License. Copyright (c) 2026 veritr1x'),
+        ('OriginalFilename', name), ('ProductName', 're[in]comp'), ('ProductVersion', version))))
+    translation = block('VarFileInfo', children=block('Translation', struct.pack('<2H', 0x409, 1200)))
+    return block('VS_VERSION_INFO', fixed, children=block('StringFileInfo', children=strings) + translation)
+
+
+def embed(executable, images, version=None):
+    """Embed IMAGES as EXECUTABLE's icons. With VERSION, an executable that has no version information (the
+    launcher; Unity's player keeps its own) also gets re[in]comp's."""
     kernel = ct.WinDLL('kernel32', use_last_error=True)
     def api(name, result, *args):
         proc = getattr(kernel, name)
@@ -44,6 +73,7 @@ def embed(executable, images):
     names = api('EnumResourceNamesW', wt.BOOL, wt.HMODULE, ct.c_void_p, name_callback, ct.c_ssize_t)
     langs = api('EnumResourceLanguagesW', wt.BOOL, wt.HMODULE, ct.c_void_p, ct.c_void_p, lang_callback, ct.c_ssize_t)
     find = api('FindResourceExW', wt.HRSRC, wt.HMODULE, ct.c_void_p, ct.c_void_p, wt.WORD)
+    find_any = api('FindResourceW', wt.HRSRC, wt.HMODULE, ct.c_void_p, ct.c_void_p)
     resource_size = api('SizeofResource', wt.DWORD, wt.HMODULE, wt.HRSRC)
     resource_load = api('LoadResource', wt.HANDLE, wt.HMODULE, wt.HRSRC)
     resource_lock = api('LockResource', ct.c_void_p, wt.HANDLE)
@@ -74,8 +104,11 @@ def embed(executable, images):
                 yield 3, i, lang, image
                 rows.append(struct.pack('<4B2HIH', size % 256, size % 256, 0, 0, 1, 32, len(image), i))
             yield 14, group_name, lang, struct.pack('<3H', 0, 1, len(rows)) + b''.join(rows)
+        if identity:
+            yield 16, 1, 0x409, identity
     def matches(module):
         return all(data(module, kind, key(name), lang) == value for kind, name, lang, value in resources())
+    identity = None
     with tempfile.TemporaryDirectory(dir=executable.parent) as staging:
         temp = Path(staging) / executable.name
         shutil.copy2(executable, temp)
@@ -83,6 +116,8 @@ def embed(executable, images):
         try:
             names(module, 14, group, 0)
             groups.add((101, 0))
+            if version and (not find_any(module, 1, 16) or data(module, 16, 1, 0x409) == version_resource(version)):
+                identity = version_resource(version)
             if matches(module):
                 return
         finally:
@@ -108,8 +143,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
     parser.add_argument('executables', type=Path, nargs='+')
+    parser.add_argument('--version', help="re[in]comp's version, for an executable without version information")
     args = parser.parse_args()
     icons = icon_images(args.apk)
     for exe in args.executables:
-        embed(exe.resolve(strict=True), icons)
+        embed(exe.resolve(strict=True), icons, args.version)
         print(f'{exe.name}: verified {len(icons)} APK icon sizes')

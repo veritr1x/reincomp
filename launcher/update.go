@@ -136,6 +136,7 @@ func canUpdatePortable(root, exe string) bool {
 // Called under the portable package lock. An active apply helper inherits its
 // stage's .active handle before the launcher releases that lock. Older failed
 // updates have only player.exe. A successful swap can leave a mapped old.exe.
+// An interrupted two-file update can leave player.pak.
 func cleanUpdateStages(outer string) {
 	entries, _ := os.ReadDir(outer)
 	for _, entry := range entries {
@@ -152,7 +153,7 @@ func cleanUpdateStage(stage string) {
 	if err != nil {
 		return
 	}
-	var image string
+	var image, data string
 	for _, member := range members {
 		if !member.Type().IsRegular() {
 			return
@@ -165,6 +166,9 @@ func cleanUpdateStage(stage string) {
 				return
 			}
 			image = filepath.Join(stage, member.Name())
+		case "player.pak":
+			// A two-file update that stopped before its data file was moved in.
+			data = filepath.Join(stage, member.Name())
 		default:
 			return
 		}
@@ -172,9 +176,11 @@ func cleanUpdateStage(stage string) {
 	if err := os.Remove(filepath.Join(stage, ".active")); err != nil && !os.IsNotExist(err) {
 		return
 	}
-	if image != "" {
-		if err := os.Remove(image); err != nil {
-			return
+	for _, file := range []string{image, data} {
+		if file != "" {
+			if err := os.Remove(file); err != nil {
+				return
+			}
 		}
 	}
 	_ = os.Remove(stage)

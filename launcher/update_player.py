@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -324,6 +325,28 @@ def swap_player(stage, exe):
     retry_rename("move new in", install)
 
 
+def split_package(stage):
+    """Cut a rebuilt one-file player where its executable ends. The package moves to player.pak beside it."""
+    size = stage.stat().st_size
+    with stage.open("r+b") as source:
+        source.seek(max(size - 28, 0))
+        footer = source.read(28)
+        magic, manifest, body = struct.unpack("<16sIQ", footer) if len(footer) == 28 else (b"", 0, 0)
+        start = size - 28 - manifest - body
+        if magic != b"BUNKER.WINDOWS.1" or start <= 0:
+            raise ValueError("The staged game update has no player package")
+        data = stage.with_name("player.pak")
+        with data.open("xb") as out:
+            source.seek(start)
+            shutil.copyfileobj(source, out, CHUNK)
+            out.flush()
+            os.fsync(out.fileno())
+        source.truncate(start)
+        source.flush()
+        os.fsync(source.fileno())
+    return data
+
+
 def apply_update(stage, exe, digest, parent, args, guard=None):
     import ctypes
     from ctypes import wintypes
@@ -341,6 +364,12 @@ def apply_update(stage, exe, digest, parent, args, guard=None):
     with stage.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
             raise ValueError("The staged game update changed")
+    current = exe.with_suffix(".pak")
+    if current.is_file():
+        # A two-file player stays two files. Its data file goes in first: if the executable then cannot be
+        # replaced, the old one installs from the new data and offers this update again.
+        data = split_package(stage)
+        retry_rename("move new data in", lambda: os.replace(data, current))
     swap_player(stage, exe)
     # Clear prior failures only after both renames succeed, before the new
     # launcher can read an old error and display it as the current result.

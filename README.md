@@ -22,7 +22,7 @@ Its launcher imports the assets and starts the game.
 If WebView2 is unavailable, use **Choose resource archive** or **Copy extracted
 folder** in the setup window. Select **Deploy** when the game files are ready.
 
-For Proton on Linux or Steam Deck, add the Windows download `Nier Reincarnation.exe` to Steam
+For Proton on Linux or Steam Deck, add the Windows download `NierReincarnation.exe` to Steam
 as a non-Steam game and select Proton under **Properties → Compatibility**.
 Keep the shortcut pointed at that same EXE after selecting **Deploy**.
 See the [Proton gameplay checks](docs/proton.md) for the tested setup and how
@@ -106,7 +106,7 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   setup window used without WebView2, enter the asset port and click **Save ports**.
   To return to port 38080, click **Restore defaults** and save. The launcher
   stores the choice in `data/launcher.json` inside the player installation.
-  If a conflict prevents startup, run `"Nier Reincarnation.exe" -launcher`
+  If a conflict prevents startup, run `"NierReincarnation.exe" -launcher`
   to open the settings before starting the server.
 - **Native Linux** — Open **Bunker → ⋮ → Server ports**. From the terminal,
   run `./Play.sh --server-ports` or `./Play.sh --server-ports 11945`.

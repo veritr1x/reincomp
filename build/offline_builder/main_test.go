@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -148,6 +149,29 @@ func TestSavesTheWindowsBuild(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(b.out, windowsName+".partial")); err == nil {
 		t.Error("a refused build was left behind")
+	}
+}
+
+// A build that carries a player package is saved as the launcher and its data file.
+func TestWindowsBuildIsSavedAsTwoFiles(t *testing.T) {
+	b, server := served(t)
+	launcher := append([]byte("MZ"), bytes.Repeat([]byte{7}, 1024)...)
+	pack := append(bytes.Repeat([]byte{3}, 2000), []byte(`{"format":1}`)...)
+	pack = append(pack, "BUNKER.WINDOWS.1"...)
+	pack = binary.LittleEndian.AppendUint32(pack, 12)
+	pack = binary.LittleEndian.AppendUint64(pack, 2000)
+	res, err := http.Post(server.URL+"/secret/result/windows", "application/octet-stream", bytes.NewReader(append(append([]byte{}, launcher...), pack...)))
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal(err, res.StatusCode)
+	}
+	if saved, err := os.ReadFile(filepath.Join(b.out, windowsName)); err != nil || !bytes.Equal(saved, launcher) {
+		t.Error("the launcher was not saved by itself", err)
+	}
+	if saved, err := os.ReadFile(filepath.Join(b.out, windowsData)); err != nil || !bytes.Equal(saved, pack) {
+		t.Error("the data file is not the player package", err)
+	}
+	if _, err := os.Stat(filepath.Join(b.out, windowsData+".partial")); err == nil {
+		t.Error("a partial data file was left behind")
 	}
 }
 

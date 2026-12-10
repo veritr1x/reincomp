@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -64,9 +65,78 @@ type installation struct {
 	close func()
 }
 
-// Normal builds use the launcher directory. A browser-built executable
-// installs its immutable members beside itself. Saves and settings never
-// appear in the package manifest.
+// packageFooter reads the package footer at the end of f. found is false for a
+// file that carries no package.
+func packageFooter(f *os.File) (footer [28]byte, end int64, found bool, err error) {
+	info, err := f.Stat()
+	if err != nil || info.Size() < int64(len(footer)) {
+		return footer, 0, false, err
+	}
+	end = info.Size() - int64(len(footer))
+	if _, err = f.ReadAt(footer[:], end); err != nil {
+		return footer, 0, false, err
+	}
+	return footer, end, string(footer[:16]) == packageMagic, nil
+}
+
+// packageDataFile names the data file of a two-file build: the executable's
+// own name with .pak in place of .exe, in the same folder.
+func packageDataFile(exe string) string {
+	return strings.TrimSuffix(exe, filepath.Ext(exe)) + ".pak"
+}
+
+// splitPackage turns a one-file player into a two-file one: the package behind
+// the executable (from start to size) becomes the data file beside it, and the
+// executable is replaced by its own first start bytes. Windows lets a running
+// program be renamed, so the old image moves into an update stage folder, which
+// a later start removes (cleanUpdateStages).
+func splitPackage(exe string, f *os.File, start, size int64) error {
+	write := func(name string, from, length int64) error {
+		out, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, io.NewSectionReader(f, from, length))
+		if err == nil {
+			err = out.Sync()
+		}
+		return errors.Join(err, out.Close())
+	}
+	data := packageDataFile(exe)
+	if err := write(data+".partial", start, size-start); err != nil {
+		os.Remove(data + ".partial")
+		return err
+	}
+	if err := os.Rename(data+".partial", data); err != nil {
+		os.Remove(data + ".partial")
+		return err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(exe), ".bunker-update-")
+	if err != nil {
+		return err
+	}
+	launcher, old := filepath.Join(stage, "player.exe"), filepath.Join(stage, "old.exe")
+	if err = write(launcher, 0, start); err == nil {
+		// Go opens files without delete sharing, which a rename needs.
+		f.Close()
+		if err = os.Rename(exe, old); err == nil {
+			if err = os.Rename(launcher, exe); err == nil {
+				return nil
+			}
+			// The one-file executable still holds its package and wins over the data file.
+			err = errors.Join(err, os.Rename(old, exe))
+		}
+	}
+	os.Remove(launcher)
+	os.Remove(stage)
+	return err
+}
+
+// Normal builds use the launcher directory. A browser-built player installs
+// its immutable members beside itself, from the package behind the executable
+// (one-file builds) or from the data file beside it (two-file builds: the same
+// bytes, cut where the executable ends). Saves and settings never appear in
+// the package manifest.
 func playerInstallation(exe string) (installation, error) {
 	outer := filepath.Dir(exe)
 	f, err := os.Open(exe)
@@ -74,20 +144,43 @@ func playerInstallation(exe string) (installation, error) {
 		return installation{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	footer, end, found, err := packageFooter(f)
 	if err != nil {
 		return installation{}, err
 	}
-	var footer [28]byte
-	if info.Size() < int64(len(footer)) {
-		return installation{outer, func() {}}, nil
+	// A one-file player that is this running program becomes two files once its
+	// package is installed: an update from a release that built one file ends here.
+	split := func() {}
+	if self, e := os.Executable(); found && e == nil && runtime.GOOS == "windows" && strings.EqualFold(filepath.Clean(self), filepath.Clean(exe)) {
+		whole := end + int64(len(footer))
+		split = func() {
+			start := whole - int64(len(footer)) - int64(binary.LittleEndian.Uint32(footer[16:])) - int64(binary.LittleEndian.Uint64(footer[20:]))
+			if err := splitPackage(exe, f, start, whole); err != nil {
+				fmt.Fprintln(os.Stderr, "The player stays one file:", err)
+			}
+		}
 	}
-	end := info.Size() - int64(len(footer))
-	if _, err = f.ReadAt(footer[:], end); err != nil {
-		return installation{}, err
-	}
-	if string(footer[:16]) != packageMagic {
-		return installation{outer, func() {}}, nil
+	if !found {
+		name := packageDataFile(exe)
+		data, openErr := os.Open(name)
+		if errors.Is(openErr, fs.ErrNotExist) {
+			if _, e := os.Stat(filepath.Join(outer, "game")); e == nil || runtime.GOOS != "windows" {
+				return installation{outer, func() {}}, nil
+			}
+			return installation{}, fmt.Errorf("%s is missing.\n\nThis build is two files. Put %s in the same folder as %s:\n%s",
+				filepath.Base(name), filepath.Base(name), filepath.Base(exe), outer)
+		}
+		if openErr != nil {
+			return installation{}, openErr
+		}
+		defer data.Close()
+		if footer, end, found, err = packageFooter(data); err != nil {
+			return installation{}, err
+		}
+		if !found {
+			return installation{}, fmt.Errorf("%s is incomplete or is not this player's data file. Download it again.", filepath.Base(name))
+		}
+		f = data
 	}
 	n := int64(binary.LittleEndian.Uint32(footer[16:]))
 	body := binary.LittleEndian.Uint64(footer[20:])
@@ -168,6 +261,7 @@ func playerInstallation(exe string) (installation, error) {
 	cleanUpdateStages(outer)
 	if existing, err := root.ReadFile(".package"); err == nil && string(existing) == fingerprint {
 		keep = true
+		split()
 		return installation{install, release}, nil
 	}
 	// A launcher that was closed mid-install leaves its staging folder. This
@@ -295,5 +389,6 @@ func playerInstallation(exe string) (installation, error) {
 		return installation{}, err
 	}
 	keep = true
+	split()
 	return installation{install, release}, nil
 }

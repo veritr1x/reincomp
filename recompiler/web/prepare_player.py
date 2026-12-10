@@ -91,7 +91,8 @@ def prepare(args):
         for key,path in [('launcher','launcher.exe'),('player','game/WindowsPlayer.exe')]:
             copy = work/Path(path).name
             shutil.copyfile(members[path],copy)
-            brand.embed(copy,placeholders)
+            # The launcher also gets its version information; Unity's player keeps its own.
+            brand.embed(copy,placeholders,(NATIVE.parent.parent/'launcher/VERSION').read_text().strip())
             image = copy.read_bytes()
             slots = []
             for width,marker in placeholders.items():

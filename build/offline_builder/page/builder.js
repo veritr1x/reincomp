@@ -36,7 +36,7 @@ async function build(target, game, master) {
     const {path} = await saved.json();
     $("log").textContent += "Done. Saved as " + path + "\n" + (target === "linux"
       ? "Extract the tar on Linux and run ./Play.sh. The runtime is inside it, so the first start downloads nothing.\n"
-      : "Put the EXE in a folder of its own and open it.\n");
+      : "The build is two files, the EXE and the .pak beside it. Keep them together in a folder of their own and open the EXE.\n");
   } catch (error) {
     $("log").textContent += "Build failed: " + (error.message || error) + "\n";
     await fetch("failed", {method: "POST", body: "Build failed: " + (error.stack || error)}).catch(() => {});

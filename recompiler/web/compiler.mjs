@@ -103,7 +103,7 @@ export async function packagePlayer({apk,master,patchedMaster,metadata,runtime,r
     const player=await (await get("player.json")).json();
     const {bunkerVersion}=await (await get("kit.json")).json();
     if(!/^\d+\.\d+\.\d+$/.test(bunkerVersion))throw Error("Invalid Windows kit version");
-    log("Packaging Nier Reincarnation.exe…");
+    log("Packaging the Windows game…");
     const pieces=[];
     for(const [path,hash] of player.parts)pieces.push(await checked(path,hash));
     const kit=await openApk(new Blob(pieces)),launcher=await brand(await kit("launcher.exe"),player.icons.launcher,read);

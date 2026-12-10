@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"embed"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,7 +38,8 @@ var page embed.FS
 var manifestSHA256 string
 
 const (
-	windowsName = "Nier Reincarnation.exe"
+	windowsName = "NierReincarnation.exe"
+	windowsData = "NierReincarnation.pak"
 	linuxName   = "NieR-Reincarnation-Linux-x86_64.tar"
 	linuxFolder = "NieR Reincarnation/"
 	maxResult   = 8 << 30
@@ -224,9 +226,29 @@ func (b *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// save writes a finished build into the output folder. The Linux download
-// gains the release's runtime archive beside Play.sh, which Play.sh then
-// installs from instead of downloading it.
+// packageStart finds where the launcher ends in a Windows build of the given
+// size: the player package behind it ends in a footer giving its lengths.
+func packageStart(f *os.File, size int64) (int64, bool) {
+	var footer [28]byte
+	if size < int64(len(footer)) {
+		return 0, false
+	}
+	if _, err := f.ReadAt(footer[:], size-int64(len(footer))); err != nil || string(footer[:16]) != "BUNKER.WINDOWS.1" {
+		return 0, false
+	}
+	manifest := int64(binary.LittleEndian.Uint32(footer[16:]))
+	body := binary.LittleEndian.Uint64(footer[20:])
+	rest := size - int64(len(footer)) - manifest
+	if rest <= 0 || body >= uint64(rest) {
+		return 0, false
+	}
+	return rest - int64(body), true
+}
+
+// save writes a finished build into the output folder. The Windows build is
+// saved as two files, the launcher and the player package it reads from beside
+// itself. The Linux download gains the release's runtime archive beside
+// Play.sh, which Play.sh then installs from instead of downloading it.
 func (b *builder) save(platform string, body io.Reader) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -267,6 +289,16 @@ func (b *builder) save(platform string, body io.Reader) (string, error) {
 		if _, err := f.ReadAt(head, 0); err != nil || string(head) != "MZ" {
 			return "", errors.New("the browser did not send a Windows executable")
 		}
+		if start, ok := packageStart(f, n); ok {
+			data := filepath.Join(b.out, windowsData)
+			if err := writeData(f, start, n-start, data); err != nil {
+				return "", err
+			}
+			if err := f.Truncate(start); err != nil {
+				os.Remove(data)
+				return "", err
+			}
+		}
 	}
 	if err := f.Close(); err != nil {
 		return "", err
@@ -276,6 +308,28 @@ func (b *builder) save(platform string, body io.Reader) (string, error) {
 	}
 	keep = true
 	return target, nil
+}
+
+// writeData saves length bytes of f from start as the build's data file.
+func writeData(f *os.File, start, length int64, target string) error {
+	partial := target + ".partial"
+	out, err := os.Create(partial)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, io.NewSectionReader(f, start, length))
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		if err = os.Rename(partial, target); err != nil {
+			err = fmt.Errorf("%w (is the previous build still open?)", err)
+		}
+	}
+	if err != nil {
+		os.Remove(partial)
+	}
+	return err
 }
 
 // appendTar adds one file to the end of a tar archive of the given size.

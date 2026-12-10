@@ -32,6 +32,7 @@ jobs:
           python -m pip install -q fastapi jinja2 httpx python-multipart
           python build/native_player/tests/test_display_dlss.py
           python build/native_player/tests/test_display_renderer.py
+          python build/native_player/tests/test_version_resource.py
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:

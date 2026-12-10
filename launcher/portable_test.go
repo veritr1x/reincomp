@@ -212,3 +212,122 @@ func TestPortableInstallClearsAbandonedStaging(t *testing.T) {
 		t.Fatalf("installed player: %q, %v", b, err)
 	}
 }
+
+// A two-file build is the one-file build cut where the executable ends.
+func TestPortableDataFileBesideTheExecutable(t *testing.T) {
+	previous := lockPlayerPackage
+	lockPlayerPackage = func(string) (func(), error) { return func() {}, nil }
+	defer func() { lockPlayerPackage = previous }()
+	outer := t.TempDir()
+	exe := filepath.Join(outer, "Nier Reincarnation.exe")
+	makePortable(t, exe, "v1", "game/GuestRuntime.dll", false)
+	whole, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, whole[:2], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		_, err := playerInstallation(exe)
+		if err == nil || !strings.Contains(err.Error(), "Nier Reincarnation.pak is missing") || !strings.Contains(err.Error(), outer) {
+			t.Fatalf("a missing data file: %v", err)
+		}
+	}
+	pak := filepath.Join(outer, "Nier Reincarnation.pak")
+	if err := os.WriteFile(pak, whole[2:len(whole)-1], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := playerInstallation(exe); err == nil {
+		inst.close()
+		t.Fatal("accepted a truncated data file")
+	}
+	if err := os.WriteFile(pak, whole[2:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := playerInstallation(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.close()
+	if inst.root != filepath.Join(outer, ".bunker-player") {
+		t.Fatalf("installed into %s", inst.root)
+	}
+	for _, name := range []string{"game/WindowsPlayer.exe", "game/GuestRuntime.dll"} {
+		if b, err := os.ReadFile(filepath.Join(inst.root, filepath.FromSlash(name))); err != nil || string(b) != "v1"+name {
+			t.Fatalf("%s: %q, %v", name, b, err)
+		}
+	}
+	// The package inside a one-file executable wins over a data file left beside it.
+	makePortable(t, exe, "v2", "", false)
+	inst.close()
+	second, err := playerInstallation(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.close()
+	if b, err := os.ReadFile(filepath.Join(second.root, "game", "WindowsPlayer.exe")); err != nil || string(b) != "v2game/WindowsPlayer.exe" {
+		t.Fatalf("one-file build beside a data file: %q, %v", b, err)
+	}
+	// A normal build (a game folder beside the launcher) has no package at all.
+	plain := t.TempDir()
+	if err := os.Mkdir(filepath.Join(plain, "game"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(plain, "reincomp.exe")
+	if err := os.WriteFile(launcher, []byte("MZ"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if inst, err := playerInstallation(launcher); err != nil || inst.root != plain {
+		t.Fatalf("normal build: %+v, %v", inst, err)
+	}
+}
+
+// An update from a one-file release leaves a one-file player, which the new launcher cuts in two.
+func TestSplitPackage(t *testing.T) {
+	previous := lockPlayerPackage
+	lockPlayerPackage = func(string) (func(), error) { return func() {}, nil }
+	defer func() { lockPlayerPackage = previous }()
+	outer := t.TempDir()
+	exe := filepath.Join(outer, "NierReincarnation.exe")
+	makePortable(t, exe, "v1", "", false)
+	whole, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outer, "NierReincarnation.pak"), []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = splitPackage(exe, f, 2, int64(len(whole)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(exe); err != nil || string(b) != "MZ" {
+		t.Fatalf("the executable: %q, %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(outer, "NierReincarnation.pak")); err != nil || !bytes.Equal(b, whole[2:]) {
+		t.Fatal("the data file is not the package", err)
+	}
+	if _, err := os.Stat(filepath.Join(outer, "NierReincarnation.pak.partial")); err == nil {
+		t.Fatal("a partial data file was left behind")
+	}
+	// The old image waits in a stage folder that the next start removes.
+	inst, err := playerInstallation(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst.close()
+	items, _ := os.ReadDir(outer)
+	for _, item := range items {
+		if strings.HasPrefix(item.Name(), ".bunker-update-") {
+			t.Fatalf("%s was left behind", item.Name())
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(inst.root, "game", "WindowsPlayer.exe")); err != nil || string(b) != "v1game/WindowsPlayer.exe" {
+		t.Fatalf("installed player: %q, %v", b, err)
+	}
+}

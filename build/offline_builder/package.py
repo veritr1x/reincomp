@@ -45,7 +45,7 @@ You need the original Global 3.7.1 ARM64 APK and the original master data,
 Windows: open reincomp-builder.exe.     Linux: run ./reincomp-builder
 A page opens in your browser. Choose Windows or Linux, choose the two files
 and click Build. The result is saved in the "output" folder beside the
-builder: "Nier Reincarnation.exe", or NieR-Reincarnation-Linux-x86_64.tar.
+builder: "NierReincarnation.exe", or NieR-Reincarnation-Linux-x86_64.tar.
 The Linux tar already holds the runtime, so Play.sh downloads nothing.
 
 Without a window (needs Edge, Chrome or Chromium):
