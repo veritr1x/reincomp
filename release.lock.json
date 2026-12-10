@@ -1,9 +1,9 @@
 {
   "portable": {
     "bunkerVersion": "1.16.4",
-    "runtimeManifestSHA256": "95195abd52ff8ca8a6b90d36731c93bb113932e5b8b13c1a135ec53e6ae8626d",
-    "sha256": "8aa0ad223e6d0de40fbea039362d9f117b74131d4287e3e8fa818b6f8881844d",
-    "size": 1224208101,
+    "runtimeManifestSHA256": "b448378077c48cbf6e544f0618ee478afa3c0a907d0236b79944c0482f9a6c10",
+    "sha256": "5415a6df2238888875557a0a93e1f8d424fabd1c6fa0f11f92373343a63f198d",
+    "size": 1224225509,
     "playerMembers": {
       "game/DlssBridge.dll": "b2dfcdf8628755c7a7460a18053c2743e7d18bec2190931ea3b6f8af135390e0",
       "game/EngineCalls.dll": "4d11e0ef10304ffc4250134e790f20b479ce3917f4c94bbf9fceca1c5378185d",
@@ -29,7 +29,7 @@
       "game/software/libgallium_wgl.dll": "8f6a0670aaf73604ea0ad8241af583a4ebc21d8a0c112102fafe2bf7695ef6c4",
       "game/software/opengl32.dll": "2ae2472a335b400bbc0d16b99981feacb3a7653eb4add6f694ac0e6d6351bbb3",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "b664c49ddef17fa69ebb4a0344abaad7c4b2bab0b551acc03858bc75d66ed4ff",
+      "launcher.exe": "8db04c116499ee2971ad4523b96d7d2df199db9f357e9128692701206ff3dd9b",
       "licenses/LICENSE.fidelityfx-api.txt": "82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a",
       "licenses/LICENSE.fidelityfx-runtime.txt": "f13474151393423cc5bd8c2c63355878bca9a42b66d90503066350b03763af30",
       "licenses/LICENSE.mesa.txt": "1227a59b882615fea97878c4ea252252e10f5fdcf8c0686bc28b9a7efd92bbc0",
@@ -131,9 +131,9 @@
   },
   "linuxRuntime": {
     "bunkerVersion": "1.16.4",
-    "asset": "reincomp-linux-x86_64-0.6.6.tar.gz",
-    "sha256": "c0a3431472b6b046581e008a92454bbc16af722f4398c4c7404f7aad3ea2ec88",
-    "size": 447056660
+    "asset": "reincomp-linux-x86_64-0.7.0.tar.gz",
+    "sha256": "c98cac8a898143f545f6bfeff6269ea0c55ce7cefeba6f96085b7306af5fb290",
+    "size": 447058177
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",
