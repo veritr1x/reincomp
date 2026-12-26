@@ -6,6 +6,7 @@
  * (https://github.com/ChanseyIsTheBest/badpiggies_nx, https://github.com/ChanseyIsTheBest/cloverpit_nx);
  * the stick cursor comes from laytonbmr_nx by naga (https://github.com/NaGaa95/laytonbmr_nx).
  * Copyright (c) 2026 cloverpit_nx contributors. MIT (see LICENSE). */
+#include <math.h>
 #include <GLES2/gl2.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,8 +158,33 @@ static const GLfloat s_arrow[] = {
 };
 #define ARROW_VERTS 7
 
+/* The controller ring: a white band with a dark edge, centred on the point it taps. */
+#define RING_STEPS 40
+static void draw_ring(float alpha) {
+  static GLfloat dark[(RING_STEPS + 1) * 4], light[(RING_STEPS + 1) * 4];
+  static int made;
+  if (!made) {
+    made = 1;
+    for (int i = 0; i <= RING_STEPS; i++) {
+      const float a = (float)i * 6.2831853f / (float)RING_STEPS, c = cosf(a), s = sinf(a);
+      dark[i * 4] = c * 0.96f;  dark[i * 4 + 1] = s * 0.96f;  dark[i * 4 + 2] = c * 0.48f;  dark[i * 4 + 3] = s * 0.48f;
+      light[i * 4] = c * 0.84f; light[i * 4 + 1] = s * 0.84f; light[i * 4 + 2] = c * 0.60f; light[i * 4 + 3] = s * 0.60f;
+    }
+  }
+  const GLfloat size = 26.0f * ((GLfloat)nxp_cfg.screen_h / 1080.0f);
+  rd_overlay_solid(RD_OVERLAY_STRIP, dark, (RING_STEPS + 1) * 2, nxp_cx, nxp_cy, size, 0.08f, 0.08f, 0.08f, 0.8f * alpha);
+  rd_overlay_solid(RD_OVERLAY_STRIP, light, (RING_STEPS + 1) * 2, nxp_cx, nxp_cy, size, 1.0f, 1.0f, 1.0f, alpha);
+}
+
 void nxp_draw(void) {
   if (!nxp_ready || nxp_visible <= 0) return;
+  if (nxp_cfg.ring) {
+    const float alpha = nxp_ring_alpha();
+    if (alpha <= 0.0f || !rd_overlay_begin(nxp_cfg.screen_w, nxp_cfg.screen_h)) return;
+    draw_ring(alpha);
+    rd_overlay_end();
+    return;
+  }
 
   /* decode + upload cursor.png on first draw (needs a live GL context) */
   if (!s_png_tried) {

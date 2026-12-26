@@ -522,9 +522,94 @@ static int do_mouse(void) {
 
 /* ----------------------------------------------------------------- update */
 
+/* ---- ring mode: the controller ring of the Windows and Linux players
+ * (build/native_player/desktop-input.h, ControllerCursor) ------------------- */
+#define NXP_RING_SHOWN_NS  800000000ull     /* solid for this long after aiming */
+#define NXP_RING_GONE_NS  1000000000ull     /* and gone by then */
+#define NXP_RING_SPEED    0.6f              /* screen heights a second at full tilt and default speed */
+#define NXP_RING_DEADZONE 0.2f
+
+static u64 s_aim_ns, s_ring_ns;
+static int s_ring_always, s_aiming, s_touching;
+
+static u64 ring_now(void) { return armTicksToNs(armGetSystemTick()); }
+
+float nxp_ring_alpha(void) {
+  if (!nxp_cfg.ring) return 1.0f;
+  if (s_ring_always) return 1.0f;
+  if (!s_aim_ns) return 0.0f;
+  const u64 gone = ring_now() - s_aim_ns;
+  if (gone < NXP_RING_SHOWN_NS) return 1.0f;
+  if (gone >= NXP_RING_GONE_NS) return 0.0f;
+  return (float)(NXP_RING_GONE_NS - gone) / (float)(NXP_RING_GONE_NS - NXP_RING_SHOWN_NS);
+}
+int nxp_aiming(void)   { return s_aiming; }
+void nxp_ring_share(float *x, float *y) {
+  *x = nxp_cfg.screen_w > 0 ? nxp_cx / (float)nxp_cfg.screen_w : 0.5f;
+  *y = nxp_cfg.screen_h > 0 ? 1.0f - nxp_cy / (float)nxp_cfg.screen_h : 0.5f;
+}
+int nxp_touching(void) { return s_touching; }
+
+void nxp_park(float x, float y) {
+  if (!nxp_ready || !nxp_cfg.ring) return;
+  nxp_cx = x * (float)nxp_cfg.screen_w;
+  nxp_cy = (1.0f - y) * (float)nxp_cfg.screen_h;
+  clamp_cursor();
+  s_aim_ns = ring_now();
+}
+
+static void ring_update(int docked) {
+  const u64 now = ring_now();
+  float dt = s_ring_ns ? (float)(now - s_ring_ns) / 1e9f : 0.0f;
+  if (dt > 0.05f) dt = 0.05f;
+  s_ring_ns = now;
+  const u64 pressed = s_held & ~s_held_prev;
+
+  s_nev = 0;
+  if (!docked) do_touch();
+  s_touching = 0;
+  for (int i = 0; i < nxp_cfg.max_touch_slots; i++) s_touching += s_touch_active[i];
+
+  if (pressed & HidNpadButton_Plus) {
+    s_ring_always = !s_ring_always;
+    nxp_logf("nxp: ring %s\n", s_ring_always ? "always shown" : "fades");
+  }
+  if (pressed & HidNpadButton_Minus) {
+    if (!s_gyro_ready) nxp_logf("nxp: gyro unavailable on this controller\n");
+    else { s_gyro_on = !s_gyro_on; nxp_logf("nxp: gyro %s\n", s_gyro_on ? "ON" : "OFF"); }
+  }
+
+  const float before_x = nxp_cx, before_y = nxp_cy;
+  const int mouse_tap = do_mouse();
+  do_gyro();
+  const float *st = s_stick[nxp_cfg.cursor_stick ? 1 : 0];
+  if (fabsf(st[0]) > NXP_RING_DEADZONE || fabsf(st[1]) > NXP_RING_DEADZONE) {
+    const float sp = NXP_RING_SPEED * (s_stick_speed / 14.0f) * (float)nxp_cfg.screen_h * dt *
+                     (s_tap_prev ? NXP_DRAG_BOOST : 1.0f);
+    nxp_cx += st[0] * sp;
+    nxp_cy -= st[1] * sp;
+    clamp_cursor();
+  }
+  s_aiming = nxp_cx != before_x || nxp_cy != before_y;
+  if (s_aiming) s_aim_ns = now;
+  if (s_touching) s_aim_ns = 0;                    /* a finger plays: the ring gets out of the way */
+  nxp_visible = nxp_ring_alpha() > 0.0f ? 1 : 0;
+
+  /* The tap button always reports where the ring stands; nier_pad.c decides what it means. */
+  const int tap = ((s_held & (HidNpadButton_A | HidNpadButton_ZR | HidNpadButton_ZL)) ? 1 : 0) | mouse_tap;
+  int phase = 0;
+  if      ( tap && !s_tap_prev) phase = NXP_DOWN;
+  else if ( tap &&  s_tap_prev) phase = NXP_MOVE;
+  else if (!tap &&  s_tap_prev) phase = NXP_UP;
+  s_tap_prev = tap;
+  if (phase) push(nxp_cfg.cursor_id, nxp_cx, nxp_cy, phase);
+  settings_tick();
+}
+
 void nxp_update(void) {
   if (!nxp_ready) return;
   read_pad();
+  if (nxp_cfg.ring && !nxp_cfg.no_cursor) { ring_update(is_docked()); return; }
 
   const int docked = is_docked();
   if (docked != s_was_docked) {

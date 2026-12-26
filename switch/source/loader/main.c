@@ -16,6 +16,7 @@
 #include <dirent.h>
 #include <SDL2/SDL.h>
 
+#include "nier_padnative.h"
 #include "nier_server.h"
 #include "nx_net.h"
 #include "nier_overrides.h"
@@ -93,6 +94,7 @@ uint32_t port_frame_count(void) { return g_frame_count; }
 static void *il2cpp_sym(void *mod, const char *name) {
   return (void *)so_try_find_addr_rx((so_module *)mod, name);
 }
+void *nier_il2cpp_symbol(const char *name) { return il2cpp_sym(&il2cpp_mod, name); }
 /* Logs an il2cpp API function libil2cpp does not export (the hooks needing it stay off). */
 static void il2cpp_sym_missing(const char *name) {
   debugPrintf("[boot] WARNING: %s not exported by " RD_LIB_IL2CPP "\n", name);

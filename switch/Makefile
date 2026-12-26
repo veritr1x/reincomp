@@ -72,7 +72,10 @@ CFLAGS  := -std=gnu11 -g $(WARNINGS) -O2 -ffunction-sections $(ARCH) $(DEFINES) 
            $(INCLUDE) -D__SWITCH__
 # The reserved region where the game .so are loaded (keep in sync with so_util.c).
 CFLAGS  += -DLOAD_ADDRESS=0xC0000000 $(if $(STAGE1),-DNIER_STAGE1) $(if $(EMU),-DNIER_EMU)
-CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
+# C++ is the controller code shared with the other players (../build/native_player), which is
+# not written to this folder's warning set.
+CXXFLAGS := $(filter-out $(WARNINGS) -std=gnu11,$(CFLAGS)) -Wall -fno-rtti -fno-exceptions -std=gnu++17 \
+            -I$(TOPDIR)/../build/native_player
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 # mesa's display/GPU waits, timed in source/platform/rd_gpuwait.c

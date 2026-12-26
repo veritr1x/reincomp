@@ -246,12 +246,13 @@ void android_native_input_init(void){
     .screen_w = screen_width, .screen_h = screen_height,
     .panel_w  = RD_TOUCH_PANEL_W, .panel_h = RD_TOUCH_PANEL_H,
     .data_dir = RD_GAME_HOME,
-    .cursor_id = 1000,                              /* reserved id: cannot clash with a finger */
+    .cursor_id = NIER_CURSOR_ID,                           /* reserved id: cannot clash with a finger */
     .max_touch_slots = NX_MAX_TOUCH,
     .stick_speed = 0.0f,                            /* 0 => module default (14 px/frame)    */
     .mouse_sens  = 0.0f,
     .log = NULL,
     .cursor_stick = 1,                              /* the left stick walks (nier_pad.c) */
+    .ring = 1,                                      /* the other players' controller ring */
     .no_cursor = config.menu_navigation,            /* the menus are driven by rd_menu.c */
     .fopen_fn  = fopen_fake,
     .fclose_fn = fclose_fake,
@@ -278,7 +279,11 @@ void android_native_feed_hid(void){
 
   NxTouchIn tin[NX_MAX_TOUCH];
   int tn = 0;
+  NxTouchIn pad[4];
+  int cursor_taps = 1;
+  const int pn = nier_pad_update(pad, 4, &cursor_taps);   /* the controller's own fingers */
   for (int i = 0; i < n && tn < NX_MAX_TOUCH; i++) {
+    if (ev[i].id == NIER_CURSOR_ID && !cursor_taps) continue;   /* the game took the button itself */
     float gx = ev[i].x;
     float gy = SH - ev[i].y;                         /* flip Y: top-left -> bottom-left */
     if (gx < 0.0f) gx = 0.0f;
@@ -290,7 +295,7 @@ void android_native_feed_hid(void){
     tin[tn].y  = gy;
     tn++;
   }
-  tn += nier_pad_update(tin + tn, NX_MAX_TOUCH - tn);   /* walking finger, action button */
+  for (int i = 0; i < pn && tn < NX_MAX_TOUCH; i++) tin[tn++] = pad[i];
   if (tn > 0) { g_last_tx = tin[0].x; g_last_ty = tin[0].y; }
 
   /* tn == 0 -> no fingers down: update_multi emits the Ended frame for any that just lifted. */

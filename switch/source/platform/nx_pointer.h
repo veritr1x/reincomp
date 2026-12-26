@@ -73,6 +73,9 @@ typedef struct {
 
   void (*log)(const char *msg);  /* optional; may be NULL                   */
 
+  int   ring;                    /* 1: the cursor is the other players' controller ring: it shows
+                                    while the stick aims, fades a second later, hides under a finger;
+                                    the tap button always reports, shown or not; + keeps it shown */
   int   cursor_stick;            /* the stick that moves the cursor: 0 left, 1 right */
   int   no_cursor;               /* 1: touchscreen only -- no cursor, gyro, mouse or their
                                     buttons (the port's menu navigation owns the pad)     */
@@ -104,6 +107,15 @@ void nxp_draw(void);
 
 /* Queries / misc */
 int   nxp_cursor_visible(void);
+/* Ring mode: how solid the ring is drawn, 0..1; and whether the aiming stick moved it this frame. */
+float nxp_ring_alpha(void);
+int   nxp_aiming(void);
+/* Where the ring stands, as shares of the screen from the bottom left. */
+void  nxp_ring_share(float *x, float *y);
+/* Fingers on the touchscreen this frame. */
+int   nxp_touching(void);
+/* Ring mode: the ring goes to x, y (shares of the screen from the bottom left) and shows. */
+void  nxp_park(float x, float y);
 void  nxp_cursor_pos(float *x, float *y);
 float nxp_stick_speed(void);     /* current scroll rate (px/frame)          */
 float nxp_mouse_sens(void);      /* current mouse sensitivity               */
