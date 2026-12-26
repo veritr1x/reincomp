@@ -8,7 +8,9 @@
  * wait as the segment's GPU time. A captured frame starts with an idle GPU, so the waits add up
  * to its GPU time; it runs slower than a normal frame.
  * Everything here runs on the engine's GL thread; rd_gltrace_arm may come from any thread. */
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -120,6 +122,24 @@ static void w_disable(GLenum cap) {
   real_disable(cap);
 }
 
+/* Whole-picture uploads (256 wide and up, not compressed): with the transfers logged in the
+ * wrappers below, how a captured picture travels. */
+static PFNGLTEXIMAGE2DPROC    real_teximage;
+static PFNGLTEXSUBIMAGE2DPROC real_texsub;
+static PFNGLPIXELSTOREIPROC   real_pixelstore;
+static void w_teximage(GLenum t, GLint l, GLint inf, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *px) {
+  if (w >= 256 && l == 0) debugPrintf("[gldump] upload %dx%d internal 0x%x format 0x%x type 0x%x data %p\n", (int)w, (int)h, (unsigned)inf, (unsigned)f, (unsigned)ty, px);
+  real_teximage(t, l, inf, w, h, b, f, ty, px);
+}
+static void w_texsub(GLenum t, GLint l, GLint xo, GLint yo, GLsizei w, GLsizei h, GLenum f, GLenum ty, const void *px) {
+  if (w >= 256 && l == 0) debugPrintf("[gldump] upload (sub) %d,%d %dx%d format 0x%x type 0x%x data %p\n", xo, yo, (int)w, (int)h, (unsigned)f, (unsigned)ty, px);
+  real_texsub(t, l, xo, yo, w, h, f, ty, px);
+}
+static void w_pixelstore(GLenum name, GLint v) {
+  if (v != 0 && v != 1 && v != 4) debugPrintf("[gldump] pixel store 0x%x = %d\n", (unsigned)name, v);
+  real_pixelstore(name, v);
+}
+
 /* ---- wrappers ---- */
 
 static void w_bind(GLenum target, GLuint fbo) {
@@ -170,18 +190,22 @@ static void w_draw_range(GLenum m, GLuint s, GLuint e, GLsizei n, GLenum t, cons
 }
 static void w_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1,
                    GLint dy1, GLbitfield mask, GLenum filter) {
+  if (dx1 - dx0 >= 256 || dx0 - dx1 >= 256) debugPrintf("[gldump] blit %d,%d..%d,%d -> fbo %u %d,%d..%d,%d\n", sx0, sy0, sx1, sy1, (unsigned)g_fbo, dx0, dy0, dx1, dy1);
   if (g_recording) rd_gltrace_blit(&g_frame, dx0, dy0, dx1, dy1);
   real_blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
 }
 static void w_copy_sub(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h) {
+  if (w >= 256) debugPrintf("[gldump] copy to texture (sub) at %d,%d from %d,%d %dx%d\n", xo, yo, x, y, (int)w, (int)h);
   if (g_recording) rd_gltrace_copy(&g_frame);
   real_copy_sub(t, l, xo, yo, x, y, w, h);
 }
 static void w_copy(GLenum t, GLint l, GLenum f, GLint x, GLint y, GLsizei w, GLsizei h, GLint b) {
+  if (w >= 256) debugPrintf("[gldump] copy to texture 0x%x from %d,%d %dx%d\n", (unsigned)f, x, y, (int)w, (int)h);
   if (g_recording) rd_gltrace_copy(&g_frame);
   real_copy(t, l, f, x, y, w, h, b);
 }
 static void w_read(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *p) {
+  if (w >= 256) debugPrintf("[gldump] read pixels %d,%d %dx%d format 0x%x type 0x%x\n", x, y, (int)w, (int)h, (unsigned)f, (unsigned)t);
   if (g_recording) rd_gltrace_read(&g_frame);
   real_read(x, y, w, h, f, t, p);
 }
@@ -200,6 +224,9 @@ void *rd_gltrace_wrap(const char *name, void *real) {
   WRAP("glViewport", real_viewport, w_viewport)
   WRAP("glClear", real_clear, w_clear)
   WRAP("glScissor", real_scissor, w_scissor)
+  WRAP("glTexImage2D", real_teximage, w_teximage)
+  WRAP("glTexSubImage2D", real_texsub, w_texsub)
+  WRAP("glPixelStorei", real_pixelstore, w_pixelstore)
   WRAP("glEnable", real_enable, w_enable)
   WRAP("glDisable", real_disable, w_disable)
   WRAP("glDrawArrays", real_draw_arrays, w_draw_arrays)

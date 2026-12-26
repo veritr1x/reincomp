@@ -239,7 +239,33 @@ static void es30_glGetIntegerv(unsigned pname, int *out) {
 }
 #endif
 
+/* A whole-screen glReadPixels comes back with only the left quarter of each row filled (seen
+ * as the menu's backdrop, which the game makes from a read-back: scene on the left, black on
+ * the right), while a read of a few rows comes back whole. So a large plain read into memory
+ * is done in bands of rows. Reads into a pixel buffer object, and formats other than
+ * RGBA bytes, go through unchanged. */
+#define READ_BAND_ROWS 16
+static void (*real_glReadPixels)(int, int, int, int, unsigned, unsigned, void *);
+static void banded_glReadPixels(int x, int y, int w, int h, unsigned format, unsigned type, void *out) {
+  int pbo = 0, row_length = 0, skip_rows = 0, skip_pixels = 0;
+  if (out && h > READ_BAND_ROWS && w >= 64 && format == GL_RGBA && type == GL_UNSIGNED_BYTE) {
+    glGetIntegerv(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pbo);
+    glGetIntegerv(0x0D02 /* GL_PACK_ROW_LENGTH */, &row_length);
+    glGetIntegerv(0x0D03 /* GL_PACK_SKIP_ROWS */, &skip_rows);
+    glGetIntegerv(0x0D04 /* GL_PACK_SKIP_PIXELS */, &skip_pixels);
+    if (!pbo && !row_length && !skip_rows && !skip_pixels) {
+      for (int row = 0; row < h; row += READ_BAND_ROWS) {
+        int rows = h - row < READ_BAND_ROWS ? h - row : READ_BAND_ROWS;
+        real_glReadPixels(x, y + row, w, rows, format, type, (uint8_t *)out + (size_t)row * (size_t)w * 4);
+      }
+      return;
+    }
+  }
+  real_glReadPixels(x, y, w, h, format, type, out);
+}
+
 void *egl_wrap_gl(const char *name, void *real) {
+  if (real && !strcmp(name, "glReadPixels")) { real_glReadPixels = real; real = (void *)banded_glReadPixels; }
 #ifdef NIER_EMU
   if (real && !strcmp(name, "glGetString")) { real_glGetString = real; real = (void *)es30_glGetString; }
   if (real && !strcmp(name, "glGetIntegerv")) { real_glGetIntegerv = real; real = (void *)es30_glGetIntegerv; }
