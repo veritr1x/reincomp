@@ -78,6 +78,7 @@
 
 /* ---- menu navigation (rd_menu_hook.c; the uGUI names are in engine/rd_ugui.c) -------- */
 #define RD_ICALL_GET_KEY_DOWN     "UnityEngine.Input::GetKeyDownInt"     /* wrapped: Escape */
+#define RD_ICALL_GET_KEY_UP       "UnityEngine.Input::GetKeyUpInt"       /* wrapped: Escape (Back) */
 #define RD_ICALL_ACTIVE_SELF      "UnityEngine.GameObject::get_activeSelf"
 /* Every SceneManager.LoadScene* ends here; the game's are synchronous (PersistentData.StartRace,
  * RaceManager.PreLoadScene): the next frame loads for seconds and the last one stays shown. */

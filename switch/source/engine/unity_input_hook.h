@@ -28,6 +28,10 @@ void nx_input_hook_update_multi(const NxTouchIn *in, int n);
 #define NX_SYNTH_TOUCH_ID 1001        /* above HID finger ids and the cursor's (1000) */
 void nx_input_hook_synth(int down, float x, float y);
 
+/* The finger with this id, gone from the next update, is reported Canceled instead of Ended:
+ * the game's UI lets go of whatever it pressed without clicking it. */
+void nx_input_hook_cancel(int id);
+
 /* Name -> replacement table for UnityEngine.Input icalls (rd_icall.h). */
 #include "rd_icall.h"
 const rd_icall_override *nx_input_icall_table(void);

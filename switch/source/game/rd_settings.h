@@ -100,7 +100,7 @@ typedef struct {
   },                                                                  \
   .pause = RD_BTN_PLUS,                                               \
   .hide_touch_controls = 1,                                           \
-  .menu_navigation = 1,                                               \
+  .menu_navigation = 0,                                               \
   .ui_select = RD_BTN_A, .ui_back = RD_BTN_B,                         \
   .ui_prev = RD_BTN_L, .ui_next = RD_BTN_R,                           \
   .offline_ui = 1,                                                    \

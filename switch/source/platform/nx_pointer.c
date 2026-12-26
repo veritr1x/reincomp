@@ -46,6 +46,36 @@ void nxp_logf(const char *fmt, ...) {
 
 static PadState s_pad;
 
+/* The controller as the rest of this file sees it: the real one, or a test's (nxp_test_pad). */
+static u64   s_held, s_held_prev;
+static float s_stick[2][2];
+static int   s_test_frames;
+static u64   s_test_buttons;
+static float s_test_stick[2][2];
+
+void nxp_test_pad(uint64_t buttons, float lx, float ly, float rx, float ry, int frames) {
+  s_test_buttons = buttons;
+  s_test_stick[0][0] = lx; s_test_stick[0][1] = ly;
+  s_test_stick[1][0] = rx; s_test_stick[1][1] = ry;
+  s_test_frames = frames;
+}
+
+static void read_pad(void) {
+  padUpdate(&s_pad);
+  s_held_prev = s_held;
+  s_held = padGetButtons(&s_pad);
+  for (int i = 0; i < 2; i++) {
+    const HidAnalogStickState st = padGetStickPos(&s_pad, i);
+    s_stick[i][0] = st.x / (float)JOYSTICK_MAX;
+    s_stick[i][1] = st.y / (float)JOYSTICK_MAX;
+  }
+  if (s_test_frames > 0) {
+    s_test_frames--;
+    s_held |= s_test_buttons;
+    for (int i = 0; i < 2; i++) { s_stick[i][0] = s_test_stick[i][0]; s_stick[i][1] = s_test_stick[i][1]; }
+  }
+}
+
 /* touch (handheld) */
 static int   s_touch_active[16];
 static float s_touch_x[16], s_touch_y[16];
@@ -494,7 +524,7 @@ static int do_mouse(void) {
 
 void nxp_update(void) {
   if (!nxp_ready) return;
-  padUpdate(&s_pad);
+  read_pad();
 
   const int docked = is_docked();
   if (docked != s_was_docked) {
@@ -510,8 +540,8 @@ void nxp_update(void) {
     return;
   }
 
-  const u64 held    = padGetButtons(&s_pad);
-  const u64 pressed = padGetButtonsDown(&s_pad);
+  const u64 held    = s_held;
+  const u64 pressed = s_held & ~s_held_prev;
 
   /* '+' toggles the cursor; '-' toggles gyro pointing.
    * in a race, '+' does not toggle the cursor if it is bound to pause. */
@@ -557,8 +587,8 @@ void nxp_update(void) {
   do_gyro();                               /* no-op if off, or if a mouse is in */
 
   if (nxp_visible > 0 && !driving) {
-    HidAnalogStickState ls = padGetStickPos(&s_pad, 0);
-    if (ls.x || ls.y) {
+    const float *ls = s_stick[nxp_cfg.cursor_stick ? 1 : 0];
+    if (fabsf(ls[0]) > 0.02f || fabsf(ls[1]) > 0.02f) {
       /* DRAG BOOST. While a tap is held the cursor is dragging, not pointing, so it needs to
        * cover ground: games recognise a swipe/flick by how far the contact travels per frame,
        * and the pointing speed (14 px/frame ~ 840 px/s) is too slow to clear that bar on a
@@ -569,8 +599,8 @@ void nxp_update(void) {
        * in do_touch() at true panel coordinates and is deliberately untouched -- a finger
        * already swipes exactly as it does on a phone. */
       const float sp = s_stick_speed * (s_tap_prev ? NXP_DRAG_BOOST : 1.0f);
-      nxp_cx += (ls.x / (float)JOYSTICK_MAX) * sp;
-      nxp_cy -= (ls.y / (float)JOYSTICK_MAX) * sp;   /* stick +y is up */
+      nxp_cx += ls[0] * sp;
+      nxp_cy -= ls[1] * sp;                          /* stick +y is up */
       clamp_cursor();
     }
 
@@ -598,10 +628,13 @@ int nxp_poll(NxpEvent *out, int max) {
 }
 
 /* Raw controller state for rd_drive_hook.c (driving bindings). */
-uint64_t nxp_pad_held(void)    { return nxp_ready ? padGetButtons(&s_pad) : 0; }
-float    nxp_pad_stick_x(void) { if (!nxp_ready) return 0.0f;
-                                 HidAnalogStickState ls = padGetStickPos(&s_pad, 0);
-                                 return ls.x / (float)JOYSTICK_MAX; }
+uint64_t nxp_pad_held(void)    { return nxp_ready ? s_held : 0; }
+float    nxp_pad_stick_x(void) { return nxp_ready ? s_stick[0][0] : 0.0f; }
+void     nxp_pad_stick(int which, float *x, float *y) {
+  const int i = which ? 1 : 0;
+  *x = nxp_ready ? s_stick[i][0] : 0.0f;
+  *y = nxp_ready ? s_stick[i][1] : 0.0f;
+}
 
 int   nxp_cursor_visible(void)          { return nxp_visible > 0; }
 void  nxp_cursor_pos(float *x, float *y){ if (x) *x = nxp_cx; if (y) *y = nxp_cy; }

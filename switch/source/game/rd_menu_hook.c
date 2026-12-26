@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <switch.h>
+#include "nier_pad.h"
 #include "rd_menu.h"
 #include "rd_uinav.h"
 #include "rd_ugui.h"
@@ -105,8 +106,16 @@ static void edit_stop(void) {
 typedef uint8_t (*fn_key)(int32_t key);
 static fn_key g_orig_key_down;
 static uint8_t ic_key_down(int32_t key) {
-  if (key == RD_MENU_KEY_ESCAPE && g_escape_now) return 1;
+  if (key == RD_MENU_KEY_ESCAPE && (g_escape_now || nier_pad_back_now())) return 1;
   return g_orig_key_down ? g_orig_key_down(key) : 0;
+}
+
+/* Input.GetKeyUpInt wrapper: NieR reads Android's Back key as Escape coming up
+ * (InGameAndroidBackKey.Update, OutGameAndroidBackKey.Update). */
+static fn_key g_orig_key_up;
+static uint8_t ic_key_up(int32_t key) {
+  if (key == RD_MENU_KEY_ESCAPE && nier_pad_back_now()) return 1;
+  return g_orig_key_up ? g_orig_key_up(key) : 0;
 }
 
 /* SceneManager's scene load wrapper: from the call on the frame is hidden and the menu
@@ -136,6 +145,7 @@ static void *ic_load_scene(void *name, int32_t index, void *params, uint8_t comp
 
 static const rd_icall_override g_icalls[] = {
   { RD_ICALL_GET_KEY_DOWN, (void *)ic_key_down, (void **)&g_orig_key_down },
+  { RD_ICALL_GET_KEY_UP,   (void *)ic_key_up,   (void **)&g_orig_key_up },
   { RD_ICALL_LOAD_SCENE, (void *)ic_load_scene, (void **)&g_orig_load_scene },
   { NULL, NULL, NULL },
 };

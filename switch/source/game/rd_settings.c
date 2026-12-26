@@ -69,9 +69,10 @@ static const setting SETTINGS[] = {
     "# 1 hides the on-screen steering/throttle/brake/handbrake/gear buttons in races\n" },
   { "menu_navigation", T_SWITCH, F(menu_navigation),
     "\n# Menus.\n"
-    "# menu_navigation: 1 = a frame marks a menu element; the D-pad or the left stick moves it,\n"
-    "#   bind_ui_select taps it, bind_ui_back goes back. The touchscreen keeps working.\n"
-    "#   0 = the on-screen cursor of earlier versions (stick moves it, A taps, + hides it).\n" },
+    "# menu_navigation: 0 = the controller plays the game through fingers: the left stick walks\n"
+    "#   and scrolls, the right stick moves a cursor, A taps, X is the field's action button,\n"
+    "#   B is Back, + hides the cursor. The touchscreen keeps working.\n"
+    "#   1 = a frame marks a menu element instead of the cursor (not fitted to this game yet).\n" },
   { "bind_ui_select",   T_BUTTONS, F(ui_select), "" },
   { "bind_ui_back",     T_BUTTONS, F(ui_back),   "" },
   { "bind_ui_prev",     T_BUTTONS, F(ui_prev),

@@ -14,6 +14,9 @@
 #include <stdio.h>
 
 #include "unity_input_hook.h"
+#ifdef NIER_EMU
+#include "nx_pointer.h"         /* nxp_test_pad */
+#endif
 
 int   debugPrintf(char *fmt, ...);
 extern int screen_width, screen_height;
@@ -122,12 +125,17 @@ void nx_input_hook_synth(int down, float x, float y) {
   g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, x, y };
 }
 
+static int g_cancel_id = -1;
+void nx_input_hook_cancel(int id) { g_cancel_id = id; }
+
 void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
 #ifdef NIER_EMU
   /* nier_nx bring-up: a test on the PC drives the game through the file "tap" in the game
    * folder, in 1280x720 picture coordinates with y from the top. "<x> <y>" is a tap: a finger
    * touches that point for 4 frames. "<x> <y> <x2> <y2> <frames>" is a drag: the finger goes
    * down at x,y, moves to x2,y2 over 10 frames and stays there until <frames> have passed.
+   * "pad <buttons, hex> <lx> <ly> <rx> <ry> <frames>" holds controller buttons (HidNpadButton
+   * bits) and the sticks (-1..1) for that many frames instead.
    * The file is looked for every 10 frames and removed once read. */
   { static unsigned f; static int held, total;
     static float x0, y0, x1, y1;
@@ -142,8 +150,16 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
       FILE *t = fopen("sdmc:/switch/nier_nx/tap", "rb");
       if (t) {
         float v[5] = { 0 };
-        const int got = fscanf(t, "%f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+        char line[96] = { 0 };
+        if (!fgets(line, sizeof line, t)) line[0] = 0;
         fclose(t); remove("sdmc:/switch/nier_nx/tap");
+        int got = 0;
+        unsigned long long buttons = 0;
+        if (sscanf(line, "pad %llx %f %f %f %f %f", &buttons, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6) {
+          nxp_test_pad(buttons, v[0], v[1], v[2], v[3], (int)v[4]);
+          debugPrintf("[input] test pad %llx, sticks %.2f,%.2f %.2f,%.2f for %d frames\n", buttons,
+                      v[0], v[1], v[2], v[3], (int)v[4]);
+        } else got = sscanf(line, "%f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
         if (got == 2 || got == 5) {
           x0 = v[0] * screen_width / 1280.0f;
           y0 = (720.0f - v[1]) * screen_height / 720.0f;   /* touches count y from the bottom */
@@ -178,7 +194,7 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
   for (int i = 0; i < n; i++) {
     const HookTouch *was = NULL;
     for (int j = 0; j < prev_n; j++)
-      if (prev[j].id == in[i].id && prev[j].phase != 3) { was = &prev[j]; break; }
+      if (prev[j].id == in[i].id && prev[j].phase < 3) { was = &prev[j]; break; }
 
     /* keep this finger's slot if it already has one, else take the lowest free slot */
     int s = slot_find(in[i].id);
@@ -200,16 +216,18 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
 
   /* 2) fingers that were down last frame and are now gone: one Ended frame each */
   for (int j = 0; j < prev_n && cn < NX_MAX_TOUCH; j++) {
-    if (prev[j].phase == 3) continue;              /* already reported Ended -> drop it */
+    if (prev[j].phase >= 3) continue;              /* already reported Ended -> drop it */
     int still_down = 0;
     for (int i = 0; i < n; i++)
       if (in[i].id == prev[j].id) { still_down = 1; break; }
     if (!still_down) {
       cur[cn] = prev[j];
-      cur[cn].phase = 3 /*Ended*/;
+      cur[cn].phase = prev[j].id == g_cancel_id ? 4 /*Canceled*/ : 3 /*Ended*/;
       cn++;
     }
   }
+
+  g_cancel_id = -1;
 
   /* 3) publish to the hooks */
   for (int i = 0; i < cn; i++) g_hook_touch[i] = cur[i];
@@ -219,7 +237,7 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
    *     down reuses the lowest index, exactly as Android does. Done AFTER publishing,
    *     so the Ended frame still carries the fingerId the game saw while it was down. */
   for (int i = 0; i < cn; i++)
-    if (cur[i].phase == 3 && cur[i].slot >= 0 && cur[i].slot < NX_MAX_TOUCH)
+    if (cur[i].phase >= 3 && cur[i].slot >= 0 && cur[i].slot < NX_MAX_TOUCH)
       slot_hid[cur[i].slot] = -1;
 
   { static int logged = 0;

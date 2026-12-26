@@ -30,6 +30,7 @@
 #include "rd_platform.h"  /* RD_TOUCH_PANEL_* */
 #include "rd_perf.h"      /* RD_HANDHELD_* */
 #include "unity_input_hook.h"
+#include "nier_pad.h"
 
 #ifndef AWINDOW_FORMAT_RGBA_8888
 #define AWINDOW_FORMAT_RGBA_8888 1
@@ -250,6 +251,7 @@ void android_native_input_init(void){
     .stick_speed = 0.0f,                            /* 0 => module default (14 px/frame)    */
     .mouse_sens  = 0.0f,
     .log = NULL,
+    .cursor_stick = 1,                              /* the left stick walks (nier_pad.c) */
     .no_cursor = config.menu_navigation,            /* the menus are driven by rd_menu.c */
     .fopen_fn  = fopen_fake,
     .fclose_fn = fclose_fake,
@@ -288,6 +290,7 @@ void android_native_feed_hid(void){
     tin[tn].y  = gy;
     tn++;
   }
+  tn += nier_pad_update(tin + tn, NX_MAX_TOUCH - tn);   /* walking finger, action button */
   if (tn > 0) { g_last_tx = tin[0].x; g_last_ty = tin[0].y; }
 
   /* tn == 0 -> no fingers down: update_multi emits the Ended frame for any that just lifted. */

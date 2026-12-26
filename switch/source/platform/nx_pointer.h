@@ -73,6 +73,7 @@ typedef struct {
 
   void (*log)(const char *msg);  /* optional; may be NULL                   */
 
+  int   cursor_stick;            /* the stick that moves the cursor: 0 left, 1 right */
   int   no_cursor;               /* 1: touchscreen only -- no cursor, gyro, mouse or their
                                     buttons (the port's menu navigation owns the pad)     */
 
@@ -116,6 +117,9 @@ void  nxp_save_settings(void);
 
 /* Raw controller state for the driving / race-UI hooks. */
 uint64_t nxp_pad_held(void);       /* HidNpadButton_* bits held this frame */
+void     nxp_pad_stick(int which, float *x, float *y);   /* 0 left, 1 right; -1..1, up is +y */
+/* Test builds: these buttons and sticks are what the controller reports for `frames` frames. */
+void     nxp_test_pad(uint64_t buttons, float lx, float ly, float rx, float ry, int frames);
 float    nxp_pad_stick_x(void);    /* left stick X, -1..1 */
 
 #endif /* NX_POINTER_H */
