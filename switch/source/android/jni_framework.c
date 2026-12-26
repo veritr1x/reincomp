@@ -15,7 +15,11 @@
 #include "android_native_unity.h"
 #include "libc_shim.h"     /* managed_path */
 #include "rd_meta.h"
+#include <stdio.h>
+#include <string.h>
 #include <sys/statvfs.h>
+#include <switch.h>
+#include "rd_game.h"
 #include "nx_net.h"
 #include "jni_internal.h"
 
@@ -89,10 +93,11 @@ void *getproperty_value(const char *key) {
   return jni_make_string(val);
 }
 
-/* nier_nx: Java SDKs of the APK that this port does not provide (analytics, ads, notifications).
- * `name` is a class name with '/' or '.' separators. */
+/* nier_nx: Java SDKs of the APK that this port does not provide (analytics, ads, notifications,
+ * the Play in-app review, Facebook). `name` is a class name with '/' or '.' separators. */
 int jni_class_absent(const char *name) {
-  static const char *const absent[] = { "com/adjust/", "com/ironsource/", "com/unity/androidnotifications/" };
+  static const char *const absent[] = { "com/adjust/", "com/ironsource/", "com/unity/androidnotifications/",
+                                        "com/google/android/play/core/review/", "com/facebook/" };
   for (size_t k = 0; k < sizeof absent / sizeof absent[0]; k++) {
     const char *a = absent[k], *n = name;
     while (*a && *n && (*a == *n || (*a == '/' && *n == '.'))) { a++; n++; }
@@ -101,7 +106,34 @@ int jni_class_absent(const char *name) {
   return 0;
 }
 
+/* nier_nx: Settings.Secure ANDROID_ID: 16 hex digits made once and kept in the game folder, so
+ * the game sees the same device on every start. */
+static const char *device_id(void) {
+  static char id[17];
+  if (id[0]) return id;
+  FILE *f = fopen(RD_GAME_HOME "/android_id", "rb");
+  if (f) { const size_t n = fread(id, 1, 16, f); fclose(f); id[n] = 0; }
+  if (strlen(id) != 16 || strspn(id, "0123456789abcdef") != 16) {
+    uint8_t raw[8]; randomGet(raw, sizeof raw);
+    for (int i = 0; i < 8; i++) snprintf(id + i * 2, 3, "%02x", raw[i]);
+    f = fopen(RD_GAME_HOME "/android_id", "wb");
+    if (f) { fwrite(id, 1, 16, f); fclose(f); }
+  }
+  return id;
+}
+
 void *act_object(const FakeID *id, va_list va) {
+  /* nier_nx: android.provider.Settings$Secure.getString(resolver, "android_id"). */
+  if (name_has(id->cls, "Settings$Secure") && !strcmp(id->name, "getString"))
+    return jni_make_string(device_id());
+  /* nier_nx: java.util.TimeZone.getID(): the console's time zone as an IANA name (the game's
+   * date code looks it up); UTC if the time service has none. By name: the zone object's class
+   * is reported as java/lang/Object. */
+  if (!strcmp(id->name, "getID") && sig_returns(id->sig, "Ljava/lang/String;")) {
+    TimeLocationName zone = {0};
+    if (R_FAILED(timeGetDeviceLocationName(&zone)) || !zone.name[0]) return jni_make_string("UTC");
+    return jni_make_string(zone.name);
+  }
   /* FRAME PACING -- report the Android Choreographer as UNAVAILABLE (return null).
    * On Android, Choreographer.getInstance() + postFrameCallback drives Unity's
    * per-frame vsync wait inside nativeRender (the "UnityChoreographer" object at
@@ -219,6 +251,10 @@ juint act_int(const FakeID *id, va_list va) {
     }
     if (name_has(id->name, "getBlockCount")) return (juint)st.f_blocks;
   }
+  /* nier_nx: android.media.AudioManager. Media volume at its maximum of 15 (the console's own
+   * volume applies on top), and audio focus granted (1), not refused (0). */
+  if (!strcmp(id->name, "getStreamMaxVolume") || !strcmp(id->name, "getStreamVolume")) return 15;
+  if (!strcmp(id->name, "requestAudioFocus")) return 1;
   /* nier_nx: Application.internetReachability (UnityPlayer.getNetworkConnectivity: 0 none,
    * 1 mobile, 2 Wi-Fi). Octo fails every download it has just finished when this says none. */
   if (!strcmp(id->name, "getNetworkConnectivity")) return nx_net_is_up() ? 2 : 0;

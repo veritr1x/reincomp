@@ -23,6 +23,7 @@ volatile int jni_quit_requested = 0;
 // ---------------------------------------------------------------------------
 
 #include "nier_octo_http.h"
+#include "unity_softinput.h"
 #include "unity_jni.h"
 
 
@@ -129,6 +130,20 @@ static float dispatch_float(void *recv, const FakeID *id, va_list va) {
 /* Call<Void>Method: unity_jni.c classes, else the framework handler (side effects only). */
 static void dispatch_void(void *recv, const FakeID *id, va_list va) {
   log_app_upcall(id);
+  /* UnityPlayer.showSoftInput(text, type, autocorrect, multiline, secure, alert, placeholder,
+   * characterLimit, hidden) / hideSoftInput(): the on-screen keyboard (unity_softinput.c).
+   * By name: the player object's class is reported as java/lang/Object. */
+  if (!strcmp(id->name, "showSoftInput")) {
+    const char *text = jni_string_utf(va_arg(va, void *));
+    (void)va_arg(va, int); (void)va_arg(va, int); (void)va_arg(va, int);
+    const int secure = va_arg(va, int);
+    (void)va_arg(va, int);
+    const char *placeholder = jni_string_utf(va_arg(va, void *));
+    const int limit = va_arg(va, int);
+    unity_softinput_show(text, secure, placeholder, limit);
+    return;
+  }
+  if (!strcmp(id->name, "hideSoftInput")) { unity_softinput_hide(); return; }
   if (unity_owns_class(id->cls)) { unity_dispatch_void(recv, id, va); return; }
   act_void(id, va);
 }
@@ -315,6 +330,11 @@ static juint j_CallLongMethodA   (void *e, void *r, FakeID *id, const void *a){ 
 static float j_CallFloatMethodA  (void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallFloatMethod(e, r, id); }
 static void  j_CallVoidMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a;
   if (nier_octo_is_handle(r)) { nier_octo_call_void(r, id->name); return; }
+  if (a && !strcmp(id->name, "showSoftInput")) {      /* jvalue[]: 8 bytes each */
+    const uint64_t *v = a;
+    unity_softinput_show(jni_string_utf((void *)v[0]), (int)(v[4] & 1), jni_string_utf((void *)v[6]), (int)v[7]);
+    return;
+  }
   j_CallVoidMethod(e, r, id); }
 static void *j_NewObjectA        (void *e, void *cls, void *mid, const void *a){ (void)e;
   return new_object_dispatch(cls, mid, a ? ((void *const *)a)[0] : NULL); }

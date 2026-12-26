@@ -317,9 +317,29 @@ int rename_fake(const char *oldp, const char *newp) {
 
 /* opendir(): the font redirect must cover this too -- Android font discovery enumerates
  * /system/fonts, and nx_fonts.h needs EVERY filesystem entry point redirected, not just open(). */
+struct bionic_dirent {
+  uint64_t d_ino; int64_t d_off; uint16_t d_reclen; uint8_t d_type; char d_name[256];
+};
+/* What the engine holds as a DIR*: the real stream and, as in bionic, the entry readdir()
+ * hands back -- one per open directory, so directories listed on several threads at once (the
+ * asset cache does that) do not share a buffer. */
+typedef struct { DIR *dir; struct bionic_dirent entry; } FakeDir;
+
 void *opendir_fake(const char *path) {
   path = nx_fonts_resolve(path);   /* Switch system fonts as /system/fonts */
-  return (void *)opendir(path);
+  DIR *dir = opendir(path);
+  if (!dir) return NULL;
+  FakeDir *fd = calloc(1, sizeof *fd);
+  if (!fd) { closedir(dir); errno = ENOMEM; return NULL; }
+  fd->dir = dir;
+  return fd;
+}
+int closedir_fake(void *dirp) {
+  FakeDir *fd = dirp;
+  if (!fd) { errno = EBADF; return -1; }
+  const int r = closedir(fd->dir);
+  free(fd);
+  return r;
 }
 
 int stat_fake(const char *path, struct bionic_stat *st) {
@@ -354,20 +374,18 @@ int lstat_fake(const char *path, struct bionic_stat *st) { return stat_fake(path
 // dirent conversion (bionic dirent64 layout)
 // ---------------------------------------------------------------------------
 
-struct bionic_dirent {
-  uint64_t d_ino; int64_t d_off; uint16_t d_reclen; uint8_t d_type; char d_name[256];
-};
-
 void *readdir_fake(void *dirp) {
-  static struct bionic_dirent out; // not thread-safe (matches bionic readdir)
-  struct dirent *e = readdir((DIR *)dirp);
+  FakeDir *fd = dirp;
+  if (!fd) return NULL;
+  struct dirent *e = readdir(fd->dir);
   if (!e) return NULL;
-  memset(&out, 0, sizeof(out));
-  out.d_ino = e->d_ino;
-  out.d_reclen = sizeof(out);
-  out.d_type = e->d_type;
-  snprintf(out.d_name, sizeof(out.d_name), "%s", e->d_name);
-  return &out;
+  struct bionic_dirent *out = &fd->entry;
+  memset(out, 0, sizeof *out);
+  out->d_ino = e->d_ino;
+  out->d_reclen = sizeof *out;
+  out->d_type = e->d_type;
+  snprintf(out->d_name, sizeof out->d_name, "%s", e->d_name);
+  return out;
 }
 
 

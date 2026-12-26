@@ -66,6 +66,23 @@ static void *request_integrity_token(void *self, void *request, void *method) {
  * listener is a proxy for a Java interface that does not exist here, so its constructor only
  * stores the callback (field 0x20) and Attest completes at once through the managed listener,
  * handing back the nonce as the report, as the Windows host does. */
+/* The four "Purchases" patches of game/patches.json (addresses there are these RVAs plus the
+ * host's 0x80000000 load base): there is no store here either. Applied only if every site still
+ * holds the instruction of the pinned 3.7.1 global build. */
+static int install_purchase_patches(uintptr_t base) {
+  static const struct { uint32_t rva, was, now; } sites[] = {
+    { 0x2831ca8, 0x340016e8u, 0xd503201fu },   /* store never initialized: stay on the normal path */
+    { 0x2831cac, 0xa9430a61u, 0x14000019u },   /* skip the purchasing alert and its dialog */
+    { 0x2834028, 0xb4001af5u, 0xb4001675u },   /* no store controller: the cancelled-return path */
+    { 0x2830834, 0x34000068u, 0xd503201fu },   /* store initialization answers at once (no 8 s wait) */
+  };
+  for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++)
+    if (*(const uint32_t *)(base + sites[i].rva) != sites[i].was) return 0;
+  for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++)
+    if (so_patch_code((void *)(base + sites[i].rva), &sites[i].now, sizeof sites[i].now) != 0) return 0;
+  return 1;
+}
+
 static int install_sdk_stand_ins(uintptr_t base) {
   static const struct { uint32_t rva, first; } expect[] = {
     { RVA_ATTEST_LISTENER_CTOR, 0xf81d0ff5u }, { RVA_ATTEST, 0xa9bc5ff8u },
@@ -112,5 +129,6 @@ int nier_install_overrides(uintptr_t il2cpp_base, int *total) {
     else debugPrintf("[patch] game override failed: %s\n", NIER_OVERRIDES[i].name);
   }
   if (!install_sdk_stand_ins(il2cpp_base)) debugPrintf("[patch] attestation stand-ins not applied\n");
+  if (!install_purchase_patches(il2cpp_base)) debugPrintf("[patch] purchase patches not applied\n");
   return done;
 }

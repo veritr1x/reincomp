@@ -56,6 +56,7 @@ volatile int      g_rd_in_frame = 0;
 #include "rd_racemusic.h"
 #include "rd_loadprof_hook.h"
 #include "rd_thrstat_hook.h"
+#include "unity_softinput.h"
 
 int g_nier_frame;   /* frame counter for the bring-up probes */
 so_module main_mod, unity_mod, il2cpp_mod;
@@ -445,6 +446,7 @@ static void run_main_loop(void) {
     g_rd_in_frame = 1;                                     /* Boost_loading */
     unsigned long long _rb0 = nx_stat_read_bytes, _rn0 = nx_stat_read_ns, _sw0 = nx_stat_swap_ns,
                        _gw0 = nx_stat_glwait_ns, _dq0 = nx_stat_dequeue_ns, _fn0 = nx_stat_fence_ns;
+    unity_softinput_frame(fake_env, fake_unityplayer_thiz);   /* a keyboard the game asked for */
     int _alive = Unity_nativeRender(fake_env, fake_unityplayer_thiz);
     g_rd_in_frame = 0;
     if (!_alive) break;

@@ -146,6 +146,7 @@ int mkdir_fake(const char *path, unsigned mode);
 int unlinkat_fake(int dirfd, const char *path, int flags);
 void *opendir_fake(const char *path);
 void *readdir_fake(void *dirp);
+int   closedir_fake(void *dirp);
 int stat_fake(const char *path, struct bionic_stat *st);
 int fstat_fake(int fd, struct bionic_stat *st);
 int lstat_fake(const char *path, struct bionic_stat *st);
