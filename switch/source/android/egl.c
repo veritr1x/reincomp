@@ -222,7 +222,28 @@ static GLenum timed_glClientWaitSync(GLsync s, GLbitfield f, GLuint64 timeout) {
 }
 static void timed_glFinish(void) { GL_TIMED(glFinish()); }
 
+#ifdef NIER_EMU
+/* nier_nx, emulator builds: the engine is told the context is OpenGL ES 3.0. With 3.1+ it uses
+ * shaders that read and write buffers directly; Ryujinx's shader translator does not implement
+ * those instructions ("Shader instruction Ld/St is not implemented") and what they draw is
+ * missing. */
+static const unsigned char *(*real_glGetString)(unsigned name);
+static void (*real_glGetIntegerv)(unsigned pname, int *out);
+static const unsigned char *es30_glGetString(unsigned name) {
+  if (name == 0x1F02 /* GL_VERSION */) return (const unsigned char *)"OpenGL ES 3.0 Mesa";
+  return real_glGetString(name);
+}
+static void es30_glGetIntegerv(unsigned pname, int *out) {
+  real_glGetIntegerv(pname, out);
+  if (pname == 0x821C /* GL_MINOR_VERSION */ && out) *out = 0;
+}
+#endif
+
 void *egl_wrap_gl(const char *name, void *real) {
+#ifdef NIER_EMU
+  if (real && !strcmp(name, "glGetString")) { real_glGetString = real; real = (void *)es30_glGetString; }
+  if (real && !strcmp(name, "glGetIntegerv")) { real_glGetIntegerv = real; real = (void *)es30_glGetIntegerv; }
+#endif
   void *w = config.debug_gl_trace && real ? rd_gltrace_wrap(name, real) : NULL;
   void *inner = w ? w : real;
   /* the allocation check and object counts on top of the trace: both can be on */

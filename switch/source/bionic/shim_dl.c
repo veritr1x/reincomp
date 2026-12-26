@@ -11,6 +11,7 @@
 
 #include "nier_server.h"
 #include "nier_firebase.h"
+#include "nier_avpro.h"
 #include "util.h"
 #include "imports.h"
 #include "libc_shim.h"
@@ -68,6 +69,7 @@ void *dlsym_fake(void *handle, const char *symbol) {
     if (p) { debugPrintf("dlsym(%s) -> %p [egl]\n", symbol, p); return p; }
   }
   { void *fb = nier_firebase_lookup(symbol); if (fb) return fb; }   /* nier_nx */
+  { void *av = nier_avpro_lookup(symbol); if (av) return av; }      /* nier_nx: libAVProLocal.so */
   debugPrintf("dlsym(%s) -> NULL\n", symbol);
   return NULL;
 }

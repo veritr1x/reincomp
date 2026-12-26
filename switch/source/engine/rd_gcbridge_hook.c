@@ -79,6 +79,8 @@ static struct { pthread_t pth; Handle h; uint64_t entry; } g_gc_paused[GC_MAX_PA
 static int g_gc_npaused = 0;
 static unsigned g_gc_stops = 0, g_gc_fallbacks = 0, g_gc_logged = 0;
 
+#define GC_STACK_MAX     (16ull << 20)       /* a larger mapping is not one thread stack */
+#define GC_SCAN_BELOW_SP  0x10000ull          /* then: scan from this far under sp */
 #define GC_LOCK_WAIT_TRIES 100
 #define GC_LOCK_WAIT_NS    500000ull          /* 0.5 ms: 50 ms at most per thread */
 #define A64_SVC_ARBITRATE_LOCK 0xD4000341u    /* svc #0x1a */
@@ -127,7 +129,20 @@ static int gc_pause_and_publish(pthread_t t, uint64_t entry, uint64_t stop) {
   for (int i = 0; i < RD_GC_NGPRS; i++) regs[i] = ctx.cpu_gprs[i].x;
   regs[RD_GC_REG_FP] = ctx.fp;
   regs[RD_GC_REG_LR] = ctx.lr;
-  rd_gc_emulate_suspend(&g_gc_mem, entry, stop, ctx.sp, regs);
+  /* nier_nx: the registers go to the far (low) end of the thread's stack mapping and the
+   * collector scans from there, not from just below sp. A signal handler runs on the thread
+   * itself, so writing below its sp is safe there; from outside it is not: in Ryujinx the
+   * reported sp can be above the frames the thread is really using, and the block landed on
+   * a live frame (the finalizer thread then returned to a register value). Scanning the
+   * unused part of the stack only costs time and can keep a dead object for one more cycle.
+   * A mapping too large to be one stack (a thread running on heap memory) is scanned from
+   * GC_SCAN_BELOW_SP under sp. */
+  uint64_t low = ctx.sp - GC_SCAN_BELOW_SP;
+  MemoryInfo mi; u32 pi;
+  if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, ctx.sp)) && mi.size) {
+    if (ctx.sp - mi.addr <= GC_STACK_MAX || low < mi.addr) low = mi.addr;
+  }
+  rd_gc_emulate_suspend(&g_gc_mem, entry, stop, low + RD_GC_SP_GAP + 8ull * RD_GC_NREGS + 16, regs);
   g_gc_paused[g_gc_npaused].pth = t;
   g_gc_paused[g_gc_npaused].h = h;
   g_gc_paused[g_gc_npaused].entry = entry;

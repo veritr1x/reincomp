@@ -23,6 +23,7 @@ volatile int jni_quit_requested = 0;
 // ---------------------------------------------------------------------------
 
 #include "nier_octo_http.h"
+#include "nier_avpro.h"
 #include "unity_softinput.h"
 #include "unity_jni.h"
 
@@ -178,6 +179,7 @@ static void *j_FindClass(void *env, const char *name) {
 static void *j_GetObjectClass(void *env, void *obj) {
   (void)env;
   if (nier_octo_is_handle(obj)) return intern_class(nier_octo_class_of(obj));
+  if (nier_avpro_is_player(obj)) return intern_class("com/RenderHeads/AVProVideo/AVProVideoPlayer");
   /* nier_nx: the two kinds of object C# code asks paths from keep their class, so the
    * reflected getFilesDir()/getAbsolutePath() find the Context and File answers. */
   if (obj && *(uint32_t *)obj == TAG_OBJECT) {
@@ -307,6 +309,10 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   if (a && nier_octo_is_static(id->cls, id->name))
     return nier_octo_download(jni_string_utf(((void *const *)a)[0]), jni_string_utf(((void *const *)a)[1]));
   if (nier_octo_is_handle(r)) return nier_octo_call_object(r, id->name);
+  /* nier_nx: story movies (nier_avpro.c): AVProMobileVideo.CreatePlayer makes a player object
+   * and the other "A" calls below answer for it. */
+  if (nier_avpro_is_create(id->name)) return nier_avpro_create();
+  if (nier_avpro_is_player(r)) return NULL;
   if (a && name_has(id->name, "getProperty"))
     return getproperty_value(jni_string_utf(((void *const *)a)[0]));
   if (a && name_has(id->cls, "net/Uri") && (name_has(id->name, "encode") || name_has(id->name, "decode")))
@@ -314,9 +320,11 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   return j_CallObjectMethod(e, r, id);
 }
 static juint j_CallBooleanMethodA(void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
   if (nier_octo_is_handle(r)) return nier_octo_call_int(r, id->name);
   return j_CallBooleanMethod(e, r, id); }
 static juint j_CallIntMethodA    (void *e, void *r, FakeID *id, const void *a){
+  if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
   // parseInt/parseLong via the jvalue[] path: read the String from jvalue[0].
   if (a && (name_has(id->name, "parseInt") || name_has(id->name, "parseLong"))) {
     const char *s = jni_string_utf(((void *const *)a)[0]);
@@ -326,10 +334,15 @@ static juint j_CallIntMethodA    (void *e, void *r, FakeID *id, const void *a){
   }
   (void)a; return j_CallIntMethod(e, r, id);
 }
-static juint j_CallLongMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallLongMethod(e, r, id); }
-static float j_CallFloatMethodA  (void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallFloatMethod(e, r, id); }
+static juint j_CallLongMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
+  return j_CallLongMethod(e, r, id); }
+static float j_CallFloatMethodA  (void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_avpro_is_player(r)) return nier_avpro_call_float(r, id->name);
+  return j_CallFloatMethod(e, r, id); }
 static void  j_CallVoidMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a;
   if (nier_octo_is_handle(r)) { nier_octo_call_void(r, id->name); return; }
+  if (nier_avpro_is_player(r)) { nier_avpro_call_void(r, id->name, (a ? *(const uint64_t *)a : 0)); return; }
   if (a && !strcmp(id->name, "showSoftInput")) {      /* jvalue[]: 8 bytes each */
     const uint64_t *v = a;
     unity_softinput_show(jni_string_utf((void *)v[0]), (int)(v[4] & 1), jni_string_utf((void *)v[6]), (int)v[7]);

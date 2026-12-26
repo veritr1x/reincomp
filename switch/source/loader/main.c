@@ -57,6 +57,7 @@ volatile int      g_rd_in_frame = 0;
 #include "rd_loadprof_hook.h"
 #include "rd_thrstat_hook.h"
 #include "unity_softinput.h"
+#include <malloc.h>
 
 int g_nier_frame;   /* frame counter for the bring-up probes */
 so_module main_mod, unity_mod, il2cpp_mod;
@@ -406,6 +407,10 @@ static void memwatch_gc(rd_memstat *s) {
 /* Before the first nativeRender: GC off (its stop-the-world needs signals Horizon lacks). It
  * stays off in play; the collections the engine asks for still run (rd_gcload.h). */
 static void boot_disable_gc(void) {
+  /* nier_nx: the collector stays on. The stop-the-world bridge stops threads without signals
+   * (rd_gcbridge_hook.c), and with collection off the game's garbage filled the heap: 2.4 GB
+   * in use by the second story scene, then allocations failed in whatever asked next. */
+  if (rd_gc_bridge_ok()) { debugPrintf("[boot] GC left on (stop-the-world bridge armed)\n"); return; }
   /* CRITICAL ORDER: disable the Boehm GC + install the clock BEFORE the first
    * nativeRender. First-frame managed allocs can trigger a GC whose stop-the-world
    * uses POSIX signals Switch never delivers -> nativeRender would never return. */
@@ -475,7 +480,8 @@ static void run_main_loop(void) {
                     (nx_stat_fence_ns - _fn0) / RD_NS_PER_MS);
       }
     }
-    if (frame < RD_LOG_FIRST_FRAMES || (frame % RD_LOG_FRAME_EVERY) == 0) debugPrintf("[boot] frame %d rendered\n", frame);
+    if (frame < RD_LOG_FIRST_FRAMES || (frame % RD_LOG_FRAME_EVERY) == 0) { const struct mallinfo mi = mallinfo();
+      debugPrintf("[boot] frame %d rendered (heap %u MB in use, %u MB free)\n", frame, (unsigned)((size_t)mi.uordblks >> 20), (unsigned)((size_t)mi.fordblks >> 20)); }
     if (frame == 1) debugPrintf("[input] UnityEngine.Input icalls replaced: %d\n", rd_icall_applied());
 #ifdef NIER_EMU
     g_nier_frame = frame;
