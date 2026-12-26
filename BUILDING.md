@@ -26,13 +26,11 @@ python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unit
 ```
 
 The output is `D:\reincomp-build\Nier Reincarnation.exe`. Choose a drive with
-space for both the build and the resources you intend to install. Use
-`--cxx`, `--go`, `--node` or (with `--browser`) `--edge` for custom paths.
-An internet connection is needed for the pinned public Bunker sources,
-compiler SDK, vendor dependencies and notices. The build derives the adapter
-tables and spring-animation group locally, compiles the native host and
-translates the APK. Compiling the ARM64 game
-from scratch can take hours. The faster public web builder uses its released
+space for the build and the resources you intend to install. Use `--cxx`,
+`--go`, `--node` or (with `--browser`) `--edge` for custom paths. The build
+needs an internet connection for the pinned public Bunker sources, compiler
+SDK, vendor dependencies and notices. Compiling the ARM64 game from scratch
+can take hours. The public web builder is faster: it uses its released
 precompiled game runtime.
 
 ### Compile the game on first launch
@@ -40,82 +38,62 @@ precompiled game runtime.
 For a local Windows download that builds its own `GuestRuntime.dll`, add
 `--first-launch-tools "D:\native-tools" --node "D:\node\node.exe"` to the
 portable command above. Use the [Windows x64 tools](#without-a-browser)
-including `ld.exe`, `tools.json` and the generated `licenses` directory.
-Use a Windows x64 Node.js distribution with its adjacent `LICENSE` file
-(tested with 22.14.0). This creates a development build with its own digest.
+including `ld.exe`, `tools.json` and the generated `licenses` directory, and
+a Windows x64 Node.js distribution with its adjacent `LICENSE` file (tested
+with 22.14.0). This creates a development build with its own digest.
 
 The published builder uses its matching prepared runtime by default.
-First-launch compilation is an explicit alternative for a separate site.
-For a local Global build, give Bunker's `web/build_site.py` the generated
+First-launch compilation is an alternative for a separate site. For a local
+Global build, give Bunker's `web/build_site.py` the generated
 `work/site/windows` directory with `--windows-kit` and select
-`--windows-first-launch`. The Japanese equivalent is
-`--windows-jp-first-launch`. These switches are mutually exclusive with
-the corresponding prepared runtime options. A runtime download error stops
-the build. The site checks the original files, patches the master and
-metadata, and packages the EXE and PAK.
+`--windows-first-launch` (Japanese: `--windows-jp-first-launch`). These
+switches exclude the corresponding prepared runtime options. A runtime
+download error stops the build.
 
 On the player's PC the EXE verifies the package and original files, then
 converts assets while its bundled tools translate Unity and IL2CPP and link
-the DLL. Setup waits for both operations and cancels the other on failure.
-The Bunker progress window tracks both. On compatible Global kits, select
-**Compile in background** or **Compile everything first** and then
-**Start compilation**. Background compilation is selected initially.
-For a silent install use
-`-prepare -compile background` (the default) or `-prepare -compile all`.
-Full compilation skips the background driver on future launches.
-The build log is `.bunker-player/compiler.log`.
-The cache under `.bunker-player/.shards` lets a later run resume interrupted
-work. The launcher only marks setup complete after the DLL passes validation.
+the DLL. If one of the two fails, the other is cancelled. On compatible
+Global kits, select **Compile in background** (selected initially) or
+**Compile everything first**, then **Start compilation**. For a silent
+install use `-prepare -compile background` (the default) or
+`-prepare -compile all`. Full compilation skips the background driver on
+future launches. The build log is `.bunker-player/compiler.log`. The cache
+under `.bunker-player/.shards` lets a later run resume interrupted work.
+Setup is complete only after the DLL passes validation.
 
-The compiler shares up to 12 native workers across both libraries. The
-staged Global startup build can use up to 13, limited by available logical
-processors and free memory. It schedules four costly jobs early and uses
-one of those slots to prepare player methods during the last quarter of the
-queue. The extra startup worker does not carry over into gameplay.
-New Windows tool bundles include `staged-loader.o`. For the matching Global
-3.7.1 APK and trace lists the offline package builds a startup DLL covering
-the title, the first burst of prologue calls and callbacks that can run
-early during login. The launcher keeps the
-compiler installed. It starts low-priority workers alongside the player
-and stops them when the launcher exits. After the splash and prologue code,
-the compiler queues two groups for a restored save, one for the title
-and one for loading the Cage. Next come alternate saved-game paths in
-first-use order, the first battle, rewards and additional chapter transitions.
-Closing the game early can leave some of that work for the next launch. A missing
-module requested during play gets priority and can delay the calling thread.
-Completed DLLs live in `game/compiled-<generation>`. See
+The compiler shares up to 12 native workers across both libraries, or up to
+13 for the staged Global startup build, limited by logical processors and
+free memory. New Windows tool bundles include `staged-loader.o`. For the
+matching Global 3.7.1 APK and trace lists the offline package builds a
+startup DLL covering the title, the first prologue calls and callbacks that
+can run early during login. The launcher keeps the compiler installed, runs
+low-priority workers beside the player and stops them when it exits. They
+compile the rest in first-use order. Closing the game early leaves some of
+that for the next launch.
+A missing module requested during play gets priority and can delay the
+calling thread. Completed DLLs live in `game/compiled-<generation>`. See
 `background-compiler.log` and `game/module-times.log` for timing and waits.
 
 The startup profile is a schedule indexed by the original sorted trace lists.
 Regenerate it with `python recompiler/native/make-profile.py <kit> <entries.csv> <extra.csv> ...`
 using the local first-visit trace followed by supplementary traces. Each
-extra CSV uses a hexadecimal `pc` column and an optional `stage` column.
-The default stage is `shutdown`. Record first calls after requesting a
-normal close at the title, in the prologue and after loading a save.
-The startup DLL includes the complete jobs containing those addresses and
-any new `login` calls observed on a fresh account, so finalizers can run
-while other modules are still pending. The generator includes the two
-Unity physics timing calls made by `FollowFrameTime` above 30 FPS. The
-standard 30 FPS trace does not exercise those calls.
+extra CSV has a hexadecimal `pc` column and an optional `stage` column
+(default `shutdown`). Record first calls after requesting a normal close at
+the title, in the prologue and after loading a save, and any new `login`
+calls seen on a fresh account. The generator adds the two Unity physics
+timing calls made by `FollowFrameTime` above 30 FPS, which the standard
+30 FPS trace does not exercise.
 
 For a restored save that bypasses the prologue, record additional deferred
-calls before the title tap as `savedTitle`. Use `savedCage` for loading
-and the first dialogue in the Cage. Exclude the normal splash and prologue
-groups. Each job belongs to its
-earliest group, with startup taking precedence over both saved-game groups.
-The compiler keeps each entry's original
-optimization level. It splits the large Global initializer at 33 additional
-trace boundaries and resolves calls across DLLs through shared slots. Test
-the partition and the Windows object layout with
+calls before the title tap as `savedTitle`, and loading and the first
+dialogue in the Cage as `savedCage`. Exclude the normal splash and prologue
+groups. Each job belongs to its earliest group, startup first. The large
+Global initializer is split at 33 additional trace boundaries. Test the
+partition and the Windows object layout with
 `node --test recompiler/native/tests/staged.mjs`.
 
-Other APKs and older bundles use the complete build. It schedules
-long-running Global groups early and keeps the original link
-order, optimization levels and trace boundaries. A few large IL2CPP groups
-use two parallel lifts and a single optimization pass over the rejoined group.
-The worker checks each such object against the original Windows build and
-retries the original compilation path if it differs. The Unity trace that
-requires textual IR editing keeps its separate path.
+Other APKs and older bundles use the complete build, with the original link
+order, optimization levels and trace boundaries.
 
 ### Experimental offline Linux Global build
 
@@ -136,42 +114,35 @@ python3 player/linux/make_first_launch.py --runtime <prepared-runtime> \
 ```
 
 Extract into a writable Linux filesystem and run `./Play.sh`. The first
-interactive launch offers the same two compilation modes as Windows.
-The GTK progress window follows asset conversion, completed compiler jobs
-and linking. If GTK is unavailable, the existing desktop or terminal
-prompt and console progress remain available. For an
-unattended first install use `--prepare-only --compile background` or
-`--prepare-only --compile all` and supply the usual resource archive or
-`--assets` directory. The kit includes LLVM 18 and binutils. Linking uses
-the system x86-64 runtime libraries for C, C++, libatomic, OpenSSL 3,
-OpenGL and X11. Test on Ubuntu 24.04 with a local resource library.
+interactive launch offers the same two compilation modes as Windows, in a
+GTK progress window or, without GTK, the desktop or terminal prompt with
+console progress. For an unattended first install use
+`--prepare-only --compile background` or `--prepare-only --compile all` and
+supply the usual resource archive or `--assets` directory. The kit includes
+LLVM 18 and binutils. Linking uses the system x86-64 runtime libraries for
+C, C++, libatomic, OpenSSL 3, OpenGL and X11. Test on Ubuntu 24.04 with a
+local resource library.
 
-The Linux background build combines the shared Global profile with
+The background build combines the shared Global profile with
 `player/linux/linux-startup.json`, a sorted list of additional guest
-addresses observed on Linux through title, restored Cage dialogue and
-exit. It packs the profiled entries into startup jobs. It also includes
-the rest of modules 301 and 842 because the path through save restoration
-can vary between runs. Every original trace boundary remains available,
-with the same 33 extra initializer boundaries as the Windows fallback.
-The linker generates the corresponding sorted trace table. Cold jobs
-exclude startup entries and retain the 512-slot module mapping. Startup
-and full builds use separate caches.
-
-Both modes retain the release compiler flags, polling and spring group.
-Full mode uses the original 64-entry jobs and release trace table. During
-play, one low-priority worker handles speculative compilation. A second
-worker helps prefetch the three early save modules and handle any requests
-blocking the game. The launcher stops their process group on exit. Look under
-`.reincomp` for the compiler logs, versioned cache and installed player.
-This opt-in build does not change the web builder or its runtime selection.
+addresses observed on Linux through title, restored Cage dialogue and exit,
+plus the rest of modules 301 and 842. It keeps every original trace boundary
+and the 33 extra initializer boundaries of the Windows fallback; cold jobs
+keep the 512-slot module mapping. Full mode uses the original 64-entry jobs
+and release trace table. Both modes keep the release compiler flags, polling
+and spring group, and use separate caches. During play, one low-priority
+worker compiles ahead and a second helps prefetch the three early save
+modules and serves requests blocking the game; the launcher stops them on
+exit. Look under `.reincomp` for the compiler logs, versioned cache and
+installed player. This opt-in build does not change the web builder or its
+runtime selection.
 
 ### WebView2 for Windows
 
 Windows builds include Microsoft's signed Evergreen Bootstrapper in
 `pods/`. It adds about 1.9 MiB and downloads the runtime only when the
 player accepts the installation prompt. Custom `--no-download` builds can
-omit the bootstrapper. The hosted kit uses this small installer to stay
-within the Pages size limit.
+omit it. The hosted kit uses it to stay within the Pages size limit.
 
 ```powershell
 python build/webview2.py --cache work/downloads --out build-output
@@ -179,10 +150,10 @@ python build/webview2.py --cache work/downloads --out build-output
 
 This builds `reincomp-webview2-x64.zip` for existing EXEs. Extract it beside
 the player. Use `--offline-webview2` with `build/recomplauncher/package.py windows`
-to include the full runtime in the Windows ZIP as well.
-The packaging script checks the pinned Microsoft CAB
-before extraction with `expand.exe` on Windows or `cabextract` on Linux.
-To build offline, place the matching CAB in the cache first.
+to include the full runtime in the Windows ZIP as well. The packaging script
+checks the pinned Microsoft CAB before extraction with `expand.exe` on
+Windows or `cabextract` on Linux. To build offline, place the matching CAB
+in the cache first.
 
 Fixed Version runtimes must be updated by the packager. Before a release,
 check Microsoft's [x64 Fixed Version download](https://developer.microsoft.com/microsoft-edge/webview2/#download),
@@ -192,26 +163,25 @@ SHA-256 in `build/webview2.py` together. Test the ZIP on a local drive.
 ### Without a browser
 
 The native compiler uses lift, poll, coff and GNU ld built from the same
-sources as the browser tools. The kit's own modules read the APK, patch the libraries,
-edit the player methods and package the EXE, in Node, and the master data patch
-runs in the kit's Pyodide, so every step makes the browser's bytes. The lifter
-keeps its traces in the browser lifter's order (`recompiler/native/trace-map.h`)
-and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
-resumes from the shards it finished. `build/portable_native.mjs --shards DIR`
-keeps the compiled shards in DIR instead of the work folder, so that later
-builds with the same tools and kit inputs reuse them; `release/desktop.py`
-does this for releases (release/README.md).
+sources as the browser tools, and the kit's own Node modules and Pyodide for
+the other steps, so every step makes the browser's bytes. The lifter keeps
+the browser lifter's trace order (`recompiler/native/trace-map.h`) and ld
+hashes symbol names in 32 bits as WebAssembly does. A stopped build resumes
+from the shards it finished. `build/portable_native.mjs --shards DIR` keeps
+the compiled shards in DIR instead of the work folder, so later builds with
+the same tools and kit inputs reuse them; `release/desktop.py` does this for
+releases (release/README.md).
 
 Build the tools for Windows on Linux or macOS and copy them over. A Windows
 compiler that can use the LLVM release (MSVC or clang-cl) follows the
-Microsoft ABI, which evaluates a call's arguments from right to left; the
-lifter and poll build IR with builder calls nested in arguments, so such tools
-emit instructions in another order than the browser's (one game shard in forty
-differed). Put llvm-mingw's `bin` first on PATH: its clang evaluates left to
-right and uses libc++, like the browser tools. ld is built with MinGW-w64 GCC
-from `binutils-2.46.0.tar.xz` (the kit's `sources/` copy). `--llvm-config`
-is any LLVM 18.1.8 for the build machine; LLVM 18.1.8 itself is built for
-Windows from its source tarball:
+Microsoft ABI, which evaluates a call's arguments from right to left, so its
+tools emit instructions in another order than the browser's (one game shard
+in forty differed). Put llvm-mingw's `bin`
+first on PATH: its clang evaluates left to right and uses libc++, like the
+browser tools. ld is built with MinGW-w64 GCC from `binutils-2.46.0.tar.xz`
+(the kit's `sources/` copy). `--llvm-config` is any LLVM 18.1.8 for the
+build machine; LLVM 18.1.8 itself is built for Windows from its source
+tarball:
 
 ```sh
 python3 recompiler/native/build_tools.py --binutils binutils-2.46.0.tar.xz --out ld-windows --linker-only --host x86_64-w64-mingw32
@@ -226,14 +196,12 @@ Copy `native-tools` to the Windows machine and build:
 python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-native" --native "D:\native-tools" --check 40
 ```
 
-`recompiler/native/diff-shard.mjs` shows at which stage a shard that
-`--check` reported differs.
-
 `--check N` recompiles N shards spread over the game, the player methods and
 the link with the kit's WebAssembly tools in Node and stops at the first
-difference; use it with a new toolchain. The build checks the EXE against the
-release's SHA-256. `release/desktop.py build VERSION`
-also uses the native compiler and shares its object cache between releases.
+difference; use it with a new toolchain. `recompiler/native/diff-shard.mjs`
+shows at which stage a reported shard differs. The build checks the EXE
+against the release's SHA-256. `release/desktop.py build VERSION` also uses
+the native compiler and shares its object cache between releases.
 
 #### The busiest code, compiled for speed
 
@@ -242,15 +210,14 @@ Global releases compile about 780 of the 4,700 shards a second time with
 hold nearly all the code the game spends its time in. The functions that move
 hair and cloth are compiled as a group of their own (`spring_group.entries`),
 and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
-`tune.mjs` when it runs. It needs to know how the whole game uses the
-registers, which takes one pass over all shards, and how often each block of
-code runs. The second is in
-`recompiler/native/block-profile-global.json`: addresses and counts, no code.
-Both results stay in the shard cache, so a later build only links them.
-The first compile stays as it is. The browser build, `--check` and compiling
-on first launch use nothing else. The log says so where a build is not tuned:
-the tools have no `tune`, or the game has no profile, as the Japanese edition
-does not.
+`tune.mjs` when it runs. It needs how the whole game uses the registers
+(one pass over all shards) and how often each block of code runs
+(`recompiler/native/block-profile-global.json`: addresses and counts, no
+code). Both results stay in the shard cache, so a later build only links
+them. The first compile stays as it is: the browser build, `--check` and
+compiling on first launch use nothing else. The log says so where a build is
+not tuned: the tools have no `tune`, or the game has no profile, as the
+Japanese edition does not.
 
 After a change to `tune.cpp` or `registers.h`, run its tests on Linux with
 the tools and the LLVM they were built with. The second command compares
@@ -323,28 +290,29 @@ Bunker, set `REINCOMP_UPSCALER=fsr31` or `REINCOMP_UPSCALER=dlss` and use
 `REINCOMP_FSR_QUALITY=0` for native AA or `1` through `4` for upscaling.
 The sharpening range is `REINCOMP_FSR_SHARPNESS=0` through `100`.
 
-The default build compiles the VM bootstrap, managed core library, render pipeline,
-and scene-load initializers to x86-64 ELF. To compile the entire game method inventory, pass
-`--heads game/heads-il2cpp.txt` to the assembly build and use a separate output
-directory to keep the smaller bootstrap build available. Use `--jobs N` to set
-the number of compiler workers and `--scratch /path/on/local/filesystem` for
-temporary LLVM files when the build output is on a slower drive. The staging
-command converts the startup files to Unity's Linux64 target and installs
-the ARM data image beside the managed metadata. Choose a new output directory.
-On Ubuntu under WSL2 the full build compiled 536,472 ARM entries to x86-64,
-started the original render pipeline, and displayed the animated title screen
-in an OpenGL 4.5 window using Mesa llvmpipe. The staged-library
-test loads all 110 managed assemblies, allocates a managed string, checks which
-objects Unity can reach in a cyclic array, and verifies that live objects on
-native worker stacks survive garbage collection. Movement in the 3D Cage
-(`tw002001`) and the 2D storybook (`pb_ma0100001`) has been verified under
-both Proton and native Linux. On native Linux, W/S reversed the field
-character's movement and D/A reversed the storybook character's movement.
-Two story battles (scenes 11 and 20) finished and advanced to the next story
-scene. The first accepted a manual weapon skill. A separate test of quest 13
-used a level-one party to exercise defeat, then a level-40 test party to
-clear all three waves. The local Bunker server recorded each wave and both
-quest outcomes.
+The default build compiles the VM bootstrap, managed core library, render
+pipeline and scene-load initializers to x86-64 ELF. To compile the entire
+game method inventory, pass `--heads game/heads-il2cpp.txt` to the assembly
+build and use a separate output directory to keep the smaller bootstrap
+build available. Use `--jobs N` to set the number of compiler workers and
+`--scratch /path/on/local/filesystem` for temporary LLVM files when the
+build output is on a slower drive. The staging command converts the startup
+files to Unity's Linux64 target and installs the ARM data image beside the
+managed metadata. Choose a new output directory.
+
+Tested so far: on Ubuntu under WSL2 the full build compiled 536,472 ARM
+entries to x86-64 and displayed the animated title screen in an OpenGL 4.5
+window using Mesa llvmpipe. The staged-library test loads all 110 managed
+assemblies and checks allocation, reachability in a cyclic array and that
+live objects on native worker stacks survive garbage collection. Movement in
+the 3D Cage (`tw002001`) and the 2D storybook (`pb_ma0100001`) has been
+verified under both Proton and native Linux. On native Linux, W/S reversed
+the field character's movement and D/A reversed the storybook character's
+movement. Two story battles (scenes 11 and 20) finished and advanced to the
+next scene; the first accepted a manual weapon skill. Quest 13 was lost with
+a level-one party and cleared through all three waves with a level-40 party,
+and the local Bunker server recorded each wave and both outcomes.
+
 Set `REINCOMP_NATIVE_TRACE_CALLS=1` when launching the player to log which
 managed methods Unity invokes during scene loading.
 
@@ -361,8 +329,8 @@ channel to Bunker's game port (8003 by default). If starting the server with
 `-port-offset N`, set `REINCOMP_BUNKER_PORT_OFFSET=N` for the player.
 The same offset applies to the asset HTTP port (8080 by default). The original
 managed client has connected to the Linux server through the game's gRPC
-library. The server can check its game, asset and account endpoints against a
-private save on Linux.
+library. The server can check its game, asset and account endpoints against a private save on
+Linux.
 
 For normal startup with the full game assembly, pass `--firebase-package
 /path/to/com.google.firebase.app-9.6.0.tgz` to the staging command as well.
@@ -395,11 +363,11 @@ python3 player/linux/stage.py --install "$install" --unity "$unity" \
 ```
 
 `--shards DIR` keeps the compiled game code in DIR, for every build on the
-machine: a build in a new `--out` folder (the next release, say) then compiles only
-what changed, and prints how many shards it took from DIR. Without it, only a rerun
-in the same `--out` folder reuses them. A shard is reused when the tools, options,
-patched library, entry lists and its own entries are the same, so a change to the
-game-code patches compiles everything again.
+machine: a build in a new `--out` folder then compiles only what changed, and
+prints how many shards it took from DIR. Without it, only a rerun in the same
+`--out` folder reuses them. A shard is reused when the tools, options,
+patched library, entry lists and its own entries are the same, so a change to
+the game-code patches compiles everything again.
 
 The title screen accepts a mouse tap. To check the Linux server separately, run
 its self-test against a private save.
@@ -427,11 +395,10 @@ bash recompiler/tests/linux-il2cpp.sh "/path/to/.bunker-player/data/native/libil
 ```
 
 The optional final argument enables a native engine ABI test using GNU
-binutils and the module's matching `UnityPlayer_s.debug`. It recovers the
-Linux internal-call addresses, calls Unity's native transform constructor,
-and composes the resulting matrices using the original game's translated
-`libunity.so` routine. The following test exercises the exported C functions
-and internal-call registration of the staged shared library.
+binutils and the module's matching `UnityPlayer_s.debug`. The following test
+exercises the exported C functions and internal-call registration of the
+staged shared library (the ABI test uses the game's translated
+`libunity.so` routine).
 
 ```sh
 python3 recompiler/tests/linux-game-assembly.py build-output/linux-player build-output/linux-il2cpp/engine-calls.json
@@ -516,21 +483,15 @@ the release in `bunker.lock.json`, after its `scripts/prepare.py`. The DLL is
 the x64 one in Microsoft's Microsoft.Web.WebView2 NuGet package. The Python
 packages come from PyPI.
 
-For a local Bunker UI build, run `python3 scripts/prepare.py` and
-`make -C server proto` in the matching Bunker checkout. Pass that checkout
-with `--bunker` to the Windows player build or the Linux runtime builder.
-The prepared checkout needs `server/gen/proto/gacha.pb.go`,
-`server/mobile/overview.go` and the shared Pod Programs and Archive files
-under `app/`. Rebuild the host, Archive helper,
-server and Pod Programs together. The default build still uses the release
-in `bunker.lock.json`.
-
 Windows and Linux build from the Bunker commit in `bunker.lock.json`. Set
 `BUNKER_CHECKOUT` to a matching checkout or place it beside re[in]comp as
-`bunker`. For an unpublished commit use the local checkout. Run Bunker's
-`scripts/prepare.py` to generate the server and Pod Programs files first.
-Bunker supplies the parallel archive reader and verifies each entry before
-reporting progress. Use
+`bunker`. For an unpublished commit or a local Bunker UI build, run
+`python3 scripts/prepare.py` and `make -C server proto` in the checkout and
+pass it with `--bunker` to the Windows player build or the Linux runtime
+builder. The prepared checkout needs `server/gen/proto/gacha.pb.go`,
+`server/mobile/overview.go` and the shared Pod Programs and Archive files
+under `app/`. Rebuild the host, Archive helper, server and Pod Programs
+together. Use
 `python -m unittest discover -s player/native/tests -p test_resource_import.py`
 to check the prepared source.
 
@@ -552,10 +513,9 @@ The deps are what ships beside the game: `angle/` (ANGLE's `libEGL.dll`,
 They are a zip on this project's 0.1.0 release. ANGLE is built with this
 project's patches, which are in `third_party/angle/` with the pins of its
 sources; the other two DLLs come from the Firebase C++ SDK 9.6.0 and the
-Grpc.Core 2.26.0 package. The importer and the playable folder use the same server
-built from the pinned sources. The lazy table reader keeps the encrypted
-master in memory during file replacement. With `--unpinned-server`, the supplied executable is used for both
-import and gameplay.
+Grpc.Core 2.26.0 package. The importer and the playable folder use the same
+server built from the pinned sources. With `--unpinned-server`, the supplied
+executable is used for both import and gameplay.
 
 **Upscalers.** The build downloads AMD's FSR Vulkan loader and upscaler
 (FSR 3.1 and FSR 4) and NVIDIA's `nvngx_dlss.dll` at the revisions in
@@ -589,12 +549,12 @@ out of this repository.
 
 The Windows builder accepts the same original Global APK and master data.
 Builders with a [JP kit](docs/japanese-desktop.md) also take the Japanese pair.
-In full compilation mode the browser translates the APK's two ARM64 libraries to Windows x64 objects,
-applies the Bunker master-data patch, links the runtime and produces a single
-`Nier Reincarnation.exe`. Keep the builder tab open. Completed object groups
-are cached in IndexedDB. Reopening the same builder in the same browser
-profile and selecting the same inputs resumes compilation. Linking also
-needs temporary disk space in the browser's origin-private file system.
+In full compilation mode the browser translates the APK's two ARM64 libraries
+to Windows x64 objects, applies the Bunker master-data patch, links the
+runtime and produces a single `Nier Reincarnation.exe`. Keep the builder tab
+open. Completed object groups are cached in IndexedDB, so the same builder,
+browser profile and inputs resume compilation. Linking also needs temporary
+disk space in the browser's origin-private file system.
 
 To assemble a site, prepare the Emscripten LLVM 18 tools with
 `recompiler/web/build-tools.sh` and the MinGW-targeting GNU linker with
@@ -623,9 +583,8 @@ through the Bunker launcher on first run.
 #### Precompiled runtime for the public Windows builder
 
 The published Bunker builder reuses the translated runtime from a Windows EXE that
-has reached gameplay. Players still select the original APK and master data.
-The browser verifies both files, applies Bunker's master-data patch, reads the
-APK icons and metadata, checks each runtime download and assembles the EXE.
+has reached gameplay. Players still select the original APK and master data;
+the browser verifies them and checks each runtime download.
 
 ```powershell
 python recompiler/web/prepare_runtime_pack.py --exe "<tested-player.exe>" --exe-sha256 <verified-exe-sha256> --kit <matching-kit-directory>/kit.json --out <new-private-runtime-directory>
@@ -745,23 +704,22 @@ with less headroom between presentations.
 See [the scene commands](launcher/README.md#scripted-scene-runs) for save
 imports, a moving 3D bridge run and the 2D storybook.
 
-Run either command from the repository root with the prepared Windows player,
-asset cache and emulator checkpoints under `.fps-bench`. Both scenes use
-3840×2160, the game's highest graphics preset and a 165 FPS render target.
-The player opens in a window. Alt+Enter toggles fullscreen.
-The menu checkpoint accepts `-MenuSave <game.db>` for a progressed local save.
-Use `.\build\replay_checkpoint.ps1 menu -Play -OpenScreen Summon -Render 3840x2160`
+Run either command below from the repository root with the prepared Windows
+player, asset cache and emulator checkpoints under `.fps-bench`. Both scenes
+use 3840×2160, the game's highest graphics preset and a 165 FPS render
+target. The player opens in a window. Alt+Enter toggles fullscreen.
+The menu checkpoint accepts `-MenuSave <game.db>` for a progressed local
+save. Use `.\build\replay_checkpoint.ps1 menu -Play -OpenScreen Summon -Render 3840x2160`
 to open Summons. Other destinations are Organization, Enhance, Quest, Map,
 Library, Menu, Mama and All. A checkpoint uses a private copy of the save.
 The prepared bridge can pace completed frames on the graphics thread and
 keep the main thread on a measured logical processor. The runner reads the
 matching Windows computer name, `field_main_cpu` and `field_present_rate`
 from `.fps-bench/native-unity-player/checkpoint-client/frame-pacing.json`.
-Those settings take effect in the loaded 3D field. The storybook keeps its
-165 FPS target.
-Add `-AutoWalk` to the 3D command to activate the game's Auto button once
-the field has loaded. The timed walk reports windows where the camera moved
-separately from the whole bridge run.
+Those settings apply in the loaded 3D field; the storybook keeps its 165 FPS
+target. Add `-AutoWalk` to the 3D command to press the game's Auto button
+once the field has loaded. The timed walk reports windows where the camera
+moved separately from the whole bridge run.
 
 ```powershell
 .\build\replay_checkpoint.ps1 3d -Play
@@ -770,31 +728,32 @@ separately from the whole bridge run.
 
 Close the game before switching scenes. Add `-RestoreCheckpoint` to start from
 a fresh copy of the emulator save. Use `-NativePlayer` in place of `-Play`
-to capture a timed foreground run. The script records individual rendered frames and reports the mean, p95,
-p99 and count of intervals at or above 8.3 ms. When PresentMon produces a
-trace, it also reports Windows presentation intervals.
-Add `-RenderTimingOnly` to measure the render thread without starting PresentMon.
-Add `-ThreadCpu` to a timed run for a ten-second breakdown of the main
-thread's managed callbacks. The report shows elapsed time for each callback
-with time in nested managed callbacks subtracted. In the loaded 3D field it
-also timestamps callbacks taking at least 3 ms in a separate `.callbacks.tsv`
-file. The bridge run saves timings of the individual story continuations
-in `.story.tsv`. Both use the Windows performance counter clock so the
-timings can be matched to the presentation trace.
-Set `REINCOMP_PROFILE_FRAME_CPU=1` for a timed replay to record the main
-thread's cycle counts at input dispatch and at the start and end of rendering.
-The report compares those counts for main-thread frames above and below the
-8.3 ms budget and records the duration of each stop-the-world pause in
-`.gc.tsv`. The presentation trace measures when frames reached Windows. For
-the bridge it also reports the first five seconds after the loading screen
-starts closing, so the entry hitch is visible alongside the gameplay timings.
-The native player compiles IL2CPP's liveness walkers together. Bitmap
-descriptors visit their reference slots in order, and the marker appends
-directly when its existing lists have space. The player uses the sizes from
-completed traversals to reserve scratch space before the next world stop.
-The learned reserve is capped at 10 MiB. IL2CPP handles further growth and
-delivers the callbacks. Set `REINCOMP_REFERENCE_LIVENESS=1` to benchmark
-the original walkers and allocation hints. The following check compares 512
+to capture a timed foreground run. It reports the mean, p95, p99 and count
+of frame intervals at or above 8.3 ms, Windows presentation intervals when
+PresentMon produces a trace, and for the bridge the first five seconds after
+the loading screen starts closing. Options for a timed run:
+
+- `-RenderTimingOnly` measures the render thread without starting PresentMon.
+- `-ThreadCpu` adds a ten-second breakdown of the main thread's managed
+  callbacks, nested callbacks subtracted. In the loaded 3D field it also
+  timestamps callbacks of at least 3 ms in a `.callbacks.tsv` file, and the
+  bridge run saves the story continuation timings in `.story.tsv`. Both use
+  the Windows performance counter clock, like the presentation trace.
+- `REINCOMP_PROFILE_FRAME_CPU=1` records the main thread's cycle counts at
+  input dispatch and at the start and end of rendering, compares frames above
+  and below the 8.3 ms budget, and records each stop-the-world pause in
+  `.gc.tsv`.
+- `REINCOMP_PROFILE_STORY_WORK=1` times the story update and each path
+  start, lists the IL2CPP types prepared during loading, and records Octo's
+  load decisions in `.loads.tsv` (in the loaded field Octo starts its next
+  queued asset on a later frame once admitting requests has taken at least
+  0.75 ms).
+- `REINCOMP_SAMPLE_STORY_STACKS=1` also samples the main-thread stacks around
+  the bridge crossing.
+
+Set `REINCOMP_REFERENCE_LIVENESS=1` to benchmark IL2CPP's original liveness
+walkers and allocation hints in place of the player's own, whose learned
+scratch reserve is capped at 10 MiB. The following check compares 512
 descriptors and the ordered batches for 6,001 live objects, including
 duplicate references and a cycle. Run it with the game closed.
 
@@ -806,20 +765,6 @@ try {
 }
 finally { Remove-Item Env:REINCOMP_CHECK_LIVENESS }
 ```
-
-The field checkpoint prepares IL2CPP type metadata for three quest progress
-row types during loading. The game then applies the real story update when it
-arrives. Set `REINCOMP_PROFILE_STORY_WORK=1` for individual timings and a
-record of which types were prepared. Set `REINCOMP_SAMPLE_STORY_STACKS=1`
-to also sample the main-thread stacks around the bridge crossing.
-In the loaded field, Octo starts its next queued asset on a later
-frame once admitting requests has taken at least 0.75 ms. A request already
-started can take longer. The timing run records these decisions in `.loads.tsv`
-when `REINCOMP_PROFILE_STORY_WORK` is set.
-The native build also skips construction of an unused diagnostic string in
-`FollowPathController.StartFollowPath`. The game calculates the route, checks
-its corners and updates the actor through the original navigation code.
-The story timing trace includes the elapsed time of each path start.
 
 To rebuild the native DLLs for the portable player, use the
 `build/portable.py` command above with a new output directory. To replay a
@@ -856,12 +801,9 @@ python player/native/prepare-screen-art.py build-output/reincomp --verify-only -
 
 `python recompiler/tests/runtime.py` builds and runs the shared runtime tests
 with C++17 and libatomic. Use `python3` on Linux. On Windows, pass the path to
-MinGW's `g++.exe` if it isn't on PATH. The tests cover cached calls and hooks,
-ELF loading, managed reference writes, class lookups, nested callbacks, asset
-bundle reads, movie frame conversion and playback controls. Windows also
-checks guest stack reuse and worker teardown. Linux
-needs the OpenSSL development headers (`libssl-dev` on Ubuntu) to test
-cache hits and fallback to Unity when conversion fails.
+MinGW's `g++.exe` if it isn't on PATH. Linux needs the OpenSSL development
+headers (`libssl-dev` on Ubuntu) to test cache hits and fallback to Unity
+when conversion fails.
 
 With the converter dependencies from `player/linux/converter-requirements.txt`
 installed, run `python -m unittest discover -s player/native/tests -p "test_bundle_*.py"`
