@@ -6,6 +6,7 @@
 #include "rd_etc2bc_gl.h"
 #include "rd_jobs.h"
 #include "rd_platform.h"
+#include "rd_texcache.h"
 #include "util.h"
 
 #define PARALLEL_BLOCKS 4096      /* smaller images are re-encoded by the caller alone */
@@ -126,10 +127,20 @@ static const uint8_t *encode_astc(uint32_t fmt, int w, int h, GLsizei size, cons
     g_buf_size = bytes;
   }
   im.dst = g_buf;
-  im.rgba = malloc((size_t)w * (size_t)h * 4);
-  if (!im.rgba) return NULL;
   const uint64_t t0 = rd_now_ns();
   const size_t blocks = (size_t)dxt_w * (size_t)im.dxt_rows;
+  /* A picture converted before comes back from the SD card (rd_texcache.h). */
+  const int cached = (size_t)w * (size_t)h >= RD_TEXCACHE_MIN_PIXELS;
+  const uint64_t key = cached ? rd_texcache_hash(src, (size_t)size) : 0;
+  if (cached && rd_texcache_get(key, fmt, w, h, g_buf, bytes)) {
+    __atomic_add_fetch(&g_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_blocks, blocks, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_uploads, 1, __ATOMIC_RELAXED);
+    *out_size = (GLsizei)bytes;
+    return im.dst;
+  }
+  im.rgba = malloc((size_t)w * (size_t)h * 4);
+  if (!im.rgba) return NULL;
   if (blocks < PARALLEL_BLOCKS) {
     astc_decode_part(&im, 0, 1);
     astc_encode_part(&im, 0, 1);
@@ -138,6 +149,7 @@ static const uint8_t *encode_astc(uint32_t fmt, int w, int h, GLsizei size, cons
     rd_jobs_run(astc_encode_part, &im, (RD_JOBS_MAX_WORKERS + 1) * PARTS_PER_THREAD);
   }
   free(im.rgba);
+  if (cached) rd_texcache_put(key, fmt, w, h, g_buf, bytes);
   __atomic_add_fetch(&g_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);
   __atomic_add_fetch(&g_blocks, blocks, __ATOMIC_RELAXED);
   __atomic_add_fetch(&g_uploads, 1, __ATOMIC_RELAXED);

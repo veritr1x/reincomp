@@ -77,7 +77,8 @@ typedef struct {
   int         debug_fps_counter;     /* 1: FPS overlay in the top-left corner (rd_fps.h) */
   int         debug_gl_trace;        /* 1: GPU time per render target of a frame (rd_gltrace.h) */
   int         debug_ui_nav;          /* 1: log the navigation targets of each screen (rd_menu.h) */
-  int         texture_transcode;     /* 1: ETC2 textures stored as S3TC (rd_etc2bc_gl.h) */
+  int         texture_transcode;     /* 1: ETC2 and ASTC textures stored as S3TC (rd_etc2bc_gl.h) */
+  int         texture_cache;         /* 1: converted ASTC textures kept on the SD card (rd_texcache.h) */
   int         archive_cache;         /* 1: base.apk / OBB reads through rd_archcache.h */
   int         fast_boot;             /* 1: il2cpp data copied once, Unity splash off */
   int         debug_mem;
@@ -124,6 +125,7 @@ typedef struct {
   .debug_gl_trace = 0,                                                \
   .debug_ui_nav = 0,                                                  \
   .texture_transcode = 1,                                             \
+  .texture_cache = 1,                                                 \
   .archive_cache = 1,                                                 \
   .fast_boot = 1,                                                     \
   .debug_load = 0,                                                    \

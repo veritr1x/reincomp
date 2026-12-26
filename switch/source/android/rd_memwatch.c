@@ -8,6 +8,7 @@
 #include "config.h"
 #include "libc_shim.h"   /* mmap_get_usage */
 #include "rd_etc2bc_gl.h"
+#include "rd_texcache.h"
 #include "rd_memstat.h"
 #include "rd_memwatch.h"
 #include "util.h"
@@ -71,8 +72,11 @@ void rd_memwatch_log(const char *why) {
     uint32_t uploads;
     uint64_t blocks, ns;
     rd_etc2bc_stats(&uploads, &blocks, &ns);
-    debugPrintf("[mem] etc2bc so far: %u uploads, %.1f Mpix, %llu ms\n", (unsigned)uploads,
-                (double)blocks * 16.0 / 1e6, (unsigned long long)(ns / 1000000u));
+    uint32_t hits, stored;
+    rd_texcache_stats(&hits, &stored);
+    debugPrintf("[mem] etc2bc so far: %u uploads, %.1f Mpix, %llu ms; %u read from the SD cache, %u stored\n",
+                (unsigned)uploads, (double)blocks * 16.0 / 1e6, (unsigned long long)(ns / 1000000u),
+                (unsigned)hits, (unsigned)stored);
   }
 }
 
