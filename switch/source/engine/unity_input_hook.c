@@ -125,20 +125,35 @@ void nx_input_hook_synth(int down, float x, float y) {
 void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
 #ifdef NIER_EMU
   /* nier_nx bring-up: a test on the PC drives the game through the file "tap" in the game
-   * folder ("<x> <y>" in 1280x720 picture coordinates, y from the top). It is looked for every 10 frames; a
-   * finger then touches that point for 4 frames and the file is removed. */
-  { static unsigned f; static int held;
-    if (held && !--held) g_synth_down = 0;
+   * folder, in 1280x720 picture coordinates with y from the top. "<x> <y>" is a tap: a finger
+   * touches that point for 4 frames. "<x> <y> <x2> <y2> <frames>" is a drag: the finger goes
+   * down at x,y, moves to x2,y2 over 10 frames and stays there until <frames> have passed.
+   * The file is looked for every 10 frames and removed once read. */
+  { static unsigned f; static int held, total;
+    static float x0, y0, x1, y1;
+    if (held) {
+      const int done = total - held;                       /* frames since the finger went down */
+      const float k = done >= 10 ? 1.0f : (float)done / 10.0f;
+      g_synth.x = x0 + (x1 - x0) * k;
+      g_synth.y = y0 + (y1 - y0) * k;
+      if (!--held) g_synth_down = 0;
+    }
     if (!held && f++ % 10 == 0) {
       FILE *t = fopen("sdmc:/switch/nier_nx/tap", "rb");
       if (t) {
-        float x = 0, y = 0;
-        const int got = fscanf(t, "%f %f", &x, &y);
+        float v[5] = { 0 };
+        const int got = fscanf(t, "%f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4]);
         fclose(t); remove("sdmc:/switch/nier_nx/tap");
-        if (got == 2) {
-          g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, x * screen_width / 1280.0f, (720.0f - y) * screen_height / 720.0f };   /* touches count y from the bottom */
-          g_synth_down = 1; held = 4;
-          debugPrintf("[input] test tap at %.0f,%.0f\n", g_synth.x, g_synth.y);
+        if (got == 2 || got == 5) {
+          x0 = v[0] * screen_width / 1280.0f;
+          y0 = (720.0f - v[1]) * screen_height / 720.0f;   /* touches count y from the bottom */
+          x1 = got == 5 ? v[2] * screen_width / 1280.0f : x0;
+          y1 = got == 5 ? (720.0f - v[3]) * screen_height / 720.0f : y0;
+          total = held = got == 5 && v[4] >= 12 ? (int)v[4] : 4;
+          g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, x0, y0 };
+          g_synth_down = 1;
+          debugPrintf("[input] test %s at %.0f,%.0f -> %.0f,%.0f for %d frames\n", got == 5 ? "drag" : "tap",
+                      x0, y0, x1, y1, total);
         }
       }
     } }

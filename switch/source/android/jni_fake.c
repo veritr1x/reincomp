@@ -320,6 +320,8 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   return j_CallObjectMethod(e, r, id);
 }
 static juint j_CallBooleanMethodA(void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_avpro_is_player(r) && a && !strcmp(id->name, "OpenVideoFromFile"))   /* (String path, long offset, ...) */
+    nier_avpro_open(r, obj_str(((void *const *)a)[0]), ((const int64_t *)a)[1]);
   if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
   if (nier_octo_is_handle(r)) return nier_octo_call_int(r, id->name);
   return j_CallBooleanMethod(e, r, id); }

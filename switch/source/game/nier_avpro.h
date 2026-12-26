@@ -19,6 +19,9 @@ int nier_avpro_is_create(const char *name);
 void *nier_avpro_create(void);
 /* Method calls on a player, by name. `arg` is the first argument as a raw 64-bit jvalue (0 if
  * none). integer covers boolean, int and long results. */
+/* Before the player's OpenVideoFromFile call: the file and where the movie starts in it, for
+ * the movie's length. */
+void nier_avpro_open(void *player, const char *path, int64_t offset);
 uint64_t nier_avpro_call_int(void *player, const char *name, uint64_t arg);
 float    nier_avpro_call_float(void *player, const char *name);
 void     nier_avpro_call_void(void *player, const char *name, uint64_t arg);
