@@ -12,6 +12,8 @@
 #include "rd_memwatch.h"
 #include "util.h"
 
+void rd_memattr_log(void);            /* rd_memattr.c: the malloc heap by caller */
+static void format_log(void);         /* texture storage by format, below */
 extern char *fake_heap_start, *fake_heap_end;   /* the newlib heap (mem_layout.c) */
 
 static rd_memwatch_gc_fn g_gc;    /* the managed heap, once il2cpp is up */
@@ -63,6 +65,8 @@ void rd_memwatch_log(const char *why) {
   mutexUnlock(&g_lock);
   debugPrintf("[mem] (%s) %s\n", why, line);
   debugPrintf("[mem] %s\n", objs);
+  rd_memattr_log();
+  format_log();
   if (config.texture_transcode) {
     uint32_t uploads;
     uint64_t blocks, ns;
@@ -83,7 +87,26 @@ static uint32_t g_errors;         /* GL errors seen, all calls */
 
 /* After an allocating call: logs a pending GL error with the call's size and format, and the
  * memory the first time and on every logged GL_OUT_OF_MEMORY. */
+/* Texture and renderbuffer storage asked for so far, by internal format (not what is live). */
+static struct { GLenum fmt; uint32_t calls; uint64_t pixels, bytes; } g_fmt[48];
+static void format_tally(GLenum fmt, int w, int h, int d, long bytes) {
+  for (unsigned i = 0; i < sizeof g_fmt / sizeof *g_fmt; i++) {
+    if (g_fmt[i].calls && g_fmt[i].fmt != fmt) continue;
+    g_fmt[i].fmt = fmt; g_fmt[i].calls++;
+    g_fmt[i].pixels += (uint64_t)(w > 0 ? w : 0) * (uint64_t)(h > 0 ? h : 0) * (uint64_t)(d > 0 ? d : 1);
+    if (bytes > 0) g_fmt[i].bytes += (uint64_t)bytes;
+    return;
+  }
+}
+static void format_log(void) {
+  for (unsigned i = 0; i < sizeof g_fmt / sizeof *g_fmt && g_fmt[i].calls; i++)
+    if (g_fmt[i].pixels >= (1u << 20))
+      debugPrintf("[memattr] format 0x%04x: %u images, %llu Mpix, %llu MB sent compressed\n", (unsigned)g_fmt[i].fmt,
+                  (unsigned)g_fmt[i].calls, (unsigned long long)(g_fmt[i].pixels >> 20), (unsigned long long)(g_fmt[i].bytes >> 20));
+}
+
 static void check(const char *fn, GLenum target, GLenum fmt, int w, int h, int d, long bytes) {
+  format_tally(fmt, w, h, d, bytes);
   const GLenum err = glGetError();
   if (err == GL_NO_ERROR) return;
   const uint32_t n = __atomic_add_fetch(&g_errors, 1, __ATOMIC_RELAXED);
@@ -248,6 +271,8 @@ void rd_memwatch_probe_once(void) {
 
 void *__real_memalign(size_t align, size_t n);
 void *__wrap_memalign(size_t align, size_t n);
+void rd_memattr_add(void *p, size_t n, void *caller);   /* rd_memattr.c */
+void rd_memattr_log(void);
 Result __real_nvMapCreate(NvMap *m, void *cpu_addr, u32 size, u32 align, NvKind kind,
                           bool is_cpu_cacheable);
 Result __wrap_nvMapCreate(NvMap *m, void *cpu_addr, u32 size, u32 align, NvKind kind,
@@ -275,6 +300,7 @@ static void failed(int which, const char *what, size_t size, size_t align, unsig
 
 void *__wrap_memalign(size_t align, size_t n) {
   void *p = __real_memalign(align, n);
+  rd_memattr_add(p, n, __builtin_return_address(0));
   if (!p) failed(0, "memalign", n, align, 0);
   return p;
 }

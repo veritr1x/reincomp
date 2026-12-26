@@ -208,6 +208,18 @@ void *mmap_fake(void *addr, size_t length, int prot, int flags, int fd, long off
   int      mc_admit = 0; /* 1 => we have mapped this exact file before: cache it this time */
   {
     int ro_file = fd >= 0 && !(flags & BIONIC_MAP_ANONYMOUS) && !(prot & BIONIC_PROT_WRITE);
+#ifdef MMAP_REFUSE_LIBRARY_MAPS
+    /* The engine maps each of its libraries whole to name the frames of a stack trace, and
+     * keeps the maps: with a 127 MB libil2cpp.so that is a second copy of the game's code in
+     * the heap for good. Refused, the trace has addresses without names. */
+    if (ro_file && fd < FD_INO_MAX && g_fd_lib[fd]) {
+      static unsigned refused = 0;
+      if (++refused <= 3 || (refused % 50) == 0)
+        debugPrintf("[mmap] library map fd=%d len=%u MB refused (#%u)\n", fd, (unsigned)(length >> 20), refused);
+      errno = ENOMEM;
+      return (void *)-1;
+    }
+#endif
     mc_ino = (ro_file && fd < FD_INO_MAX) ? g_fd_ino[fd] : 0;
     if (mc_ino) {
       void *hit = mapcache_get(mc_ino, offset, length);

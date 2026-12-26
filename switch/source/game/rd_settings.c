@@ -128,11 +128,11 @@ static const setting SETTINGS[] = {
     "#   60 fps handheld; docked (1080p) it drops frames, so docked is 0 by default.\n" },
   { "ge_antialiasing_docked", T_AA, F(graphics[RD_MODE_DOCKED].ge_antialiasing), "" },
   { "texture_transcode", T_SWITCH, F(texture_transcode),
-    "# texture_transcode: 1 stores the game's ETC2 textures as S3TC, which the GPU reads\n"
-    "#   directly; 0 leaves them to mesa, which unpacks each one to 4-8x the memory, so after\n"
-    "#   many cars and tracks new textures stop fitting and show black. Loads take a bit longer.\n" },
+    "# texture_transcode: 1 stores the game's ETC2 and ASTC textures as S3TC, which the GPU\n"
+    "#   reads directly; 0 leaves them to mesa, which unpacks each one to 4-8x the memory (in\n"
+    "#   NieR about 270 MB more in the first field). Loads take longer.\n" },
   { "archive_cache", T_SWITCH, F(archive_cache),
-    "# archive_cache: 1 keeps recently read parts of base.apk and the OBB in memory (64 MB),\n"
+    "# archive_cache: 1 keeps recently read parts of base.apk and the OBB in memory (16 MB),\n"
     "#   shared by every open of them, so loads read each part from the SD card once; 0 reads\n"
     "#   the card directly (slower loads).\n" },
   { "fast_boot", T_SWITCH, F(fast_boot),

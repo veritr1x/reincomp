@@ -23,6 +23,9 @@
  * (analysis/research/25). So both stay small and the rest goes to newlib; maps that do not
  * fit the arena fall back to newlib (shim_mmap.c mmap_fallback). */
 #define MMAP_ARENA_ALIGN            ((size_t)64 * 1024 * 1024)
+/* Read-only maps of .so files (the engine's stack-trace symbol lookup) are refused: NieR's
+ * libil2cpp.so + libunity.so are 146 MB that would stay in the heap. */
+#define MMAP_REFUSE_LIBRARY_MAPS    1
 #define MMAP_ARENA_RESERVE          ((size_t)256 * 1024 * 1024)   /* heap-backed cap (4 x 64 MB) */
 #define MMAP_ARENA_FALLBACK_BYTES   ((size_t)768 * 1024 * 1024)   /* if the reserve cannot be had */
 

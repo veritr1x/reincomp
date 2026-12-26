@@ -1,0 +1,123 @@
+/* rd_memattr.c -- config.txt debug_mem: who holds the malloc heap.
+ *
+ * Every malloc/calloc/realloc/memalign/free of the program (the linker's --wrap) is tallied by
+ * the address that called it: live bytes and blocks per caller, for blocks of MEMATTR_MIN bytes
+ * or more (smaller ones are only summed). rd_memattr_log prints the largest callers; an address
+ * inside the loader resolves with addr2line on nier_nx.elf, others against the module bases
+ * the boot log prints. Off (two compares per call) unless debug_mem is set. MIT (see LICENSE). */
+#include <malloc.h>
+#include <stdint.h>
+#include <string.h>
+#include <switch.h>
+
+#include "config.h"
+#include "util.h"
+
+#define MEMATTR_MIN      1024u            /* blocks below this are not followed individually */
+#define MEMATTR_SLOTS    (1u << 21)       /* live blocks followed (open addressing) */
+#define MEMATTR_CALLERS  4096u
+#define MEMATTR_TOP      28
+
+void *__real_malloc(size_t n);  void *__wrap_malloc(size_t n);
+void *__real_calloc(size_t a, size_t b);  void *__wrap_calloc(size_t a, size_t b);
+void *__real_realloc(void *p, size_t n);  void *__wrap_realloc(void *p, size_t n);
+void  __real_free(void *p);  void __wrap_free(void *p);
+void  rd_memattr_add(void *p, size_t n, void *caller);
+void  rd_memattr_log(void);
+
+typedef struct { uintptr_t ptr; uint32_t size, caller; } Slot;
+typedef struct { uintptr_t addr; uint64_t bytes, blocks; } Caller;
+
+static Slot *g_slots;                     /* allocated on first use, outside the tally */
+static Caller g_callers[MEMATTR_CALLERS];
+static uint64_t g_small_bytes, g_small_blocks, g_lost;
+static Mutex g_lock;
+static int g_busy;                        /* the tally's own allocation is not tallied */
+
+static unsigned caller_index(uintptr_t addr) {
+  unsigned i = (unsigned)((addr >> 2) * 2654435761u) % MEMATTR_CALLERS;
+  for (unsigned n = 0; n < MEMATTR_CALLERS; n++, i = (i + 1) % MEMATTR_CALLERS) {
+    if (g_callers[i].addr == addr) return i;
+    if (!g_callers[i].addr) { g_callers[i].addr = addr; return i; }
+  }
+  return 0;
+}
+
+void rd_memattr_add(void *p, size_t n, void *caller) {
+  if (!config.debug_mem || !p || g_busy) return;
+  mutexLock(&g_lock);
+  if (n < MEMATTR_MIN) { g_small_bytes += n; g_small_blocks++; mutexUnlock(&g_lock); return; }
+  if (!g_slots) { g_busy = 1; g_slots = __real_calloc(MEMATTR_SLOTS, sizeof *g_slots); g_busy = 0; }
+  if (g_slots) {
+    unsigned i = (unsigned)(((uintptr_t)p >> 4) * 2654435761u) & (MEMATTR_SLOTS - 1), tries = 0;
+    while (g_slots[i].ptr > 1 && tries < 64) { i = (i + 1) & (MEMATTR_SLOTS - 1); tries++; }
+    if (tries < 64) {
+      const unsigned c = caller_index((uintptr_t)caller);
+      g_slots[i] = (Slot){ (uintptr_t)p, (uint32_t)(n > UINT32_MAX ? UINT32_MAX : n), c };
+      g_callers[c].bytes += n; g_callers[c].blocks++;
+    } else g_lost++;
+  }
+  mutexUnlock(&g_lock);
+}
+
+static void drop(void *p) {
+  if (!config.debug_mem || !p || !g_slots) return;
+  mutexLock(&g_lock);
+  unsigned i = (unsigned)(((uintptr_t)p >> 4) * 2654435761u) & (MEMATTR_SLOTS - 1);
+  for (unsigned tries = 0; tries < 64 && g_slots[i].ptr; tries++, i = (i + 1) & (MEMATTR_SLOTS - 1)) {
+    if (g_slots[i].ptr != (uintptr_t)p) continue;
+    Caller *c = &g_callers[g_slots[i].caller];
+    c->bytes -= g_slots[i].size; c->blocks--;
+    g_slots[i].ptr = 1;                   /* tombstone: later blocks of the chain stay findable */
+    break;
+  }
+  mutexUnlock(&g_lock);
+}
+
+void *__wrap_malloc(size_t n) { void *p = __real_malloc(n); rd_memattr_add(p, n, __builtin_return_address(0)); return p; }
+void *__wrap_calloc(size_t a, size_t b) { void *p = __real_calloc(a, b); rd_memattr_add(p, a * b, __builtin_return_address(0)); return p; }
+void *__wrap_realloc(void *old, size_t n) {
+  drop(old);
+  void *p = __real_realloc(old, n);
+  rd_memattr_add(p ? p : old, n, __builtin_return_address(0));
+  return p;
+}
+void __wrap_free(void *p) { drop(p); __real_free(p); }
+
+void rd_memattr_log(void) {
+  if (!config.debug_mem) return;
+  static Caller top[MEMATTR_TOP];
+  memset(top, 0, sizeof top);
+  uint64_t total = 0;
+  mutexLock(&g_lock);
+  for (unsigned i = 0; i < MEMATTR_CALLERS; i++) {
+    const Caller c = g_callers[i];
+    total += c.bytes;
+    for (int k = 0; k < MEMATTR_TOP; k++) {
+      if (c.bytes <= top[k].bytes) continue;
+      memmove(&top[k + 1], &top[k], (size_t)(MEMATTR_TOP - 1 - k) * sizeof top[0]);
+      top[k] = c;
+      break;
+    }
+  }
+  /* live block sizes of the largest caller, by power of two */
+  static uint64_t hist_bytes[40]; static uint32_t hist_n[40];
+  memset(hist_bytes, 0, sizeof hist_bytes); memset(hist_n, 0, sizeof hist_n);
+  if (g_slots && top[0].addr)
+    for (unsigned i = 0; i < MEMATTR_SLOTS; i++) {
+      if (g_slots[i].ptr <= 1 || g_callers[g_slots[i].caller].addr != top[0].addr) continue;
+      const int b = 63 - __builtin_clzll((uint64_t)g_slots[i].size | 1);
+      hist_bytes[b] += g_slots[i].size; hist_n[b]++;
+    }
+  const uint64_t small = g_small_bytes, lost = g_lost;
+  mutexUnlock(&g_lock);
+  debugPrintf("[memattr] followed blocks %llu MB live; small blocks %llu MB allocated in all; %llu not followed\n",
+              (unsigned long long)(total >> 20), (unsigned long long)(small >> 20), (unsigned long long)lost);
+  for (int b = 0; b < 40; b++)
+    if (hist_bytes[b] >= (1u << 20))
+      debugPrintf("[memattr] largest caller: %u blocks of %u KB and up hold %llu MB\n", (unsigned)hist_n[b],
+                  (unsigned)((1ull << b) >> 10), (unsigned long long)(hist_bytes[b] >> 20));
+  for (int k = 0; k < MEMATTR_TOP && top[k].bytes >= (4u << 20); k++)
+    debugPrintf("[memattr] %5llu MB in %7llu blocks from %p\n", (unsigned long long)(top[k].bytes >> 20),
+                (unsigned long long)top[k].blocks, (void *)top[k].addr);
+}

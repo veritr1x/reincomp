@@ -318,8 +318,14 @@ uint64_t path_ino(const char *path) {
   for (const unsigned char *p = (const unsigned char *)path; *p; p++) { h ^= *p; h *= 1099511628211ULL; }
   return h ? h : 1;                                   // 0 means "no inode" -- avoid it
 }
-void fd_ino_set(int fd, const char *path) { if (fd >= 0 && fd < FD_INO_MAX) g_fd_ino[fd] = path_ino(path); }
-void fd_ino_clear(int fd) { if (fd >= 0 && fd < FD_INO_MAX) g_fd_ino[fd] = 0; }
+uint8_t g_fd_lib[FD_INO_MAX];                        /* 1 = the fd is a shared library (.so) */
+void fd_ino_set(int fd, const char *path) {
+  if (fd < 0 || fd >= FD_INO_MAX) return;
+  g_fd_ino[fd] = path_ino(path);
+  const size_t n = strlen(path);
+  g_fd_lib[fd] = n > 3 && !strcmp(path + n - 3, ".so");
+}
+void fd_ino_clear(int fd) { if (fd >= 0 && fd < FD_INO_MAX) { g_fd_ino[fd] = 0; g_fd_lib[fd] = 0; } }
 
 /* Close every fd we know to be open on `path`, returning the LOWEST one we closed (or -1).
  * Used by rename_fake: Horizon refuses to rename, delete, or even open-for-write a file that

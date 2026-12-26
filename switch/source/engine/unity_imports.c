@@ -254,7 +254,7 @@ DynLibFunction unity_dynlib_functions[] = {
   { "pthread_condattr_setclock", (uintptr_t)&z_stub0 },
   { "pthread_equal", (uintptr_t)&z_pthread_equal },
   { "pthread_getattr_np", (uintptr_t)&z_pthread_getattr_np },
-  { "pthread_rwlock_init", (uintptr_t)&z_stub0 },
+  { "pthread_rwlock_init", (uintptr_t)&pthread_rwlock_init_fake },
   { "pthread_setname_np", (uintptr_t)&z_pthread_setname_np },
   { "ptrace", (uintptr_t)&z_stub0 },
   { "raise", (uintptr_t)&raise },

@@ -82,6 +82,7 @@ long arch_seek(int fd, long off, int whence);
 #define FD_INO_MAX 4096
 /* Inode of the path each fd was opened with (0 = unknown); see fd_ino_set. */
 extern uint64_t g_fd_ino[FD_INO_MAX];
+extern uint8_t g_fd_lib[FD_INO_MAX];   /* 1 = the fd is a shared library (.so) */
 /* Stable non-zero inode for a path (64-bit FNV-1a of the path). */
 uint64_t path_ino(const char *path);
 /* Records the inode of the path fd was opened with, for fstat. */

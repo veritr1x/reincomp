@@ -276,6 +276,8 @@ int pthread_key_delete_fake(unsigned key);
 void *pthread_getspecific_fake(unsigned key);
 int pthread_setspecific_fake(unsigned key, const void *value);
 /* rwlocks and semaphores, lazily backed by libnx RwLock / newlib semaphores like the mutexes. */
+int pthread_rwlock_init_fake(void **rw, const void *attr);
+int pthread_rwlock_destroy_fake(void **rw);
 int pthread_rwlock_rdlock_fake(void **rw);
 int pthread_rwlock_wrlock_fake(void **rw);
 int pthread_rwlock_unlock_fake(void **rw);

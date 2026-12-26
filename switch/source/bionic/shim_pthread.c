@@ -30,6 +30,10 @@ static FakeRwLock *get_rwlock(void **storage) {
   if (!*storage) { FakeRwLock *l = calloc(1, sizeof(*l)); rwlockInit(&l->lock); *storage = l; }
   return *storage;
 }
+/* init clears the slot (the libnx lock is made on first use): the engine's rwlock can sit in
+ * memory that was used before, and a slot left as it was got locked as if it were a pointer. */
+int pthread_rwlock_init_fake(void **rw, const void *attr) { (void)attr; if (rw) *rw = NULL; return 0; }
+int pthread_rwlock_destroy_fake(void **rw) { if (rw && *rw) { free(*rw); *rw = NULL; } return 0; }
 int pthread_rwlock_rdlock_fake(void **rw) { RwLock *l=&get_rwlock(rw)->lock; diag_wait_enter(DIAG_W_RWLOCK,l); rwlockReadLock(l); diag_wait_exit(); return 0; }
 int pthread_rwlock_wrlock_fake(void **rw) { RwLock *l=&get_rwlock(rw)->lock; diag_wait_enter(DIAG_W_RWLOCK,l); rwlockWriteLock(l); diag_wait_exit(); return 0; }
 int pthread_rwlock_unlock_fake(void **rw) {

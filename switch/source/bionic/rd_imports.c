@@ -46,7 +46,7 @@ DynLibFunction rd_dynlib_functions[] = {
   { "wctype",    (uintptr_t)&wctype },
   { "wcsftime",  (uintptr_t)&wcsftime },
   /* rwlocks are lazily heap-allocated by libc_shim.c; leaking one on destroy is harmless. */
-  { "pthread_rwlock_destroy", (uintptr_t)&rd_stub0 },
+  { "pthread_rwlock_destroy", (uintptr_t)&pthread_rwlock_destroy_fake },
   /* Android "potentially blocking region" markers: debug-only annotations, no-ops. */
   { "__google_potentially_blocking_region_begin", (uintptr_t)&rd_stub0 },
   { "__google_potentially_blocking_region_end",   (uintptr_t)&rd_stub0 },

@@ -49,7 +49,7 @@ static inline uint64_t rd_now_ns(void) {
 #define RD_ARCHIVE_CACHED_STDIO_BYTES  (16 * 1024)   /* the same with archive_cache: refills from RAM */
 #define RD_ARCHIVE_CACHE_BLOCK         (128 * 1024)  /* archive_cache: unit kept (rd_archcache.h) */
 #define RD_ARCHIVE_CACHE_SECTOR        (16 * 1024)   /* archive_cache: smallest SD read */
-#define RD_ARCHIVE_CACHE_BYTES         (64 << 20)    /* archive_cache: blocks kept in memory */
+#define RD_ARCHIVE_CACHE_BYTES         (16 << 20)    /* archive_cache: blocks kept in memory */
 #define RD_READLOG_RECORD_NS  (10ull * 1000 * 1000 * 1000) /* launch prefetch: reads recorded (rd_readlog.h); boot needs ~6 s */
 #define RD_READLOG_MAX_READ   (64 * 1024)              /* larger reads are not "small" */
 #define RD_READLOG_MAX_RANGES 16384
