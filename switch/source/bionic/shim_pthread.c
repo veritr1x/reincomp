@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <switch.h>
 #include <time.h>
 
 #include <errno.h>
@@ -218,20 +219,72 @@ int pthread_attr_destroy_fake(void *a) { (void)a; return 0; }
 int pthread_attr_setdetachstate_fake(void *a, int s) { if (a) { OurAttr *o = a; if (o->magic == ATTR_MAGIC) o->detach = (uint32_t)s; } return 0; }
 int pthread_attr_setstacksize_fake(void *a, size_t s) { if (a) { OurAttr *o = a; if (o->magic == ATTR_MAGIC) o->stacksize = s; } return 0; }
 
-typedef struct { void *(*entry)(void *); void *arg; int is_main; uint8_t tls[BIONIC_TLS_SIZE]; } ThreadStart;
+/* An engine thread, from its creation until it is joined or, when detached, reaped.
+ *
+ * libnx frees a thread (its stack, 2 MB and up) only in pthread_join; it has no detach. The
+ * engine detaches most of its short-lived threads (about 90 per scene load), so each one kept
+ * its stack for good and an hour of play ran the heap out. Here a detached thread is joined by
+ * the loader once it has finished: the list below is walked at the next create, join or detach. */
+typedef struct ThreadStart {
+  void *(*entry)(void *); void *arg; int is_main;
+  pthread_t handle;
+  volatile int detached, finished;
+  uint64_t finished_tick;
+  struct ThreadStart *next;
+  uint8_t tls[BIONIC_TLS_SIZE];
+} ThreadStart;
 static volatile int g_first_engine_thread_taken = 0;
+static pthread_mutex_t g_threads_lock = PTHREAD_MUTEX_INITIALIZER;
+static ThreadStart *g_threads;              /* every thread not yet joined */
+static unsigned g_threads_live, g_threads_made, g_threads_reaped;
+static __thread ThreadStart *t_self;
+
+#define BIONIC_CREATE_DETACHED 1
+#define REAP_AFTER_NS 200000000ull          /* a finished thread has left its entry code by then */
+
+/* Joins the detached threads that finished a while ago. A join right after the thread's last
+ * line would wait for its exit; these have exited, so it returns at once. */
+static void reap_threads(void) {
+  ThreadStart *dead = NULL;
+  const uint64_t now = armGetSystemTick();
+  pthread_mutex_lock(&g_threads_lock);
+  for (ThreadStart **pp = &g_threads; *pp;) {
+    ThreadStart *t = *pp;
+    if (t->detached && t->finished && armTicksToNs(now - t->finished_tick) >= REAP_AFTER_NS) {
+      *pp = t->next; t->next = dead; dead = t;
+      g_threads_live--; g_threads_reaped++;
+    } else pp = &t->next;
+  }
+  pthread_mutex_unlock(&g_threads_lock);
+  while (dead) {
+    ThreadStart *t = dead; dead = t->next;
+    pthread_join(t->handle, NULL);
+    free(t);
+  }
+}
+
+static void thread_finished(void) {
+  ThreadStart *ts = t_self;
+  if (!ts) return;
+  ts->finished_tick = armGetSystemTick();
+  ts->finished = 1;
+}
+
 /* First code of every engine thread: installs the thread's own bionic TLS block and registers
  * it with the stall watchdog around the engine's entry function. */
 static void *thread_trampoline(void *p) {
-  ThreadStart *ts = (ThreadStart *)p;   /* leaked on purpose: tpidr points into ts->tls */
+  ThreadStart *ts = (ThreadStart *)p;   /* lives until the join: tpidr points into ts->tls */
+  t_self = ts;
   install_bionic_tls(ts->tls);          // this thread's OWN stack-guard block (tpidr_el0+0x28)
   diag_thread_register(ts->entry, ts->is_main);
   void *r = ts->entry(ts->arg);
   diag_thread_unregister();
+  thread_finished();
   return r;
 }
 int pthread_create_fake(pthread_t *thread, const void *bionic_attr, void *entry, void *arg) {
-  ThreadStart *ts = malloc(sizeof(*ts));
+  reap_threads();
+  ThreadStart *ts = calloc(1, sizeof(*ts));
   if (!ts) return -1;
   ts->entry = (void *(*)(void *))entry;
   ts->arg = arg;
@@ -239,21 +292,61 @@ int pthread_create_fake(pthread_t *thread, const void *bionic_attr, void *entry,
   size_t stack = 0;
   if (bionic_attr) {
     const OurAttr *o = bionic_attr;
-    if (o->magic == ATTR_MAGIC) stack = o->stacksize;
+    if (o->magic == ATTR_MAGIC) { stack = o->stacksize; ts->detached = o->detach == BIONIC_CREATE_DETACHED; }
   }
   if (stack < (2u << 20)) stack = 2u << 20; // 2 MB floor for the heavy engine threads
   pthread_attr_t attr; pthread_attr_init(&attr);
   pthread_attr_setstacksize(&attr, stack);
-  const int r = pthread_create(thread, &attr, thread_trampoline, ts);
+  /* Listed before it runs, the lock held across the create: a thread that ends at once is
+   * neither reaped nor looked up before its handle is stored. */
+  pthread_mutex_lock(&g_threads_lock);
+  pthread_t made;
+  const int r = pthread_create(&made, &attr, thread_trampoline, ts);
+  if (r == 0) {
+    ts->handle = made;
+    ts->next = g_threads; g_threads = ts;
+    g_threads_live++;
+    if ((++g_threads_made & 63) == 0)
+      debugPrintf("[thr] %u engine threads made, %u alive, %u detached ones freed\n",
+                  g_threads_made, g_threads_live, g_threads_reaped);
+  }
+  pthread_mutex_unlock(&g_threads_lock);
   pthread_attr_destroy(&attr);
   if (r != 0) { free(ts); return r; }
+  if (thread) *thread = made;
   return 0;
 }
+/* The thread's record leaves the list here; NULL when the engine joins a thread twice or one
+ * that is not its own. */
+static ThreadStart *unlist_thread(pthread_t thread) {
+  ThreadStart *found = NULL;
+  pthread_mutex_lock(&g_threads_lock);
+  for (ThreadStart **pp = &g_threads; *pp; pp = &(*pp)->next)
+    if ((*pp)->handle == thread) { found = *pp; *pp = found->next; g_threads_live--; break; }
+  pthread_mutex_unlock(&g_threads_lock);
+  return found;
+}
 int pthread_join_fake(pthread_t thread, void **retval) {
+  ThreadStart *ts = unlist_thread(thread);
   diag_wait_enter(DIAG_W_JOIN, (const void *)(uintptr_t)thread);
   int r = pthread_join(thread, retval);
   diag_wait_exit();
+  free(ts);
+  reap_threads();
   return r;
+}
+int pthread_detach_fake(pthread_t thread) {
+  pthread_mutex_lock(&g_threads_lock);
+  for (ThreadStart *t = g_threads; t; t = t->next)
+    if (t->handle == thread) { t->detached = 1; break; }
+  pthread_mutex_unlock(&g_threads_lock);
+  reap_threads();
+  return 0;
+}
+void pthread_exit_fake(void *retval) {
+  diag_thread_unregister();
+  thread_finished();
+  pthread_exit(retval);
 }
 int pthread_setschedparam_fake(pthread_t t, int policy, const void *p) { (void)t; (void)policy; (void)p; return 0; }
 int pthread_sigmask_fake(int how, const void *set, void *old) { (void)how; (void)set; (void)old; return 0; }

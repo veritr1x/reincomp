@@ -38,6 +38,7 @@ static unsigned xinput_buttons(uint64_t held) {
     { HidNpadButton_X, NIER_XI_X }, { HidNpadButton_Y, NIER_XI_Y },
     { HidNpadButton_L, NIER_XI_LB }, { HidNpadButton_R, NIER_XI_RB },
     { HidNpadButton_StickL, NIER_XI_L3 }, { HidNpadButton_StickR, NIER_XI_R3 },
+    { HidNpadButton_ZL, NIER_XI_LT }, { HidNpadButton_ZR, NIER_XI_RT }, { HidNpadButton_Plus, NIER_XI_START },
   };
   unsigned out = 0;
   for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
@@ -59,7 +60,8 @@ int nier_pad_update(NxTouchIn *out, int max, int *cursor_taps) {
   const float len = sqrtf(sx * sx + sy * sy);
 
   /* The game itself first: focus, A and B on its controls, the stick to its movement. */
-  NierPadIn in = { .buttons = xinput_buttons(held), .aiming = nxp_aiming(), .finger = nxp_touching() };
+  NierPadIn in = { .buttons = xinput_buttons(held), .aiming = nxp_aiming(), .finger = nxp_touching(),
+                   .ring_rest = nxp_ring_alpha() <= 0.0f };
   if (len > PAD_DEADZONE) { in.x = sx; in.y = sy; }
   nxp_ring_share(&in.ring_x, &in.ring_y);
   NierPadOut took;
@@ -70,11 +72,12 @@ int nier_pad_update(NxTouchIn *out, int max, int *cursor_taps) {
   static int told_stick;   /* taken on the field whether the stick is pushed or not */
   if (took.stick_taken != told_stick) { told_stick = took.stick_taken; debugPrintf("[pad] the stick is %s\n", told_stick ? "the game's movement's" : "a finger again"); }
 
-  /* A the game took is no tap at the ring. ZR and ZL are the ring's alone. */
-  const int ring_held = (held & (HidNpadButton_ZR | HidNpadButton_ZL)) || ((held & HidNpadButton_A) && !(took.taken & NIER_XI_A));
-  if (g_ring_down && !ring_held && (held & HidNpadButton_A)) nx_input_hook_cancel(NIER_CURSOR_ID);
+  /* A the game took is no tap at the ring. Without the direct buttons ZR and ZL tap there too. */
+  const uint64_t triggers = took.direct ? 0 : (uint64_t)(HidNpadButton_ZR | HidNpadButton_ZL);
+  const int ring_held = (held & triggers) || ((held & HidNpadButton_A) && !(took.taken & NIER_XI_A));
+  if (g_ring_down && !ring_held) nx_input_hook_cancel(NIER_CURSOR_ID);
   g_ring_down = ring_held;
-  *cursor_taps = ring_held || !(held & HidNpadButton_A);
+  *cursor_taps = ring_held;
 
   g_back = (pressed & HidNpadButton_B) && !(took.taken & NIER_XI_B) ? 1 : 0;
   if (g_back) debugPrintf("[pad] back\n");
@@ -103,7 +106,7 @@ int nier_pad_update(NxTouchIn *out, int max, int *cursor_taps) {
     debugPrintf("[pad] walk finger up\n");
   }
 
-  if ((held & HidNpadButton_X) && n < max) {
+  if (!took.direct && (held & HidNpadButton_X) && n < max) {   /* with them X is auto-run or a skill */
     if (pressed & HidNpadButton_X) debugPrintf("[pad] action\n");
     out[n++] = (NxTouchIn){ PAD_ACTION_ID, PAD_ACTION_X * W / 1280.0f, (720.0f - PAD_ACTION_Y) * H / 720.0f };
   }

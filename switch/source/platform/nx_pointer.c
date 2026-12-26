@@ -530,13 +530,12 @@ static int do_mouse(void) {
 #define NXP_RING_DEADZONE 0.2f
 
 static u64 s_aim_ns, s_ring_ns;
-static int s_ring_always, s_aiming, s_touching;
+static int s_aiming, s_touching;
 
 static u64 ring_now(void) { return armTicksToNs(armGetSystemTick()); }
 
 float nxp_ring_alpha(void) {
   if (!nxp_cfg.ring) return 1.0f;
-  if (s_ring_always) return 1.0f;
   if (!s_aim_ns) return 0.0f;
   const u64 gone = ring_now() - s_aim_ns;
   if (gone < NXP_RING_SHOWN_NS) return 1.0f;
@@ -570,10 +569,6 @@ static void ring_update(int docked) {
   s_touching = 0;
   for (int i = 0; i < nxp_cfg.max_touch_slots; i++) s_touching += s_touch_active[i];
 
-  if (pressed & HidNpadButton_Plus) {
-    s_ring_always = !s_ring_always;
-    nxp_logf("nxp: ring %s\n", s_ring_always ? "always shown" : "fades");
-  }
   if (pressed & HidNpadButton_Minus) {
     if (!s_gyro_ready) nxp_logf("nxp: gyro unavailable on this controller\n");
     else { s_gyro_on = !s_gyro_on; nxp_logf("nxp: gyro %s\n", s_gyro_on ? "ON" : "OFF"); }

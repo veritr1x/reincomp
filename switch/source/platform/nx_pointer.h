@@ -75,7 +75,7 @@ typedef struct {
 
   int   ring;                    /* 1: the cursor is the other players' controller ring: it shows
                                     while the stick aims, fades a second later, hides under a finger;
-                                    the tap button always reports, shown or not; + keeps it shown */
+                                    the tap button always reports, shown or not */
   int   cursor_stick;            /* the stick that moves the cursor: 0 left, 1 right */
   int   no_cursor;               /* 1: touchscreen only -- no cursor, gyro, mouse or their
                                     buttons (the port's menu navigation owns the pad)     */

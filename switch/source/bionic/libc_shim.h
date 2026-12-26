@@ -267,6 +267,8 @@ int pthread_attr_setstacksize_fake(void *a, size_t s);
  * registration with the stall watchdog (diag.h). */
 int pthread_create_fake(pthread_t *thread, const void *bionic_attr, void *entry, void *arg);
 int pthread_join_fake(pthread_t thread, void **retval);
+int pthread_detach_fake(pthread_t thread);   /* the loader joins it once it has finished */
+void pthread_exit_fake(void *retval);
 int pthread_setschedparam_fake(pthread_t t, int policy, const void *p);
 int pthread_sigmask_fake(int how, const void *set, void *old);
 /* Thread-local keys over one newlib key holding a per-thread value array (bionic key numbers

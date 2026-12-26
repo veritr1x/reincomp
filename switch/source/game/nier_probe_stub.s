@@ -24,6 +24,7 @@ nier_probe_stub:
     stp q6, q7, [sp, #0x100]
     mov x19, x17
     mov x2, x29
+    mov x3, x30
     mov x1, x0
     mov x0, x17
     bl nier_probe_hit

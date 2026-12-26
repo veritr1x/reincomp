@@ -275,6 +275,8 @@ void rd_memwatch_probe_once(void) {
 
 void *__real_memalign(size_t align, size_t n);
 void *__wrap_memalign(size_t align, size_t n);
+int __wrap_posix_memalign(void **out, size_t align, size_t n);
+void *__wrap_aligned_alloc(size_t align, size_t n);
 void rd_memattr_add(void *p, size_t n, void *caller);   /* rd_memattr.c */
 void rd_memattr_log(void);
 Result __real_nvMapCreate(NvMap *m, void *cpu_addr, u32 size, u32 align, NvKind kind,
@@ -306,6 +308,22 @@ void *__wrap_memalign(size_t align, size_t n) {
   void *p = __real_memalign(align, n);
   rd_memattr_add(p, n, __builtin_return_address(0));
   if (!p) failed(0, "memalign", n, align, 0);
+  return p;
+}
+
+/* mesa's aligned blocks come through these two, which newlib does not route through memalign. */
+int __wrap_posix_memalign(void **out, size_t align, size_t n) {
+  void *p = __real_memalign(align, n);
+  rd_memattr_add(p, n, __builtin_return_address(0));
+  if (!p) { failed(0, "posix_memalign", n, align, 0); return 12; /* ENOMEM */ }
+  *out = p;
+  return 0;
+}
+
+void *__wrap_aligned_alloc(size_t align, size_t n) {
+  void *p = __real_memalign(align, n);
+  rd_memattr_add(p, n, __builtin_return_address(0));
+  if (!p) failed(0, "aligned_alloc", n, align, 0);
   return p;
 }
 

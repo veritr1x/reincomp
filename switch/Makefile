@@ -76,12 +76,22 @@ CFLAGS  += -DLOAD_ADDRESS=0xC0000000 $(if $(STAGE1),-DNIER_STAGE1) $(if $(EMU),-
 # not written to this folder's warning set.
 CXXFLAGS := $(filter-out $(WARNINGS) -std=gnu11,$(CFLAGS)) -Wall -fno-rtti -fno-exceptions -std=gnu++17 \
             -I$(TOPDIR)/../build/native_player
+# BUNKER=<the pinned Bunker checkout>: its controller core gives the controller the other players'
+# direct buttons (nier_bunker_core.c). Without it the loader builds with focus, movement and the ring only.
+ifneq ($(BUNKER),)
+BUNKER_CORE := $(BUNKER)/android/app/src/main/cpp
+CFLAGS   += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
+CXXFLAGS += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
+# Bunker's sources are not written to this folder's warning set.
+nier_bunker_core.o nier_bunker_rules.o: CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w
+endif
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 # mesa's display/GPU waits, timed in source/platform/rd_gpuwait.c
 LDFLAGS  += -Wl,--wrap=nwindowDequeueBuffer -Wl,--wrap=nvFenceWait -Wl,--wrap=nwindowSetSwapInterval
 # debug_mem: failures of the allocations under mesa (and nvmap memory alive), source/android/rd_memwatch.c
 LDFLAGS  += -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free
+LDFLAGS  += -Wl,--wrap=posix_memalign -Wl,--wrap=aligned_alloc
 LDFLAGS  += -Wl,--wrap=memalign -Wl,--wrap=nvMapCreate -Wl,--wrap=nvAddressSpaceMap -Wl,--wrap=nvMapClose
 # debug_load: what reaches the SD card, counted in source/platform/rd_sdstat.c
 LDFLAGS  += -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileRead

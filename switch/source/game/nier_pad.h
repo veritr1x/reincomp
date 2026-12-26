@@ -14,10 +14,11 @@
  *                 later; A taps where it stands. ZR and ZL always tap there
  *   left stick    a finger pushed the way the stick points, from where the ring stands on a
  *                 menu (scrolling the list under it) and from the lower left elsewhere
- *   X             taps the field's action button (talk, enter, pick up)
  *   B             Android's Back key: closes a window, opens the game's own quit question
  *
- * nx_pointer keeps + (the ring stays shown, or fades) and - (gyro pointing on or off).
+ * The other buttons act straight on the screen shown (nier_padnative.h). In a build without
+ * Bunker's controller core they do nothing, but X taps the field's action button and ZR and
+ * ZL tap at the ring. nx_pointer keeps - (gyro pointing on or off).
  */
 #ifndef NIER_PAD_H
 #define NIER_PAD_H

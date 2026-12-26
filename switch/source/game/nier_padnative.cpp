@@ -7,6 +7,9 @@
 #include "nier_padnative.h"
 
 extern "C" {
+#ifdef NIER_BUNKER_PAD
+#include "controller_actions.h"
+#endif
 int debugPrintf(char *text, ...);
 unsigned port_frame_count(void);
 }
@@ -49,24 +52,51 @@ int lookScreen() {
 
 }  // namespace
 
+#ifdef NIER_BUNKER_PAD
+namespace {
+// A press, once: a button held while the game side was not ready is not a new press.
+struct Press {
+    bool was = true;
+    bool operator()(bool held) { const bool now = held && !was; was = held; return now; }
+};
+void *coreSymbol(const char *name) { return nier_il2cpp_symbol(name); }
+}  // namespace
+#endif
+
 void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     *out = NierPadOut{};
     static bool ready = false;
     if (!ready) {
         if (port_frame_count() < kStartFrame || !nier_il2cpp_symbol("il2cpp_domain_get")) return;
         pad_native_game::start(nier_il2cpp_symbol);
-        ready = true;
+#ifdef NIER_BUNKER_PAD
+        bunker_pad_prepare(coreSymbol);
+        PadSettings settings;
+        pad_settings_defaults(&settings);
+        bunker_pad_settings(&settings);
+        debugPrintf((char *)"[pad] native controller on, with the direct buttons\n");
+#else
         debugPrintf((char *)"[pad] native controller on\n");
+#endif
+        ready = true;
     }
     static int screen = pad_native::Field;
+    int now = screen;
+#ifdef NIER_BUNKER_PAD
+    PadState state{};
+    bunker_pad_state(&state);
+    now = state.screen;
+#else
     static unsigned looked = 0;
     const unsigned frame = port_frame_count();
-    if (frame - looked >= kScreenEvery) {
-        looked = frame;
-        const int now = lookScreen();
-        if (now != screen) debugPrintf((char *)"[pad] screen %s\n", now == pad_native::Battle ? "battle" : now == pad_native::Menus ? "menus" : "field");
-        screen = now;
-    }
+    if (frame - looked >= kScreenEvery) { looked = frame; now = lookScreen(); }
+#endif
+    if (now != screen) debugPrintf((char *)"[pad] screen %s\n", now == pad_native::Battle ? "battle" : now == pad_native::Menus ? "menus" : "field");
+    screen = now;
+
+    static pad_native::Router router;
+    const pad_native::Game &game = pad_native_game::game();
+    const unsigned routed = pad_native::A | pad_native::B | pad_native::Arrows;
     pad_native::Input i;
     i.ms = pad_native_game::GetTickCount64();
     i.connected = true;
@@ -74,15 +104,79 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     i.aiming = in->aiming != 0;
     i.pointer = in->finger != 0;
     i.otherFinger = in->finger != 0;
-    i.walk = in->walk != 0;
-    i.buttons = in->buttons;
-    i.x = in->x; i.y = in->y;
+    i.buttons = in->buttons & routed;
     i.ringX = in->ring_x; i.ringY = in->ring_y;
-    static pad_native::Router router;
-    const pad_native::Output o = router.frame(pad_native_game::game(), i);
-    out->taken = o.taken;
-    out->stick_taken = o.stickTaken;
-    out->park = o.park;
-    out->park_x = o.parkX; out->park_y = o.parkY;
+    unsigned buttons = i.buttons;
+    pad_native::Output o;
+    router.focus(game, i, buttons, o);
+    if (o.park) { out->park = 1; out->park_x = o.parkX; out->park_y = o.parkY; }
+    float x = in->x, y = in->y;
+    bool scrolling = false;
+#ifdef NIER_BUNKER_PAD
+    // As the Linux player's rules (build/linux_player/play_controller.h).
+    out->direct = 1;
+    // The pop-up over an item has no Back of its own: B closes it, and is not also the game's Back.
+    static bool popoverBack = false;
+    if ((buttons & pad_native::B) && !popoverBack && state.popover) bunker_pad_request(PAD_BTN_B | BUNKER_PAD_HOST_BACK);
+    if ((buttons & pad_native::B) && (state.popover || popoverBack)) { popoverBack = true; buttons &= ~unsigned(pad_native::B); }
+    else popoverBack = false;
+    // A battle rests the ring on the selected character.
+    static float parkedX = -1, parkedY = -1;
+    if (screen != pad_native::Battle) parkedX = parkedY = -1;
+    else if (state.park && (state.park_x != parkedX || state.park_y != parkedY)) {
+        out->park = 1; out->park_x = parkedX = state.park_x; out->park_y = parkedY = state.park_y;
+    }
+    // With the ring at rest, A belongs to a dialog's button or to the field's prompt when the game has one.
+    static bool confirming = false, lastA = false;
+    const bool heldA = (buttons & pad_native::A) != 0;
+    if (heldA && !lastA) {
+        confirming = state.confirm && in->ring_rest;
+        if (confirming) bunker_pad_request(PAD_BTN_A);
+    }
+    if (!heldA) confirming = false;
+    lastA = heldA;
+    if (confirming) buttons &= ~unsigned(pad_native::A);
+    // The buttons that act straight on the screen shown; the core decides what each means there.
+    static struct { unsigned held; int button; Press press; } direct[] = {
+        {NIER_XI_Y, PAD_BTN_Y, {}}, {NIER_XI_X, PAD_BTN_X, {}}, {NIER_XI_L3, PAD_BTN_L3, {}},
+        {NIER_XI_LB, PAD_BTN_LB, {}}, {NIER_XI_RB, PAD_BTN_RB, {}}, {NIER_XI_LT, PAD_BTN_LT, {}},
+        {NIER_XI_RT, PAD_BTN_RT, {}}, {NIER_XI_R3, PAD_BTN_R3, {}}, {NIER_XI_START, PAD_BTN_MENU, {}},
+    };
+    for (auto &d : direct)
+        if (d.press((in->buttons & d.held) != 0)) {
+            bunker_pad_request(d.button);
+            debugPrintf((char *)"[pad] direct button %d on screen %d\n", d.button, screen);
+        }
+    static Press dpadUp, dpadRight;
+    if (dpadUp((buttons & pad_native::Up) != 0)) bunker_pad_request(PAD_BTN_DPAD_UP);
+    if (dpadRight((buttons & pad_native::Right) != 0)) bunker_pad_request(PAD_BTN_DPAD_RIGHT);
+    // Lists: in the menus the left stick and the D-pad scroll the list under the ring; they do not also move.
+    if (screen == pad_native::Menus) {
+        float ax = x, ay = y;
+        if (buttons & pad_native::Up) ay = 1;
+        if (buttons & pad_native::Down) ay = -1;
+        if (buttons & pad_native::Left) ax = -1;
+        if (buttons & pad_native::Right) ax = 1;
+        static uint64_t last = 0;
+        const float seconds = std::clamp(float(i.ms - last) / 1000.f, 0.f, .05f);
+        last = i.ms;
+        if (ax || ay) bunker_pad_scroll(in->ring_x, in->ring_y, ax * 1.6f * seconds, -ay * 1.6f * seconds);
+        x = y = 0;
+        buttons &= ~unsigned(pad_native::Arrows);
+        scrolling = true;
+    }
+    // In a battle the D-pad switches Auto and double speed; it does not also move.
+    if (screen == pad_native::Battle) buttons &= ~unsigned(pad_native::Arrows);
+    i.walk = state.walking != 0;
+    bunker_pad_walk(i.walk && (x || y));
+#endif
+    i.x = x; i.y = y;
+    i.buttons = buttons;
+    router.move(game, i, buttons, o);
+    out->taken = (in->buttons & routed) & ~buttons;
+    out->stick_taken = o.stickTaken || scrolling;
     out->screen = screen;
+#ifdef NIER_BUNKER_PAD
+    bunker_pad_frame(nullptr, 0);
+#endif
 }
