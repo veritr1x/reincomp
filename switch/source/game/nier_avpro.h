@@ -1,11 +1,12 @@
-/* nier_avpro.h -- stand-in for the AVPro Video Android player (nier_avpro.c).
+/* nier_avpro.h -- the AVPro Video Android player, as the game sees it (nier_avpro.c).
  *
  * The game plays its story movies through AVPro Video: a Java player object
  * (com.RenderHeads.AVProVideo.AVProVideoPlayer, made by AVProMobileVideo.CreatePlayer) plus the
- * native library libAVProLocal.so. Neither exists here, and without them a movie step never
- * finishes. This module does not decode anything: every movie opens, reports that it started,
- * and finishes two updates later, so the game moves on. Looping movies keep "playing". The
- * counterpart with real playback is host/avpro_video.h. MIT (see LICENSE). */
+ * native library libAVProLocal.so. Neither exists here; this module answers both. The movie
+ * itself is decoded by nier_movie.c (FFmpeg): pictures go into a texture the game shows, sound
+ * into the game's sound output. A file that cannot be decoded is a black picture that still
+ * finishes, so the game moves on. The counterpart on the PC is host/avpro_video.h.
+ * MIT (see LICENSE). */
 #ifndef NIER_AVPRO_H
 #define NIER_AVPRO_H
 
@@ -27,5 +28,9 @@ float    nier_avpro_call_float(void *player, const char *name);
 void     nier_avpro_call_void(void *player, const char *name, uint64_t arg);
 /* An export of libAVProLocal.so by name, for dlsym; NULL if it is not one. */
 void *nier_avpro_lookup(const char *symbol);
+
+/* The sound thread: adds every playing movie's sound to acc (frames * 2 values, S16 range)
+ * for a device running at `rate`. */
+void nier_avpro_mix(int32_t *acc, int frames, int rate);
 
 #endif

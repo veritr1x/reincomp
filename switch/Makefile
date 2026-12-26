@@ -86,7 +86,7 @@ LDFLAGS  += -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileRead
 LDFLAGS  += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit -Wl,--wrap=raise
 
 # mesa GLES3 + EGL + nouveau (force the GLES path); SDL2 for window/HID/audio; zlib.
-LIBS := -lSDL2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz -lnx -lm
+LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lSDL2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz -lnx -lm
 
 LIBDIRS := $(PORTLIBS) $(LIBNX)
 

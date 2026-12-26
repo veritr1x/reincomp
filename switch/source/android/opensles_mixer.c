@@ -7,6 +7,7 @@
  * MIT (see LICENSE). */
 
 #include <string.h>
+#include "nier_avpro.h"
 #include "opensles.h"
 #include "util.h"
 #include "opensles_internal.h"
@@ -170,6 +171,7 @@ static void audio_callback(void *ud, uint8_t *stream, int len) {
     if (g_players[i] && g_players[i]->in_use)
       mix_player(g_players[i], acc, frames);
   SDL_UnlockMutex(g_reg_lock);
+  nier_avpro_mix(acc, frames, g_dev_rate);         /* story movies' sound (nier_avpro.c) */
   __atomic_add_fetch(&g_device_blocks, 1, __ATOMIC_RELAXED);
 
 
