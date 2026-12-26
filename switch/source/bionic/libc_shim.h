@@ -118,6 +118,8 @@ void *getservbyname_fake(const char *n, const char *p);
 unsigned if_nametoindex_fake(const char *n);
 char *if_indextoname_fake(unsigned i, char *buf);
 int *__get_h_errno_fake(void);
+struct timespec;
+int clock_gettime_fake(int linux_id, struct timespec *ts);
 
 /* Process control: fork/exec are unavailable (fail with ENOSYS); the process is pid 1, has a
  * home directory in the game folder, and getcwd drops the "sdmc:" device. */

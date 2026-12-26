@@ -26,6 +26,68 @@ static const struct { uint32_t rva, first; int kind; const char *name; } NIER_OV
 #include "nier_overrides_table.h"
 };
 
+/* --- stand-ins with a body, from host/absent_sdk_overrides.h ------------------------------ */
+
+#define RVA_ATTEST_LISTENER_CTOR 0x3615c94u   /* SafetyNet.AttestListener..ctor(callback) */
+#define RVA_ATTEST               0x3615d1cu   /* SafetyNet.Attest(apiKey, nonce, listener) */
+#define RVA_ATTEST_ON_RESULT     0x361614cu   /* SafetyNet.AttestListener.onResult(result) */
+#define RVA_REQUEST_INTEGRITY    0x53f7ea8u   /* IntegrityManager.RequestIntegrityToken(request) */
+#define RVA_INIT_METHOD          0x25c6f04u   /* il2cpp: initialise a method's metadata */
+#define RVA_OBJECT_NEW           0x25c6fccu   /* il2cpp: allocate an object of a class */
+#define RVA_OPERATION_CTOR       0x382d9dcu   /* IntegrityAsyncOperation<IntegrityTokenResponse>..ctor */
+#define RVA_INTEGRITY_INIT_FLAG  0x79a4e5fu   /* RequestIntegrityToken's "metadata ready" byte */
+#define RVA_INTEGRITY_USAGE      0x726c518u   /* -> its metadata usage index */
+#define RVA_OPERATION_CLASS      0x734eed8u   /* -> the operation's class */
+#define RVA_OPERATION_CTOR_INFO  0x7356ae0u   /* -> the constructor's method info */
+
+static uintptr_t g_il2cpp;
+
+/* Play Integrity: Play services are absent, so the request is answered with a real, already
+ * finished IntegrityAsyncOperation whose error is API_NOT_AVAILABLE; the sign-in then leaves
+ * the token out. Mirrors the original prologue (metadata initialisation, allocation, the
+ * generic constructor). Runs as the C# method: this, request, method info. */
+static void *request_integrity_token(void *self, void *request, void *method) {
+  (void)self; (void)request; (void)method;
+  volatile uint8_t *ready = (volatile uint8_t *)(g_il2cpp + RVA_INTEGRITY_INIT_FLAG);
+  if (!(*ready & 1)) {
+    ((void (*)(uint32_t))(g_il2cpp + RVA_INIT_METHOD))(**(const uint32_t *const *)(g_il2cpp + RVA_INTEGRITY_USAGE));
+    *ready = 1;
+  }
+  uint8_t *operation = ((void *(*)(void *))(g_il2cpp + RVA_OBJECT_NEW))(**(void *const *const *)(g_il2cpp + RVA_OPERATION_CLASS));
+  ((void (*)(void *, void *))(g_il2cpp + RVA_OPERATION_CTOR))(operation, **(void *const *const *)(g_il2cpp + RVA_OPERATION_CTOR_INFO));
+  const int32_t api_not_available = -1;
+  __builtin_memcpy(operation + 0x14, &api_not_available, sizeof api_not_available);   /* Error */
+  operation[0x10] = 1;                                                               /* IsDone */
+  debugPrintf("[patch] Play Integrity answered with API_NOT_AVAILABLE\n");
+  return operation;
+}
+
+/* Lilium device attestation (SafetyNet.Lilium, during sign-in) and Play Integrity. The
+ * listener is a proxy for a Java interface that does not exist here, so its constructor only
+ * stores the callback (field 0x20) and Attest completes at once through the managed listener,
+ * handing back the nonce as the report, as the Windows host does. */
+static int install_sdk_stand_ins(uintptr_t base) {
+  static const struct { uint32_t rva, first; } expect[] = {
+    { RVA_ATTEST_LISTENER_CTOR, 0xf81d0ff5u }, { RVA_ATTEST, 0xa9bc5ff8u },
+    { RVA_ATTEST_ON_RESULT, 0xf81d0ff5u }, { RVA_REQUEST_INTEGRITY, 0xd10203ffu },
+  };
+  for (unsigned i = 0; i < sizeof expect / sizeof *expect; i++)
+    if (*(const uint32_t *)(base + expect[i].rva) != expect[i].first) return 0;
+  g_il2cpp = base;
+  const uint32_t ctor[] = { 0xf9001001u /* str x1, [x0, #0x20] */, A64_RET };
+  const uint32_t attest[] = {
+    0xaa0203e0u,                                                   /* mov x0, x2   (the listener) */
+    0xaa1f03e2u,                                                   /* mov x2, xzr  (no method info) */
+    0x14000000u | (((RVA_ATTEST_ON_RESULT - (RVA_ATTEST + 8)) / 4) & 0x3ffffffu),   /* b onResult */
+  };
+  uint32_t integrity[4] = { 0x58000050u /* ldr x16, #8 */, 0xd61f0200u /* br x16 */, 0, 0 };
+  const uint64_t fn = (uint64_t)(uintptr_t)&request_integrity_token;
+  __builtin_memcpy(&integrity[2], &fn, sizeof fn);
+  return so_patch_code((void *)(base + RVA_ATTEST_LISTENER_CTOR), ctor, sizeof ctor) == 0 &&
+         so_patch_code((void *)(base + RVA_ATTEST), attest, sizeof attest) == 0 &&
+         so_patch_code((void *)(base + RVA_REQUEST_INTEGRITY), integrity, sizeof integrity) == 0;
+}
+
 int nier_install_overrides(uintptr_t il2cpp_base, int *total) {
   const int n = (int)(sizeof NIER_OVERRIDES / sizeof NIER_OVERRIDES[0]);
   if (total) *total = n;
@@ -49,5 +111,6 @@ int nier_install_overrides(uintptr_t il2cpp_base, int *total) {
     if (so_patch_code((void *)(il2cpp_base + NIER_OVERRIDES[i].rva), code, words * sizeof code[0]) == 0) done++;
     else debugPrintf("[patch] game override failed: %s\n", NIER_OVERRIDES[i].name);
   }
+  if (!install_sdk_stand_ins(il2cpp_base)) debugPrintf("[patch] attestation stand-ins not applied\n");
   return done;
 }

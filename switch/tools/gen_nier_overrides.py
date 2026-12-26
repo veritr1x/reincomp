@@ -19,10 +19,16 @@ def file_offset(rva):
             return off + rva - vaddr
     raise SystemExit(f'RVA {rva:#x} is not in a loaded segment')
 
+# Host no-ops this port leaves alone. AdjustUtility.Initialize is plain C# (it builds the
+# event-token table and a config, then calls Adjust.start, itself a no-op here); without it the
+# token table is null and the Terms of Service step throws after "Yes".
+KEEP_ORIGINAL = {'AdjustUtility$$Initialize'}
 rows = []   # (rva, kind, name)
 absent = (root / 'host/absent_sdk_overrides.h').read_text(encoding='utf-8')
 table = absent[absent.index('kNoOps[]={'):absent.index('for(const auto &row:kNoOps)')]
 for m in re.finditer(r'\{(?:GAME_PC\(([0-9a-f]+)\)|0x([0-9a-f]+)),"([^"]+)"\}', table):
+    if m.group(3) in KEEP_ORIGINAL:
+        continue
     rows.append((int(m.group(1) or m.group(2), 16) - 0x80000000, 'RET0', m.group(3)))
 profile = {
     '835c8670': ('RET0', 'ToNativeCredentials: insecure gRPC channel'),

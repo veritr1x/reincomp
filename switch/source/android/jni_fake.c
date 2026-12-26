@@ -22,6 +22,7 @@ volatile int jni_quit_requested = 0;
 // top-level dispatch by class + return kind
 // ---------------------------------------------------------------------------
 
+#include "nier_octo_http.h"
 #include "unity_jni.h"
 
 
@@ -161,6 +162,7 @@ static void *j_FindClass(void *env, const char *name) {
 }
 static void *j_GetObjectClass(void *env, void *obj) {
   (void)env;
+  if (nier_octo_is_handle(obj)) return intern_class(nier_octo_class_of(obj));
   /* nier_nx: the two kinds of object C# code asks paths from keep their class, so the
    * reflected getFilesDir()/getAbsolutePath() find the Context and File answers. */
   if (obj && *(uint32_t *)obj == TAG_OBJECT) {
@@ -285,13 +287,20 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   // got "" -> framesPerBuffer 0 -> FMOD error 60.
   if (a && is_reflect_lookup(id))
     return reflect_lookup(id, ((void *const *)a)[0], ((void *const *)a)[1], ((void *const *)a)[2]);
+  /* nier_nx: Octo's downloader (nier_octo_http.c): Http.downloadFile(url, path, ...) and
+   * getResult() on the task it returns. */
+  if (a && nier_octo_is_static(id->cls, id->name))
+    return nier_octo_download(jni_string_utf(((void *const *)a)[0]), jni_string_utf(((void *const *)a)[1]));
+  if (nier_octo_is_handle(r)) return nier_octo_call_object(r, id->name);
   if (a && name_has(id->name, "getProperty"))
     return getproperty_value(jni_string_utf(((void *const *)a)[0]));
   if (a && name_has(id->cls, "net/Uri") && (name_has(id->name, "encode") || name_has(id->name, "decode")))
     return jni_make_string(jni_string_utf(((void *const *)a)[0]));   /* Copy, see act_object */
   return j_CallObjectMethod(e, r, id);
 }
-static juint j_CallBooleanMethodA(void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallBooleanMethod(e, r, id); }
+static juint j_CallBooleanMethodA(void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_octo_is_handle(r)) return nier_octo_call_int(r, id->name);
+  return j_CallBooleanMethod(e, r, id); }
 static juint j_CallIntMethodA    (void *e, void *r, FakeID *id, const void *a){
   // parseInt/parseLong via the jvalue[] path: read the String from jvalue[0].
   if (a && (name_has(id->name, "parseInt") || name_has(id->name, "parseLong"))) {
@@ -304,7 +313,9 @@ static juint j_CallIntMethodA    (void *e, void *r, FakeID *id, const void *a){
 }
 static juint j_CallLongMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallLongMethod(e, r, id); }
 static float j_CallFloatMethodA  (void *e, void *r, FakeID *id, const void *a){ (void)a; return j_CallFloatMethod(e, r, id); }
-static void  j_CallVoidMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a; j_CallVoidMethod(e, r, id); }
+static void  j_CallVoidMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a;
+  if (nier_octo_is_handle(r)) { nier_octo_call_void(r, id->name); return; }
+  j_CallVoidMethod(e, r, id); }
 static void *j_NewObjectA        (void *e, void *cls, void *mid, const void *a){ (void)e;
   return new_object_dispatch(cls, mid, a ? ((void *const *)a)[0] : NULL); }
 #define j_CallStaticObjectMethodA  j_CallObjectMethodA
@@ -460,17 +471,26 @@ static void j_SetPriArrayRegion(void *env, void *arr, int start, int len, const 
 }
 
 static void *j_GetObjectField(void *env, void *obj, void *fid) {
-  (void)env; (void)obj; if (!fid) return NULL;
+  (void)env; if (!fid) return NULL;
+  if (nier_octo_is_handle(obj)) {
+    const char *t = nier_octo_field_text(obj, ((const FakeID *)fid)->name);
+    return t ? jni_make_string(t) : NULL;
+  }
   log_field_read((const FakeID *)fid, 'O');
   return field_object((const FakeID *)fid); }
 static juint j_GetIntField(void *env, void *obj, void *fid) {
-  (void)env; (void)obj; if (!fid) return 0;
+  (void)env; if (!fid) return 0;
+  if (nier_octo_is_handle(obj)) return nier_octo_field_int(obj, ((const FakeID *)fid)->name);
   log_field_read((const FakeID *)fid, 'I');
   return field_int((const FakeID *)fid); }
 static juint j_GetLongField(void *env, void *obj, void *fid) {
-  (void)env; (void)obj; if (!fid) return 0; return (juint)field_int((const FakeID *)fid); }
+  (void)env; if (!fid) return 0;
+  if (nier_octo_is_handle(obj)) return nier_octo_field_int(obj, ((const FakeID *)fid)->name);
+  return (juint)field_int((const FakeID *)fid); }
 static juint j_GetBooleanField(void *env, void *obj, void *fid) {
-  (void)env; (void)obj; if (!fid) return 0; return field_int((const FakeID *)fid) ? 1 : 0; }
+  (void)env; if (!fid) return 0;
+  if (nier_octo_is_handle(obj)) return nier_octo_field_int(obj, ((const FakeID *)fid)->name) ? 1 : 0;
+  return field_int((const FakeID *)fid) ? 1 : 0; }
 static float j_GetFloatField(void *env, void *obj, void *fid) {
   (void)env; (void)obj; if (!fid) return 0.0f; return field_float((const FakeID *)fid); }
 

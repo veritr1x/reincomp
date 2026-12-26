@@ -8,6 +8,7 @@
  * MIT (see LICENSE). */
 #define _GNU_SOURCE
 
+#include <time.h>
 #include <string.h>
 #include <math.h>
 #include <errno.h>
@@ -402,6 +403,14 @@ const char *managed_path(const char *p) {
   if (!p) return p;
   const char *c = strchr(p, ':');
   return (c && c[1] == '/') ? c + 1 : p;     // "sdmc:/switch/.." -> "/switch/.."
+}
+/* nier_nx: Linux's real-time clock (0, and its coarse twin 5) is not a clock newlib knows:
+ * passed through, the call failed and left the result unset, which gRPC's start-up check
+ * aborts on. Both now read newlib's real-time clock. The other numbers pass through as
+ * before -- Linux's monotonic clock (1) is newlib's real-time one, the clock the timed waits
+ * in shim_pthread.c are measured against. */
+int clock_gettime_fake(int linux_id, struct timespec *ts) {
+  return clock_gettime(linux_id == 0 || linux_id == 5 ? CLOCK_REALTIME : linux_id, ts);
 }
 char *getenv_fake(const char *name) {
   if (name) {

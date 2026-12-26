@@ -124,16 +124,23 @@ void nx_input_hook_synth(int down, float x, float y) {
 
 void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
 #ifdef NIER_EMU
-  /* nier_nx bring-up: with the file "autotap" in the game folder, a finger taps the centre of
-   * the screen for 4 frames every 90, to answer "does this screen wait for a tap". */
-  { static int probed, on; static unsigned f;
-    if (!probed) { probed = 1; FILE *t = fopen("sdmc:/switch/nier_nx/autotap", "rb"); if (t) { on = 1; fclose(t); }
-                   debugPrintf("[input] automatic taps: %s\n", on ? "on" : "off"); }
-    if (on) {
-      const unsigned ph = f++ % 90;
-      if (ph == 0) { g_synth_down = 1; g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, screen_width * 0.5f, screen_height * 0.5f };
-                     debugPrintf("[input] automatic tap at %.0f,%.0f\n", g_synth.x, g_synth.y); }
-      else if (ph == 4) g_synth_down = 0;
+  /* nier_nx bring-up: a test on the PC drives the game through the file "tap" in the game
+   * folder ("<x> <y>" in 1280x720 picture coordinates, y from the top). It is looked for every 10 frames; a
+   * finger then touches that point for 4 frames and the file is removed. */
+  { static unsigned f; static int held;
+    if (held && !--held) g_synth_down = 0;
+    if (!held && f++ % 10 == 0) {
+      FILE *t = fopen("sdmc:/switch/nier_nx/tap", "rb");
+      if (t) {
+        float x = 0, y = 0;
+        const int got = fscanf(t, "%f %f", &x, &y);
+        fclose(t); remove("sdmc:/switch/nier_nx/tap");
+        if (got == 2) {
+          g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, x * screen_width / 1280.0f, (720.0f - y) * screen_height / 720.0f };   /* touches count y from the bottom */
+          g_synth_down = 1; held = 4;
+          debugPrintf("[input] test tap at %.0f,%.0f\n", g_synth.x, g_synth.y);
+        }
+      }
     } }
 #endif
   NxTouchIn with_synth[NX_MAX_TOUCH];

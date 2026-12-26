@@ -16,6 +16,8 @@
 #include <dirent.h>
 #include <SDL2/SDL.h>
 
+#include "nier_server.h"
+#include "nx_net.h"
 #include "nier_overrides.h"
 #include "nier_symdump.h"
 #include "nier_probe.h"
@@ -57,12 +59,17 @@ volatile int      g_rd_in_frame = 0;
 
 int g_nier_frame;   /* frame counter for the bring-up probes */
 so_module main_mod, unity_mod, il2cpp_mod;
+static so_module grpc_mod;      /* the game's gRPC library; absent = offline */
+static int g_have_grpc;
+static so_module fastaes_mod;   /* the asset system's AES library; absent = no downloaded assets */
+static int g_have_fastaes;
 
 /* Strong override of nx_crash_handler.c's weak stub: name addresses that fall inside
  * our loaded .so images (creport can't, since they aren't real modules). */
 int crash_resolve_module(uintptr_t addr, char *name_out, size_t name_cap, uintptr_t *base_out) {
   const struct { const char *n; so_module *m; } mods[] = {
     { RD_LIB_MAIN, &main_mod }, { RD_LIB_UNITY, &unity_mod }, { RD_LIB_IL2CPP, &il2cpp_mod },
+    { RD_LIB_GRPC, &grpc_mod }, { RD_LIB_FASTAES, &fastaes_mod },
   };
   for (unsigned i = 0; i < sizeof(mods)/sizeof(*mods); i++) {
     uintptr_t b = (uintptr_t)mods[i].m->load_virtbase;
@@ -190,6 +197,9 @@ static void boot_read_config(void) {
 static void boot_pick_resolution(void) {
   const int docked = appletGetOperationMode() == AppletOperationMode_Console;
   rd_pick_resolution(config.render_res, docked, &screen_width, &screen_height);
+  /* nier_nx: the game sets 1280x720 itself (Screen.SetResolution) and takes touches in that
+   * space, so the surface is that size in both modes; the console scales it when docked. */
+  screen_width = 1280; screen_height = 720;
   rd_settings_use_mode(&config, docked);                 /* *_handheld / *_docked keys */
   debugPrintf("[gfx] graphics (%s keys): anisotropic %d, bloom %d, vignette %d, MSAA %d\n",
               docked ? "docked" : "handheld", config.anisotropic_filtering, config.ge_bloom,
@@ -235,6 +245,32 @@ static void boot_load_modules(void) {
   so_finalize(&main_mod);   so_flush_caches(&main_mod);
   so_finalize(&unity_mod);  so_flush_caches(&unity_mod);
   so_finalize(&il2cpp_mod); so_flush_caches(&il2cpp_mod);
+  /* nier_nx: the game's gRPC native library. P/Invokes reach it through dlsym, which searches
+   * every loaded module. Without the file or the network service the game stays offline. */
+  {
+    FILE *have = fopen(RD_GAME_HOME "/" RD_LIB_GRPC, "rb");
+    if (have) fclose(have);
+    if (!have) debugPrintf("[boot] no " RD_LIB_GRPC ": offline\n");
+    else if (!nx_net_init()) debugPrintf("[boot] network service unavailable: offline\n");
+    else if (load_module(&grpc_mod, RD_LIB_GRPC) < 0) debugPrintf("[boot] could not load " RD_LIB_GRPC ": offline\n");
+    else {
+      so_finalize(&grpc_mod); so_flush_caches(&grpc_mod);
+      g_have_grpc = 1;
+      debugPrintf("[boot] " RD_LIB_GRPC "=%p (%zu bytes)\n", grpc_mod.load_virtbase, grpc_mod.load_size);
+    }
+  }
+  /* nier_nx: Octo decrypts what it downloads with the P/Invokes of this small library. */
+  {
+    FILE *have = fopen(RD_GAME_HOME "/" RD_LIB_FASTAES, "rb");
+    if (have) fclose(have);
+    if (!have) debugPrintf("[boot] no " RD_LIB_FASTAES ": downloaded assets cannot be read\n");
+    else if (load_module(&fastaes_mod, RD_LIB_FASTAES) < 0) debugPrintf("[boot] could not load " RD_LIB_FASTAES "\n");
+    else {
+      so_finalize(&fastaes_mod); so_flush_caches(&fastaes_mod);
+      g_have_fastaes = 1;
+      debugPrintf("[boot] " RD_LIB_FASTAES "=%p (%zu bytes)\n", fastaes_mod.load_virtbase, fastaes_mod.load_size);
+    }
+  }
 #ifdef NIER_STAGE1
   /* nier_nx stage 1: the three libraries are loaded, relocated and mapped executable. Report
    * and stop before anything Real Drift / Unity 2018.4 specific (GC bridge, engine patches). */
@@ -279,6 +315,8 @@ static void boot_run_init_arrays(void) {
   so_execute_init_array(&main_mod);
   so_execute_init_array(&unity_mod);
   so_execute_init_array(&il2cpp_mod);
+  if (g_have_grpc) so_execute_init_array(&grpc_mod);
+  if (g_have_fastaes) so_execute_init_array(&fastaes_mod);
   so_free_temp(&main_mod); so_free_temp(&unity_mod); so_free_temp(&il2cpp_mod);
   debugPrintf("[boot] init arrays done\n");
 }
@@ -471,6 +509,8 @@ int main(int argc, char *argv[]) {
 
   boot_enter_game_folder();
   boot_read_config();
+  nier_server_init();
+  nier_server_patch_metadata(NULL);
   if (config.boost_loading) {                          /* modules, init, JNI: CPU bound */
     cpu_boost(1);
     debugPrintf("[perf] CPU boost ON (boot)\n");

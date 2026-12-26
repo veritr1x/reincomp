@@ -25,6 +25,7 @@
 #include <zlib.h>
 #include <switch.h>
 #include <unistd.h>      /* dup */
+#include "nx_net.h"
 #include "imports.h"   /* DynLibFunction */
 #include "unity_imports.h"
 #include "android_native_unity.h"
@@ -222,7 +223,7 @@ DynLibFunction unity_dynlib_functions[] = {
   { "gettid", (uintptr_t)&z_gettid },
   { "hypot", (uintptr_t)&hypot },
   { "inet_addr", (uintptr_t)&z_stub0 },
-  { "inet_ntop", (uintptr_t)&z_stub0 },
+  { "inet_ntop", (uintptr_t)&nx_net_inet_ntop },
   { "inflate", (uintptr_t)&inflate },
   { "inflateEnd", (uintptr_t)&inflateEnd },
   { "inflateInit2_", (uintptr_t)&inflateInit2_ },
@@ -257,12 +258,12 @@ DynLibFunction unity_dynlib_functions[] = {
   { "pthread_setname_np", (uintptr_t)&z_pthread_setname_np },
   { "ptrace", (uintptr_t)&z_stub0 },
   { "raise", (uintptr_t)&raise },
-  { "recvmsg", (uintptr_t)&z_stub0 },
+  { "recvmsg", (uintptr_t)&nx_net_recvmsg },
   { "scalbn", (uintptr_t)&scalbn },
   { "sched_getaffinity", (uintptr_t)&z_stub0 },
   { "sched_setaffinity", (uintptr_t)&z_stub0 },
   { "sem_getvalue", (uintptr_t)&z_stub0 },
-  { "sendmsg", (uintptr_t)&z_stub0 },
+  { "sendmsg", (uintptr_t)&nx_net_sendmsg },
   { "setbuf", (uintptr_t)&setbuf },
   { "setenv", (uintptr_t)&setenv },
   { "setpriority", (uintptr_t)&z_stub0 },

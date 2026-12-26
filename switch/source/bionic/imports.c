@@ -25,6 +25,7 @@
 #include <locale.h>
 #include <setjmp.h>
 #include <dirent.h>
+#include "nx_net.h"
 #include "diag.h"
 #include "rd_exitlog.h"
 #include "rd_exitwhy.h"
@@ -61,12 +62,9 @@ FILE *stderr_fake = (FILE *)&fake_sF[2];
 // ---------------------------------------------------------------------------
 
 static int ret0_i(void) { return 0; }
-static int retm1_i(void) { return -1; }
 static unsigned ret0_u(void) { return 0; }
 static int signal_stub(int s, void *h) { (void)s; (void)h; return 0; }
 static int sigaction_stub(int s, const void *a, void *o) { (void)s; (void)a; (void)o; return 0; }
-static int ioctl_stub(int fd, unsigned long req, ...) { (void)fd; (void)req; return -1; }
-static int fcntl_stub(int fd, int cmd, ...) { (void)fd; (void)cmd; return 0; }
 static int tcgetattr_stub(int fd, void *t) { (void)fd; if (t) memset(t, 0, 60); return 0; }
 static int tcsetattr_stub(int fd, int opt, const void *t) { (void)fd; (void)opt; (void)t; return 0; }
 
@@ -308,7 +306,7 @@ DynLibFunction dynlib_functions[] = {
   { "remainderf", (uintptr_t)&remainderf },    /* was unresolved -> would fault if called */
 
   // --- time ---
-  { "clock_gettime", (uintptr_t)&clock_gettime }, { "gettimeofday", (uintptr_t)&gettimeofday },
+  { "clock_gettime", (uintptr_t)&clock_gettime_fake }, { "gettimeofday", (uintptr_t)&gettimeofday },
   { "gmtime", (uintptr_t)&gmtime }, { "gmtime_r", (uintptr_t)&gmtime_r },
   { "localtime", (uintptr_t)&localtime }, { "localtime_r", (uintptr_t)&localtime_r },
   { "mktime", (uintptr_t)&mktime }, { "time", (uintptr_t)&time },
@@ -339,9 +337,9 @@ DynLibFunction dynlib_functions[] = {
   { "write", (uintptr_t)&write_fake }, { "pwrite", (uintptr_t)&pwrite_impl },
   { "pread", (uintptr_t)&pread_impl },
   { "lseek", (uintptr_t)&z_lseek }, { "pipe", (uintptr_t)&pipe_fake },
-  { "poll", (uintptr_t)&poll_fake }, { "select", (uintptr_t)&select_fake },
-  { "dup2", (uintptr_t)&dup2_stub }, { "fcntl", (uintptr_t)&fcntl_stub },
-  { "ioctl", (uintptr_t)&ioctl_stub }, { "isatty", (uintptr_t)&isatty },
+  { "poll", (uintptr_t)&nx_net_poll }, { "select", (uintptr_t)&select_fake },
+  { "dup2", (uintptr_t)&dup2_stub }, { "fcntl", (uintptr_t)&nx_net_fcntl },
+  { "ioctl", (uintptr_t)&nx_net_ioctl }, { "isatty", (uintptr_t)&isatty },
   { "tcgetattr", (uintptr_t)&tcgetattr_stub }, { "tcsetattr", (uintptr_t)&tcsetattr_stub },
   { "stat", (uintptr_t)&stat_fake }, { "fstat", (uintptr_t)&fstat_fake },
   { "lstat", (uintptr_t)&lstat_fake }, { "statfs", (uintptr_t)&statfs_fake },
@@ -381,22 +379,22 @@ DynLibFunction dynlib_functions[] = {
   { "dlerror", (uintptr_t)&dlerror_fake }, { "dlsym", (uintptr_t)&dlsym_fake },
 
   // --- networking (offline) ---
-  { "socket", (uintptr_t)&socket_fake }, { "connect", (uintptr_t)&connect_fake },
+  { "socket", (uintptr_t)&nx_net_socket }, { "connect", (uintptr_t)&nx_net_connect },
   { "socketpair", (uintptr_t)&socketpair_fake },  /* was unresolved */
   { "environ", (uintptr_t)&fake_environ },        /* was unresolved (il2cpp env reads) */
-  { "bind", (uintptr_t)&bind_fake }, { "listen", (uintptr_t)&listen_fake },
-  { "accept", (uintptr_t)&accept_fake }, { "send", (uintptr_t)&send_fake },
-  { "recv", (uintptr_t)&recv_fake }, { "sendto", (uintptr_t)&sendto_fake },
-  { "recvfrom", (uintptr_t)&recvfrom_fake }, { "shutdown", (uintptr_t)&shutdown_fake },
-  { "setsockopt", (uintptr_t)&setsockopt_fake }, { "getsockopt", (uintptr_t)&getsockopt_fake },
-  { "getsockname", (uintptr_t)&getsockname_fake }, { "getpeername", (uintptr_t)&getpeername_fake },
-  { "getaddrinfo", (uintptr_t)&getaddrinfo_fake }, { "freeaddrinfo", (uintptr_t)&freeaddrinfo_fake },
+  { "bind", (uintptr_t)&nx_net_bind }, { "listen", (uintptr_t)&nx_net_listen },
+  { "accept", (uintptr_t)&nx_net_accept }, { "send", (uintptr_t)&nx_net_send },
+  { "recv", (uintptr_t)&nx_net_recv }, { "sendto", (uintptr_t)&nx_net_sendto },
+  { "recvfrom", (uintptr_t)&nx_net_recvfrom }, { "shutdown", (uintptr_t)&nx_net_shutdown },
+  { "setsockopt", (uintptr_t)&nx_net_setsockopt }, { "getsockopt", (uintptr_t)&nx_net_getsockopt },
+  { "getsockname", (uintptr_t)&nx_net_getsockname }, { "getpeername", (uintptr_t)&nx_net_getpeername },
+  { "getaddrinfo", (uintptr_t)&nx_net_getaddrinfo }, { "freeaddrinfo", (uintptr_t)&nx_net_freeaddrinfo },
   { "getnameinfo", (uintptr_t)&getnameinfo_fake }, { "gethostname", (uintptr_t)&gethostname_fake },
   { "getservbyname", (uintptr_t)&getservbyname_fake },
   { "if_nametoindex", (uintptr_t)&if_nametoindex_fake }, { "if_indextoname", (uintptr_t)&if_indextoname_fake },
   // inet_aton returns 0 on FAILURE (nonzero == success); use ret0_i so callers
   // see a clean failure. inet_pton returns <=0 on error, so retm1_i is correct.
-  { "inet_aton", (uintptr_t)&ret0_i }, { "inet_pton", (uintptr_t)&retm1_i },
+  { "inet_aton", (uintptr_t)&ret0_i }, { "inet_pton", (uintptr_t)&nx_net_inet_pton },
   { "inet_ntoa", (uintptr_t)&inet_ntoa_stub },
 
   // --- pthread ---

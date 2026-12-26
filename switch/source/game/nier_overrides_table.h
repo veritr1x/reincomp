@@ -14,7 +14,6 @@
   { 0x3402930, 0xf81e0ff3, NIER_OV_RET0, "DeviceUtil$$GetMsl" },
   { 0x34029c8, 0xf81e0ff3, NIER_OV_RET0, "DeviceUtil$$GetIcs" },
   { 0x35c8670, 0xa9be4ff4, NIER_OV_RET0, "ToNativeCredentials: insecure gRPC channel" },
-  { 0x36175ec, 0xf81b0ff9, NIER_OV_RET0, "AdjustUtility$$Initialize" },
   { 0x3617a14, 0xf81e0ff3, NIER_OV_RET0, "AdjustUtility$$TrackEvent" },
   { 0x3617b74, 0xf81d0ff5, NIER_OV_RET0, "AdjustUtility$$TrackPurchaseEvent" },
   { 0x3617bf4, 0xfc1d0fe8, NIER_OV_RET0, "AdjustUtility$$TrackPurchaseRevenueEvent" },

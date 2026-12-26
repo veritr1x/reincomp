@@ -24,6 +24,10 @@ static struct { uintptr_t entry; uint32_t orig[PROBE_WORDS], code[PROBE_WORDS]; 
 static int g_nprobes;
 static Mutex g_probe_lock;
 static uintptr_t g_il2cpp_lo, g_il2cpp_hi;
+/* "?<rva>" lines: globals of libil2cpp that hold a class pointer; each exception report names
+ * those classes, to tell which singleton a null check was about. */
+static uintptr_t g_class_refs[8];
+static int g_nclass_refs;
 
 /* "Namespace.Class: message" of a managed exception object (Il2CppException: klass, monitor,
  * className, message; Il2CppClass: image, gc_desc, name, namespaze; Il2CppString: header,
@@ -65,6 +69,14 @@ void nier_probe_hit(uintptr_t entry, uintptr_t x0, uintptr_t fp) {
             fp = next;
           }
           debugPrintf("[probe] frame %d: %s %s | from%s\n", g_nier_frame, g_probes[i].name, what, bt);
+          for (int r = 0; r < g_nclass_refs && g_probes[i].hits > 2; r++) {
+            /* the global points at the class variable, which holds the class once it is loaded */
+            const uintptr_t var = *(const uintptr_t *)(g_il2cpp_lo + g_class_refs[r]);
+            const uintptr_t klass = var > 0x10000 ? *(const uintptr_t *)var : 0;
+            const char *name = klass > 0x10000 ? *(const char *const *)(klass + 0x10) : NULL;
+            const char *ns   = klass > 0x10000 ? *(const char *const *)(klass + 0x18) : NULL;
+            debugPrintf("[probe]   class at %lx: %s.%s\n", (unsigned long)g_class_refs[r], ns ? ns : "?", name ? name : "(not loaded)");
+          }
         }
       } else {
         debugPrintf("[probe] frame %d: %s\n", g_nier_frame, g_probes[i].name);
@@ -93,6 +105,11 @@ void nier_probes_install(uintptr_t il2cpp_base, size_t il2cpp_size) {
   char line[256];
   while (g_nprobes < PROBE_MAX && fgets(line, sizeof line, f)) {
     unsigned long rva = 0; char name[96] = "";
+    if (line[0] == '?') {
+      unsigned long ref = 0;
+      if (sscanf(line + 1, "%lx", &ref) == 1 && ref + 8 <= il2cpp_size && !(ref & 7) && g_nclass_refs < 8) g_class_refs[g_nclass_refs++] = ref;
+      continue;
+    }
     const int again = line[0] == '!';       /* "!<rva> <name>": x0 is an exception, re-armed each frame */
     if (sscanf(line + again, "%lx %95s", &rva, name) < 1 || !rva || rva + PROBE_WORDS * 4 > il2cpp_size || (rva & 3)) continue;
     const uintptr_t entry = il2cpp_base + rva;

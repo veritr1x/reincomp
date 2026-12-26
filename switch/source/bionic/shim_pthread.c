@@ -16,6 +16,8 @@
 #include "util.h"
 #include "libc_shim.h"
 
+#define LINUX_ETIMEDOUT 110   /* what the Android libraries expect for a timeout */
+
 
 // ---------------------------------------------------------------------------
 // pthread extras: rwlocks, semaphores, timed locks
@@ -55,7 +57,7 @@ int sem_timedwait_fake(void **s, const struct timespec *abs) {
     svcSleepThread(1000000ull); // 1 ms
   }
   RD_SYNC_COUNT(sem_timeouts, 1);
-  errno = ETIMEDOUT;
+  errno = LINUX_ETIMEDOUT;
   return -1;
 }
 
@@ -117,7 +119,7 @@ int pthread_mutex_timedlock_fake(pthread_mutex_t **uid, const struct timespec *a
     RD_SYNC_COUNT(mutex_polls, 1);
     svcSleepThread(1000000ull);
   }
-  return ETIMEDOUT;
+  return LINUX_ETIMEDOUT;
 }
 
 int pthread_cond_init_fake(pthread_cond_t **cnd, const int *attr) {
@@ -189,7 +191,9 @@ int pthread_cond_timedwait_fake(pthread_cond_t **cnd, pthread_mutex_t **mtx, con
   RD_SYNC_COUNT(cond_waits, 1);
   int r = pthread_cond_timedwait(*cnd, *mtx, use);
   diag_wait_exit();
-  return r;
+  /* nier_nx: the libraries compare the result with Linux's ETIMEDOUT (110), not newlib's
+   * (116); gRPC aborts on any other non-zero value. */
+  return r == ETIMEDOUT ? LINUX_ETIMEDOUT : r;
 }
 
 int pthread_once_fake(volatile int *once, void (*init)(void)) {

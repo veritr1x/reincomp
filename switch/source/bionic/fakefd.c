@@ -13,17 +13,18 @@
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <switch.h>
 #include "fakefd.h"
 
 #define FAKE_FD_BASE 0x40000000
-#define MAX_FAKE_FDS 32
+#define MAX_FAKE_FDS 256
 #define PIPE_CAP     4096
 
-enum { FD_NONE = 0, FD_PIPE_R, FD_PIPE_W };
+enum { FD_NONE = 0, FD_PIPE_R, FD_PIPE_W, FD_EVENT };
 
 typedef struct { uint8_t buf[PIPE_CAP]; size_t head, len; int refs; } Pipe;
-typedef struct { int kind; Pipe *pipe; } FakeFd;
+typedef struct { int kind; Pipe *pipe; uint64_t count; } FakeFd;   /* count: eventfd counter */
 
 static FakeFd  g_fds[MAX_FAKE_FDS];
 static Mutex   g_lock;
@@ -70,6 +71,14 @@ long fakefd_write(int fd, const void *buf, unsigned long n) {
   if (slot < 0 || slot >= MAX_FAKE_FDS) return -1;
   fakefd_once();
   mutexLock(&g_lock);
+  if (g_fds[slot].kind == FD_EVENT) {          /* eventfd: add the 8-byte value to the counter */
+    if (n < 8) { mutexUnlock(&g_lock); errno = EINVAL; return -1; }
+    uint64_t v; memcpy(&v, buf, 8);
+    g_fds[slot].count += v;
+    condvarWakeAll(&g_cond);
+    mutexUnlock(&g_lock);
+    return 8;
+  }
   Pipe *p = g_fds[slot].pipe;
   if (g_fds[slot].kind != FD_PIPE_W || !p) { mutexUnlock(&g_lock); return -1; }
   size_t wrote = 0;
@@ -89,6 +98,16 @@ long fakefd_read(int fd, void *buf, unsigned long n) {
   if (slot < 0 || slot >= MAX_FAKE_FDS) return -1;
   fakefd_once();
   mutexLock(&g_lock);
+  if (g_fds[slot].kind == FD_EVENT) {          /* eventfd (always non-blocking): take the counter */
+    if (n < 8 || !g_fds[slot].count) {
+      const int bad = n < 8;
+      mutexUnlock(&g_lock); errno = bad ? EINVAL : EAGAIN; return -1;
+    }
+    memcpy(buf, &g_fds[slot].count, 8);
+    g_fds[slot].count = 0;
+    mutexUnlock(&g_lock);
+    return 8;
+  }
   Pipe *p = g_fds[slot].pipe;
   if (g_fds[slot].kind != FD_PIPE_R || !p) { mutexUnlock(&g_lock); return -1; }
   /* block until data arrives or all writers close (refs drops to the reader) */
@@ -115,4 +134,33 @@ int fakefd_close(int fd) {
   condvarWakeAll(&g_cond);      /* wake any blocked reader -> treats as EOF */
   mutexUnlock(&g_lock);
   return 0;
+}
+
+/* nier_nx: eventfd() as a fake fd (gRPC's wake-up descriptor). Non-blocking whatever the flags. */
+int fakefd_eventfd(unsigned initval) {
+  fakefd_once();
+  mutexLock(&g_lock);
+  const int slot = alloc_slot();
+  if (slot < 0) { mutexUnlock(&g_lock); errno = EMFILE; return -1; }
+  g_fds[slot].kind = FD_EVENT; g_fds[slot].pipe = NULL; g_fds[slot].count = initval;
+  mutexUnlock(&g_lock);
+  return FAKE_FD_BASE + slot;
+}
+
+/* poll() readiness of a fake fd: POLLIN 0x1, POLLOUT 0x4, POLLHUP 0x10, POLLNVAL 0x20. */
+int fakefd_ready(int fd) {
+  const int slot = fd - FAKE_FD_BASE;
+  if (slot < 0 || slot >= MAX_FAKE_FDS) return 0x20;
+  fakefd_once();
+  mutexLock(&g_lock);
+  const FakeFd *f = &g_fds[slot];
+  int r = 0;
+  switch (f->kind) {
+    case FD_EVENT:  r = 0x4 | (f->count ? 0x1 : 0); break;
+    case FD_PIPE_R: if (f->pipe && f->pipe->len) r = 0x1; else if (!f->pipe || f->pipe->refs <= 1) r = 0x10; break;
+    case FD_PIPE_W: if (f->pipe && f->pipe->len < PIPE_CAP) r = 0x4; break;
+    default:        r = 0x20; break;
+  }
+  mutexUnlock(&g_lock);
+  return r;
 }

@@ -18,5 +18,9 @@ long fakefd_read(int fd, void *buf, unsigned long n);
 long fakefd_write(int fd, const void *buf, unsigned long n);
 /* Closes one end. Returns 0, or -1 for a bad fd. */
 int  fakefd_close(int fd);
+/* eventfd() as a fake fd; read/write move the 8-byte counter and never block (EAGAIN at 0). */
+int  fakefd_eventfd(unsigned initval);
+/* poll() readiness bits of a fake fd (POLLIN 0x1, POLLOUT 0x4, POLLHUP 0x10, POLLNVAL 0x20). */
+int  fakefd_ready(int fd);
 
 #endif

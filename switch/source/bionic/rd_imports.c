@@ -5,6 +5,7 @@
  * analysis/all.imports.txt against the inherited tables -- see
  * analysis/research/03-native-imports.md. Appended to the combined table in imports.c.
  */
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include <wctype.h>
 #include <ctype.h>
 #include <zlib.h>
+#include "nx_net.h"
 #include "so_util.h"
 #include "libc_shim.h"
 #include "rd_iov.h"
@@ -23,6 +25,15 @@ static long rd_stub0(void) { return 0; }
  * see every write). */
 static long rd_writev(int fd, const rd_iovec *iov, int iovcnt) {
   return rd_writev_via((rd_write_fn)write_fake, fd, iov, iovcnt);
+}
+
+/* asprintf without _GNU_SOURCE declarations: vasprintf does the work. */
+int vasprintf(char **out, const char *fmt, va_list ap);
+static int rd_asprintf(char **out, const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt);
+  const int n = vasprintf(out, fmt, ap);
+  va_end(ap);
+  return n;
 }
 
 DynLibFunction rd_dynlib_functions[] = {
@@ -49,5 +60,9 @@ DynLibFunction rd_dynlib_functions[] = {
   { "iswpunct", (uintptr_t)&iswpunct }, { "iswspace", (uintptr_t)&iswspace }, { "iswupper", (uintptr_t)&iswupper },
   { "iswxdigit", (uintptr_t)&iswxdigit },
   { "inflateInit_", (uintptr_t)&inflateInit_ }, { "zlibVersion", (uintptr_t)&zlibVersion },
+  /* nier_nx: imports of libgrpc_csharp_ext.so the tables lack (sockets: nx_net.c). */
+  { "eventfd", (uintptr_t)&nx_net_eventfd }, { "eventfd_read", (uintptr_t)&nx_net_eventfd_read },
+  { "eventfd_write", (uintptr_t)&nx_net_eventfd_write }, { "gai_strerror", (uintptr_t)&nx_net_gai_strerror },
+  { "asprintf", (uintptr_t)&rd_asprintf }, { "perror", (uintptr_t)&perror }, { "strtok", (uintptr_t)&strtok },
 };
 int rd_dynlib_numfunctions = (int)(sizeof(rd_dynlib_functions) / sizeof(rd_dynlib_functions[0]));

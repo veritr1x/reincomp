@@ -13,6 +13,8 @@
 #include <unistd.h>
 #include <dirent.h>
 
+#include "nier_server.h"
+#include "nx_net.h"
 #include "rd_platform.h"
 #include "rd_device.h"
 #include "util.h"
@@ -61,6 +63,7 @@ void watch_dump(const char *tag, int fd, long a, long b, const void *buf, long g
 int open_fake(const char *path, int flags, ...) {
   nx_stat_open++;
   path = nx_fonts_resolve(path);   /* Switch system fonts as /system/fonts */
+  nier_server_patch_metadata(path);   /* nier_nx: server address, before il2cpp reads it */
   char _rbuf[512];
   path = casetest_redirect(path);
   path = asset_redirect(path, _rbuf, sizeof _rbuf);
@@ -443,6 +446,7 @@ int close_fake(int fd) {
   arch_detach(fd);
   fd_ino_clear(fd);
   if (fakefd_is_fake(fd)) return fakefd_close(fd);
+  nx_net_forget(fd);
   int r = close(fd);
   commit_write_fd(fd);   /* mark the save dirty; nx_sd_flush() commits it (see above) */
   return r;

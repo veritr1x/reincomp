@@ -9,6 +9,7 @@
 
 #include <string.h>
 
+#include "nier_server.h"
 #include "nier_firebase.h"
 #include "util.h"
 #include "imports.h"
@@ -54,7 +55,7 @@ void *dlsym_fake(void *handle, const char *symbol) {
     debugPrintf("[gc] dlsym(il2cpp_gc_collect) -> collect with the GC on for it\n");
     return rd_gcload_wrap(p);
   }
-  if (p) return p;
+  if (p) return nier_server_wrap_export(symbol, p);   /* nier_nx: gRPC channel targets */
   /* 2) one of our libc/GLES/EGL shims (the engine dlopen()s libGLESv2.so etc.
    *    and dlsym()s glGetString/glGetIntegerv, which are shims, not exports) */
   uintptr_t shim = dynlib_find_export(symbol);

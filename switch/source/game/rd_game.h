@@ -33,6 +33,8 @@
 #define RD_LIB_MAIN            "libmain.so"
 #define RD_LIB_UNITY           "libunity.so"
 #define RD_LIB_IL2CPP          "libil2cpp.so"
+#define RD_LIB_GRPC            "libgrpc_csharp_ext.so"   /* optional: online play */
+#define RD_LIB_FASTAES         "libFastAES.so"           /* optional: AES for downloaded assets */
 #define RD_BASE_APK_NAME       "base.apk"     /* the APK itself (Unity + AssetManager read it as ZIP) */
 /* getObbDir()/main.<versionCode>.<package>.obb, getObbDir() == RD_GAME_HOME */
 #define RD_GAME_OBB_NAME       "main." RD_STR(RD_GAME_VERSION_CODE) "." RD_GAME_PACKAGE ".obb"

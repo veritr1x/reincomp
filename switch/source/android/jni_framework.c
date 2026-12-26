@@ -15,6 +15,8 @@
 #include "android_native_unity.h"
 #include "libc_shim.h"     /* managed_path */
 #include "rd_meta.h"
+#include <sys/statvfs.h>
+#include "nx_net.h"
 #include "jni_internal.h"
 
 // --- MyNativeActivity / general activity ------------------------------------
@@ -201,6 +203,25 @@ juint act_int(const FakeID *id, va_list va) {
     debugPrintf(RD_LOG_TAG_JNI " %s(\"%s\") -> %u\n", id->name, s ? s : "", v);
     return v;
   }
+  /* nier_nx: android.os.StatFs, which the game asks for the free space before it downloads:
+   * the SD card's own numbers. */
+  if (name_has(id->cls, "os/StatFs")) {
+    struct statvfs st;
+    if (statvfs("sdmc:/", &st) != 0) {
+      debugPrintf(RD_LOG_TAG_JNI " StatFs: the SD card's free space is not available\n");
+      return 0;
+    }
+    if (name_has(id->name, "getBlockSize")) return (juint)st.f_frsize;
+    if (name_has(id->name, "getAvailableBlocks") || name_has(id->name, "getFreeBlocks")) {
+      debugPrintf(RD_LOG_TAG_JNI " StatFs: %llu MB free\n",
+                  (unsigned long long)st.f_bavail * st.f_frsize / (1024 * 1024));
+      return (juint)st.f_bavail;
+    }
+    if (name_has(id->name, "getBlockCount")) return (juint)st.f_blocks;
+  }
+  /* nier_nx: Application.internetReachability (UnityPlayer.getNetworkConnectivity: 0 none,
+   * 1 mobile, 2 Wi-Fi). Octo fails every download it has just finished when this says none. */
+  if (!strcmp(id->name, "getNetworkConnectivity")) return nx_net_is_up() ? 2 : 0;
   // Play Asset Delivery: with NO Play Core on Switch, the engine MUST take the
   // "missing" path, where it treats every asset pack as install-time/local and
   // reads assets synchronously from the APK/bundle. Returning false (the old
