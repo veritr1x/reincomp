@@ -92,7 +92,7 @@ nier_bunker_core.o nier_bunker_rules.o: CFLAGS := $(filter-out $(WARNINGS),$(CFL
 BUNKER_SKIP  := controller_actions.c controller_rules.c scene_output.c display_patch.c
 BUNKER_CFILES := $(filter-out $(BUNKER_SKIP),$(notdir $(wildcard $(BUNKER_CORE)/*.c)))
 BUNKER_OFILES := $(BUNKER_CFILES:.c=.o) bunker_display_patch.o
-BUNKER_CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w -DNIER_BUNKER_PATCHES -include stddef.h
+BUNKER_CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w -DNIER_BUNKER_PATCHES -include bunker_nx_compat.h
 CFLAGS   += -DNIER_BUNKER_PATCHES
 $(BUNKER_OFILES): CFLAGS := -I$(TOPDIR)/bunker_compat $(BUNKER_CFLAGS)
 endif
@@ -152,11 +152,16 @@ $(OUTPUT).elf : $(OFILES)
 main.o : $(filter-out main.o,$(OFILES))
 -include $(DEPENDS)
 ifneq ($(BUNKER),)
-bunker_display_patch.c: $(BUNKER_CORE)/display_patch.c $(TOPDIR)/source/game/nier_bunker_tail.inc
+# rebuilt when the stand-in header or the flags change
+$(BUNKER_OFILES): $(TOPDIR)/bunker_compat/bunker_nx_compat.h $(TOPDIR)/Makefile
+
+bunker_display_patch.c: $(BUNKER_CORE)/display_patch.c $(TOPDIR)/source/game/nier_bunker_tail.inc $(TOPDIR)/Makefile
 	@grep -c 'volatile uint32_t \*)address = value;' $< | grep -qx 1 || { echo "display_patch.c: write_word changed"; exit 1; }
 	@grep -c 'at\[0\] = 0x58000050u;' $< | grep -qx 1 || { echo "display_patch.c: hook changed"; exit 1; }
+	@grep -c 'if (!java || !game_process) return;' $< | grep -qx 1 || { echo "display_patch.c: open_bunker changed"; exit 1; }
 	@sed -e 's|\*(volatile uint32_t \*)address = value;|if (bunker_nx_poke(address, \&value, 4)) return -1;|' \
 	     -e 's|at\[0\] = 0x58000050u;.*|{ uint32_t w[4] = {0x58000050u, 0xd61f0200u, (uint32_t)(uintptr_t)target, (uint32_t)((uint64_t)(uintptr_t)target >> 32)}; if (bunker_nx_poke(at, w, 16)) return -1; }|' \
+	     -e 's|if (!java \|\| !game_process) return;|{ extern void nier_bunker_panel_open(void); nier_bunker_panel_open(); return; }|' \
 	     -e '/at\[1\] = 0xd61f0200u;/d' -e '/volatile uint64_t \*)&at\[2\]/d' $< > $@
 	@cat $(TOPDIR)/source/game/nier_bunker_tail.inc >> $@
 endif

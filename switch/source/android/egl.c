@@ -10,6 +10,7 @@
 #include <switch.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include "nier_bunker_nx.h"
 #include "nx_pointer.h"
 #include "rd_fps.h"
 #include "rd_platform.h"
@@ -184,6 +185,7 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
   if (config.debug_fps_counter) fps_overlay_draw();
   nxp_draw();   /* on-screen cursor overlay; saves/restores all GL state */
   rd_menu_draw();   /* menu navigation focus frame */
+  nier_bunker_panel_draw();   /* the Bunker button's panel */
   const uint64_t t0 = rd_now_ns();
   const EGLBoolean r = eglSwapBuffers(d, s);
   __atomic_add_fetch(&nx_stat_swap_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);

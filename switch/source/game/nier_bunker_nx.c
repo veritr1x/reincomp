@@ -11,6 +11,7 @@
 #include <switch.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <stdio.h>
 #include "libc_shim.h"
 #include "nier_bunker_nx.h"
 #include "so_util.h"
@@ -54,6 +55,14 @@ int bunker_nx_poke(void *at, const void *words, size_t bytes) {
   return so_patch_code(at, words, bytes) ? -1 : 0;
 }
 
+/* rename() for Bunker's code (bunker_compat/bunker_nx_compat.h): onto an existing file. */
+int bunker_nx_rename(const char *from, const char *to);
+int bunker_nx_rename(const char *from, const char *to) {
+  if (rename(from, to) == 0) return 0;
+  remove(to);
+  return rename(from, to);
+}
+
 /* newlib has no sysconf: Bunker only asks for the page size. */
 long sysconf(int name) { (void)name; return 0x1000; }
 
@@ -73,7 +82,7 @@ const char *bunker_nx_apply(const char *folder, int fps, int size, int effects_o
 
 void nier_bunker_patches_apply(void) {
   debug_log_flush();
-  const char *result = bunker_nx_apply("sdmc:/switch/nier_nx/bunker", 0, 0, 0);
+  const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, 0, 0, 0);
   debugPrintf("[bunker] game patches: %s\n", result && result[0] ? result : "applied");
 }
 #else

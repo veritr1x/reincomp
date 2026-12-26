@@ -21,6 +21,7 @@
 #include <string.h>
 #include <math.h>
 
+#include "nier_bunker_nx.h"
 #include "nx_pointer.h"
 #include "nx_pointer_internal.h"
 #include "config.h"
@@ -73,6 +74,10 @@ static void read_pad(void) {
     s_test_frames--;
     s_held |= s_test_buttons;
     for (int i = 0; i < 2; i++) { s_stick[i][0] = s_test_stick[i][0]; s_stick[i][1] = s_test_stick[i][1]; }
+  }
+  if (nier_bunker_panel_pad(s_held)) {   /* the Bunker panel is open: the pad is its own */
+    s_held = 0;
+    memset(s_stick, 0, sizeof s_stick);
   }
 }
 
