@@ -26,6 +26,7 @@
 #include "rd_il2cpp.h"
 #include "rd_platform.h"
 #include "rd_patches.h"
+#include "nier_bunker_nx.h"
 #include "rd_sleek.h"
 #include "rd_menu.h"
 #include "rd_offline.h"
@@ -319,6 +320,11 @@ static void boot_run_init_arrays(void) {
   so_execute_init_array(&main_mod);
   so_execute_init_array(&unity_mod);
   so_execute_init_array(&il2cpp_mod);
+#ifdef NIER_BUNKER_PATCHES
+  /* Bunker's game patches (nier_bunker_nx.c): after the library's own initialisers, before the
+   * engine starts it, as on Android. */
+  nier_bunker_patches_apply();
+#endif
   if (g_have_grpc) so_execute_init_array(&grpc_mod);
   if (g_have_fastaes) so_execute_init_array(&fastaes_mod);
   so_free_temp(&main_mod); so_free_temp(&unity_mod); so_free_temp(&il2cpp_mod);

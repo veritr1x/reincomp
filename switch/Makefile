@@ -84,6 +84,17 @@ CFLAGS   += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
 CXXFLAGS += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
 # Bunker's sources are not written to this folder's warning set.
 nier_bunker_core.o nier_bunker_rules.o: CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w
+# Bunker's game patches (its Android library's display_patch.c and what it starts): the same
+# 3.7.1 game code runs here, so the patches apply as they are. Left out: the controller files
+# (built above), the second-screen output (Android surfaces; nier_bunker_nx.c answers for it)
+# and display_patch.c itself, built from a copy whose two in-place code writes go through the
+# loader's patcher (game code is never writable in place on the Switch).
+BUNKER_SKIP  := controller_actions.c controller_rules.c scene_output.c display_patch.c
+BUNKER_CFILES := $(filter-out $(BUNKER_SKIP),$(notdir $(wildcard $(BUNKER_CORE)/*.c)))
+BUNKER_OFILES := $(BUNKER_CFILES:.c=.o) bunker_display_patch.o
+BUNKER_CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w -DNIER_BUNKER_PATCHES -include stddef.h
+CFLAGS   += -DNIER_BUNKER_PATCHES
+$(BUNKER_OFILES): CFLAGS := -I$(TOPDIR)/bunker_compat $(BUNKER_CFLAGS)
 endif
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
@@ -113,8 +124,11 @@ CFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 SFILES   := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 
+ifneq ($(BUNKER),)
+export VPATH   += $(BUNKER_CORE)
+endif
 export LD := $(CXX)
-export OFILES  := $(SFILES:.s=.o) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o)
+export OFILES  := $(SFILES:.s=.o) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(BUNKER_OFILES)
 export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
                   $(foreach dir,$(LIBDIRS),-isystem $(dir)/include) \
                   -isystem $(PORTLIBS)/include/SDL2 -I$(CURDIR)/$(BUILD)
@@ -137,5 +151,14 @@ $(OUTPUT).elf : $(OFILES)
 # any other object changes, so debug.log always identifies the exact build.
 main.o : $(filter-out main.o,$(OFILES))
 -include $(DEPENDS)
+ifneq ($(BUNKER),)
+bunker_display_patch.c: $(BUNKER_CORE)/display_patch.c $(TOPDIR)/source/game/nier_bunker_tail.inc
+	@grep -c 'volatile uint32_t \*)address = value;' $< | grep -qx 1 || { echo "display_patch.c: write_word changed"; exit 1; }
+	@grep -c 'at\[0\] = 0x58000050u;' $< | grep -qx 1 || { echo "display_patch.c: hook changed"; exit 1; }
+	@sed -e 's|\*(volatile uint32_t \*)address = value;|if (bunker_nx_poke(address, \&value, 4)) return -1;|' \
+	     -e 's|at\[0\] = 0x58000050u;.*|{ uint32_t w[4] = {0x58000050u, 0xd61f0200u, (uint32_t)(uintptr_t)target, (uint32_t)((uint64_t)(uintptr_t)target >> 32)}; if (bunker_nx_poke(at, w, 16)) return -1; }|' \
+	     -e '/at\[1\] = 0xd61f0200u;/d' -e '/volatile uint64_t \*)&at\[2\]/d' $< > $@
+	@cat $(TOPDIR)/source/game/nier_bunker_tail.inc >> $@
+endif
 endif
 endif
