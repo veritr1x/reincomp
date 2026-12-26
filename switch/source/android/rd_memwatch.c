@@ -12,6 +12,7 @@
 #include "rd_memstat.h"
 #include "rd_memwatch.h"
 #include "util.h"
+#include "shim_mmap.h"
 
 void rd_memattr_log(void);            /* rd_memattr.c: the malloc heap by caller */
 static void format_log(void);         /* texture storage by format, below */
@@ -67,6 +68,7 @@ void rd_memwatch_log(const char *why) {
   debugPrintf("[mem] (%s) %s\n", why, line);
   debugPrintf("[mem] %s\n", objs);
   rd_memattr_log();
+  oc_log_holders();
   format_log();
   if (config.texture_transcode) {
     uint32_t uploads;

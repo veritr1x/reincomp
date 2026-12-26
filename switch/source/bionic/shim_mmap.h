@@ -53,6 +53,9 @@ void  oc_free_locked(void *addr, size_t len);
 /* The engine took access away from (how 2) or declared unneeded (how 4) the pages of
  * [addr,len); a page with both is unmapped and its pool page reused by later commits. */
 void  oc_note_locked(void *addr, size_t len, unsigned how);
+/* config.txt debug_mem: logs each reservation's committed size and the engine code that
+ * committed the pages still live. Takes the mmap lock itself. */
+void  oc_log_holders(void);
 /* Committed bytes of the window; *pool = the commit pool's size. */
 size_t oc_committed_locked(size_t *pool);
 

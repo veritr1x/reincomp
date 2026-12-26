@@ -6,6 +6,7 @@
  * MIT (see LICENSE). */
 #define _GNU_SOURCE
 
+#include <stdio.h>
 #include <string.h>
 
 #include "config.h"
@@ -15,6 +16,7 @@
 #include "libc_shim.h"
 #include "shim_mmap.h"
 #include "so_util.h"
+#include "rd_codeaddr.h"
 
 // ===========================================================================
 // Stack-region overcommit (OC) arena.
@@ -57,6 +59,15 @@ static int oc_pool_grow(void) {
  * A page released one of those ways is unmapped from the window, and the pool page behind it
  * goes on a list that later commits use before the pool grows. A page is only unmapped once
  * the engine may no longer touch it: after both DONTNEED and NONE, or after munmap. */
+/* Tables of the debug_mem report (oc_log_holders, below). */
+#define OC_RES_MAX  64
+#define OC_WHO_MAX  4096
+#define OC_WHO_DEEP 6
+static struct { uint32_t first, pages; } oc_res[OC_RES_MAX];
+static int oc_res_n;
+static struct { uint64_t pc[OC_WHO_DEEP]; uint32_t live, total; } oc_who[OC_WHO_MAX];
+static int oc_who_n;                 /* entry 0 = unknown or table full */
+static uint16_t *oc_owner;           /* per window page: its oc_who entry */
 #define OC_COMMITTED 1u        /* oc_committed[page] bits */
 #define OC_NONE      2u        /* access taken away since the commit */
 #define OC_DONTNEED  4u        /* contents declared unneeded since the commit */
@@ -95,7 +106,10 @@ static void oc_release_locked(size_t first, size_t cnt, int unmapped) {
                                             (u64)run * MMAP_PAGE);
       if (R_SUCCEEDED(rc)) {
         oc_free_put(oc_src[first + i], (uint32_t)run);
-        for (size_t k = 0; k < run; k++) { oc_committed[first + i + k] = 0; oc_src[first + i + k] = 0; }
+        for (size_t k = 0; k < run; k++) {
+          oc_committed[first + i + k] = 0; oc_src[first + i + k] = 0;
+          if (oc_owner) oc_who[oc_owner[first + i + k]].live--;
+        }
         oc_live_pages -= run;
         const uint64_t before = oc_stat_released;
         oc_stat_released += (uint64_t)run * MMAP_PAGE;
@@ -129,6 +143,79 @@ void oc_note_locked(void *addr, size_t len, unsigned how) {
   oc_release_locked(first, cnt, 0);
 }
 
+/* Who holds the window (config.txt debug_mem): every reservation with what is committed in it,
+ * and the committed pages by the engine code that committed them (the first three return
+ * addresses into game code on the committing thread's stack). */
+
+static void oc_res_add(size_t first, size_t pages) {
+  if (oc_res_n < OC_RES_MAX) { oc_res[oc_res_n].first = (uint32_t)first; oc_res[oc_res_n].pages = (uint32_t)pages; oc_res_n++; }
+}
+
+static int oc_game_code(uint64_t v) {
+  so_module *m = so_find_module_by_addr((const void *)(uintptr_t)v);
+  return m && rd_is_code_return_addr(v, (uint64_t)(uintptr_t)m->load_virtbase, m->phdr, m->phnum);
+}
+
+/* The oc_who entry of the engine code now committing: scans this thread's stack above sp. */
+static uint16_t oc_who_now(const uint64_t *sp) {
+  if (!config.debug_mem || !oc_owner) return 0;
+  if (!oc_who_n) oc_who_n = 1;
+  uint64_t pc[OC_WHO_DEEP] = {0};
+  MemoryInfo mi; u32 pi;
+  if (R_FAILED(svcQueryMemory(&mi, &pi, (u64)(uintptr_t)sp))) return 0;
+  const uint64_t *end = (const uint64_t *)(uintptr_t)(mi.addr + mi.size);
+  if ((uintptr_t)end > (uintptr_t)sp + 0x4000) end = sp + 0x4000 / sizeof *sp;
+  int found = 0;
+  for (const uint64_t *q = sp; q < end && found < OC_WHO_DEEP; q++)
+    if (oc_game_code(*q)) pc[found++] = *q;
+  if (!found) return 0;
+  for (int i = 1; i < oc_who_n; i++)
+    if (!memcmp(oc_who[i].pc, pc, sizeof pc)) return (uint16_t)i;
+  if (oc_who_n >= OC_WHO_MAX) return 0;
+  for (int k = 0; k < OC_WHO_DEEP; k++) oc_who[oc_who_n].pc[k] = pc[k];
+  return (uint16_t)oc_who_n++;
+}
+
+/* Logs the window's holders (debug_mem). Takes g_mmap_lock itself. */
+void oc_log_holders(void) {
+  static struct { char line[240]; } out[OC_RES_MAX + 16];
+  int n = 0;
+  if (!config.debug_mem || !oc_pages) return;
+  mutexLock(&g_mmap_lock);
+  for (int r = 0; r < oc_res_n; r++) {
+    size_t c = 0, wait = 0;
+    for (size_t i = 0; i < oc_res[r].pages; i++) {
+      const uint8_t f = oc_committed[oc_res[r].first + i];
+      if (f) c++;
+      if (f & (OC_NONE | OC_DONTNEED)) wait++;
+    }
+    if (c < 256) continue;                                     /* under 1 MB */
+    snprintf(out[n++].line, sizeof out[0].line, "[ocattr] region %p (%u MB reserved): %zu MB committed, %zu MB of it given up but still mapped",
+             oc_base + (size_t)oc_res[r].first * MMAP_PAGE, (unsigned)(oc_res[r].pages >> 8), c >> 8, wait >> 8);
+  }
+  static uint8_t shown[OC_WHO_MAX];
+  memset(shown, 0, sizeof shown);
+  for (int k = 0; k < 14; k++) {                               /* the largest holders; U = libunity, I = libil2cpp */
+    int best = -1;
+    for (int i = 0; i < oc_who_n; i++) if (!shown[i] && oc_who[i].live >= 256 && (best < 0 || oc_who[i].live > oc_who[best].live)) best = i;
+    if (best < 0) break;
+    shown[best] = 1;
+    int len = snprintf(out[n].line, sizeof out[0].line, "[ocattr]  %4u MB live (%u MB ever) by",
+                       (unsigned)(oc_who[best].live >> 8), (unsigned)(oc_who[best].total >> 8));
+    for (int f = 0; f < OC_WHO_DEEP && oc_who[best].pc[f] && len > 0 && (size_t)len < sizeof out[0].line - 24; f++) {
+      so_module *m = so_find_module_by_addr((const void *)(uintptr_t)oc_who[best].pc[f]);
+      if (!m) break;
+      const char *base = m->name;
+      for (const char *c = m->name; *c; c++) if (*c == '/') base = c + 1;
+      len += snprintf(out[n].line + len, sizeof out[0].line - (size_t)len, " %c+%llx", base[3] == 'u' ? 'U' : base[3] == 'i' ? 'I' : 'M',
+                      (unsigned long long)(oc_who[best].pc[f] - (uint64_t)(uintptr_t)m->load_virtbase));
+    }
+    n++;
+  }
+  mutexUnlock(&g_mmap_lock);
+  for (int i = 0; i < n; i++) debugPrintf("%s\n", out[i].line);
+}
+
 // Called once from main() after the newlib heap exists. window = a reserved
 // stack-region range; pool = a heap buffer. Returns 1 if OC is armed.
 int oc_arena_init(void *window, size_t window_bytes, void *pool, size_t pool_bytes) {
@@ -138,6 +225,7 @@ int oc_arena_init(void *window, size_t window_bytes, void *pool, size_t pool_byt
   uint8_t *c = (uint8_t *)calloc(wp, 1);
   if (!u || !c) { free(u); free(c); return 0; }
   oc_src = (uint32_t *)calloc(wp, sizeof *oc_src);   /* NULL: nothing is handed back */
+  if (config.debug_mem) oc_owner = (uint16_t *)calloc(wp, sizeof *oc_owner);
   mutexLock(&g_mmap_lock);
   oc_base = (uint8_t *)window; oc_pages = wp; oc_used = u; oc_committed = c;
   oc_pool = (uint8_t *)pool; oc_pool_pages = pool_bytes / MMAP_PAGE;
@@ -197,6 +285,7 @@ void *oc_alloc_locked(size_t len, size_t *got) {
     if (run == need) {
       if (oc_range_occupied(i, need)) continue;   // a thread stack landed here -> skip
       for (size_t k = 0; k < need; k++) oc_used[i + k] = 1;
+      oc_res_add(i, need);
       *got = need * MMAP_PAGE; return oc_base + i * MMAP_PAGE;
     }
   }
@@ -207,6 +296,7 @@ void *oc_alloc_locked(size_t len, size_t *got) {
     if (run == avail) {
       if (oc_range_occupied(i, avail)) continue;  // a thread stack landed here -> skip
       for (size_t k = 0; k < avail; k++) oc_used[i + k] = 1;
+      oc_res_add(i, avail);
       *got = avail * MMAP_PAGE; return oc_base + i * MMAP_PAGE;
     }
   }
@@ -217,6 +307,7 @@ void *oc_alloc_locked(size_t len, size_t *got) {
 // via svcMapMemory (which remaps the pool source away -- we only access via the
 // OC address). Already-committed pages are skipped. caller holds g_mmap_lock.
 void oc_commit_locked(void *addr, size_t len) {
+  const uint16_t who = oc_who_now((const uint64_t *)__builtin_frame_address(0));
   if ((uint8_t *)addr < oc_base) return;
   size_t first = ((uint8_t *)addr - oc_base) / MMAP_PAGE;
   size_t cnt   = (len + MMAP_PAGE - 1) / MMAP_PAGE;
@@ -267,7 +358,9 @@ void oc_commit_locked(void *addr, size_t len) {
     for (size_t k = 0; k < run; k++) {
       oc_committed[first + i + k] = OC_COMMITTED;
       if (oc_src) oc_src[first + i + k] = (uint32_t)(((uintptr_t)src >> 12) + k);
+      if (oc_owner) oc_owner[first + i + k] = who;
     }
+    oc_who[who].live += (uint32_t)run; oc_who[who].total += (uint32_t)run;
     if (reuse) {
       const int f = oc_free_n - 1;
       oc_free[f].page += (uint32_t)run; oc_free[f].count -= (uint32_t)run;

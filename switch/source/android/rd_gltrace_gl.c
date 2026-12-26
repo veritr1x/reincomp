@@ -8,6 +8,7 @@
  * wait as the segment's GPU time. A captured frame starts with an idle GPU, so the waits add up
  * to its GPU time; it runs slower than a normal frame.
  * Everything here runs on the engine's GL thread; rd_gltrace_arm may come from any thread. */
+#include <stdio.h>
 #include <string.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -61,7 +62,10 @@ static void report(void) {
 
 void rd_gltrace_arm(const char *label) { g_armed = label; }
 
+static void dump_frame_end(void);
+
 void rd_gltrace_frame_end(void) {
+  dump_frame_end();
   if (g_recording) {                               /* the recorded frame ends at the swap */
     finish_segment();
     rd_gltrace_add(&g_avg, &g_frame);
@@ -79,11 +83,49 @@ void rd_gltrace_frame_end(void) {
   g_recording = 1;
 }
 
+/* ---- one frame as a list (a file named gl-dump in the game folder asks for it) ----
+ * Every change of framebuffer, viewport or scissor and every clear of the next frame, with the
+ * draws between them: where a picture that covers the wrong part of the screen is drawn. */
+static PFNGLSCISSORPROC real_scissor;
+static PFNGLENABLEPROC  real_enable;
+static PFNGLDISABLEPROC real_disable;
+static int g_dump;                                 /* 1 while the listed frame runs */
+static unsigned g_dump_draws;
+
+static void dump_draws(void) {
+  if (g_dump_draws) debugPrintf("[gldump]     %u draws\n", g_dump_draws);
+  g_dump_draws = 0;
+}
+static void dump_frame_end(void) {
+  static int checked;
+  if (g_dump) { dump_draws(); debugPrintf("[gldump] end\n"); g_dump = 0; return; }
+  if (++checked % 30) return;
+  FILE *f = fopen("sdmc:/switch/nier_nx/gl-dump", "rb");
+  if (!f) return;
+  fclose(f);
+  remove("sdmc:/switch/nier_nx/gl-dump");
+  g_dump = 1;
+  debugPrintf("[gldump] frame starts in fbo %u\n", (unsigned)g_fbo);
+}
+static void w_scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
+  if (g_dump) { dump_draws(); debugPrintf("[gldump]   scissor %d,%d %dx%d\n", x, y, w, h); }
+  real_scissor(x, y, w, h);
+}
+static void w_enable(GLenum cap) {
+  if (g_dump && cap == GL_SCISSOR_TEST) { dump_draws(); debugPrintf("[gldump]   scissor on\n"); }
+  real_enable(cap);
+}
+static void w_disable(GLenum cap) {
+  if (g_dump && cap == GL_SCISSOR_TEST) { dump_draws(); debugPrintf("[gldump]   scissor off\n"); }
+  real_disable(cap);
+}
+
 /* ---- wrappers ---- */
 
 static void w_bind(GLenum target, GLuint fbo) {
   if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
     g_fbo = fbo;
+    if (g_dump) { dump_draws(); debugPrintf("[gldump] fbo %u\n", (unsigned)fbo); }
     if (g_recording && fbo != g_frame.seg[g_frame.n - 1].fbo) {   /* a new segment */
       finish_segment();
       rd_gltrace_bind(&g_frame, fbo);
@@ -93,29 +135,36 @@ static void w_bind(GLenum target, GLuint fbo) {
 }
 static void w_viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
   if (g_recording) rd_gltrace_viewport(&g_frame, w, h);
+  if (g_dump) { dump_draws(); debugPrintf("[gldump]   viewport %d,%d %dx%d\n", x, y, w, h); }
   real_viewport(x, y, w, h);
 }
 static void w_clear(GLbitfield mask) {
   if (g_recording) rd_gltrace_clear(&g_frame, mask);
+  if (g_dump) { dump_draws(); debugPrintf("[gldump]   clear 0x%x\n", (unsigned)mask); }
   real_clear(mask);
 }
 static void w_draw_arrays(GLenum m, GLint first, GLsizei n) {
+  g_dump_draws += (unsigned)g_dump;
   if (g_recording) rd_gltrace_draw(&g_frame, (uint64_t)n);
   real_draw_arrays(m, first, n);
 }
 static void w_draw_elements(GLenum m, GLsizei n, GLenum t, const void *i) {
+  g_dump_draws += (unsigned)g_dump;
   if (g_recording) rd_gltrace_draw(&g_frame, (uint64_t)n);
   real_draw_elements(m, n, t, i);
 }
 static void w_draw_arrays_inst(GLenum m, GLint first, GLsizei n, GLsizei inst) {
+  g_dump_draws += (unsigned)g_dump;
   if (g_recording) rd_gltrace_draw(&g_frame, (uint64_t)n * (uint64_t)inst);
   real_draw_arrays_inst(m, first, n, inst);
 }
 static void w_draw_elements_inst(GLenum m, GLsizei n, GLenum t, const void *i, GLsizei inst) {
+  g_dump_draws += (unsigned)g_dump;
   if (g_recording) rd_gltrace_draw(&g_frame, (uint64_t)n * (uint64_t)inst);
   real_draw_elements_inst(m, n, t, i, inst);
 }
 static void w_draw_range(GLenum m, GLuint s, GLuint e, GLsizei n, GLenum t, const void *i) {
+  g_dump_draws += (unsigned)g_dump;
   if (g_recording) rd_gltrace_draw(&g_frame, (uint64_t)n);
   real_draw_range(m, s, e, n, t, i);
 }
@@ -150,6 +199,9 @@ void *rd_gltrace_wrap(const char *name, void *real) {
   WRAP("glBindFramebuffer", real_bind, w_bind)
   WRAP("glViewport", real_viewport, w_viewport)
   WRAP("glClear", real_clear, w_clear)
+  WRAP("glScissor", real_scissor, w_scissor)
+  WRAP("glEnable", real_enable, w_enable)
+  WRAP("glDisable", real_disable, w_disable)
   WRAP("glDrawArrays", real_draw_arrays, w_draw_arrays)
   WRAP("glDrawElements", real_draw_elements, w_draw_elements)
   WRAP("glDrawArraysInstanced", real_draw_arrays_inst, w_draw_arrays_inst)
