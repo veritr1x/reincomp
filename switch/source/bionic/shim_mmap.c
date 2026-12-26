@@ -336,7 +336,7 @@ int munmap_fake(void *addr, size_t length) {
 }
 
 // mprotect: the heap arena is always RW, so only the overcommit window acts on it (commits on
-// RW; PROT_NONE is left mapped, Unity never decommits). The rest is a diagnostic.
+// RW; PROT_NONE counts toward handing the pages back, see shim_mmap_oc.c). The rest is a diagnostic.
 int mprotect_fake(void *addr, size_t len, int prot) {
   /* Diagnostic (fires even heap-backed): measure Unity's commit pattern so we can
    * confirm it commits PROT_NONE reservations via mprotect(RW) and size the
@@ -357,20 +357,22 @@ int mprotect_fake(void *addr, size_t len, int prot) {
                   (ssize_t)(rw_b - none_b) >> 20);
   }
   if (oc_contains(addr)) {
-    // OC reservation being committed/decommitted. Unity only ever commits (RW);
-    // decommits aren't observed, so PROT_NONE here is left mapped (cheap + safe).
-    if (prot != BIONIC_PROT_NONE) {
-      mutexLock(&g_mmap_lock);
-      oc_commit_locked(addr, len);
-      mutexUnlock(&g_mmap_lock);
-    }
+    // OC reservation being committed or given up.
+    mutexLock(&g_mmap_lock);
+    if (prot != BIONIC_PROT_NONE) oc_commit_locked(addr, len);
+    else oc_note_locked(addr, len, 2);
+    mutexUnlock(&g_mmap_lock);
     return 0;
   }
   return 0;
 }
-// madvise: no-op. The arena is heap memory, always backed; MADV_DONTNEED leaves the pages as
-// they are, as it always did in the heap-backed mode.
+// madvise: in the heap arena a no-op (heap memory, always backed; MADV_DONTNEED leaves the
+// pages as they are). In the overcommit window DONTNEED counts toward handing the pages back.
 int madvise_fake(void *addr, size_t len, int advice) {
-  (void)addr; (void)len; (void)advice;
+  if (advice == BIONIC_MADV_DONTNEED && oc_contains(addr)) {
+    mutexLock(&g_mmap_lock);
+    oc_note_locked(addr, len, 4);
+    mutexUnlock(&g_mmap_lock);
+  }
   return 0;
 }

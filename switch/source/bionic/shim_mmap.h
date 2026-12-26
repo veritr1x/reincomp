@@ -47,9 +47,12 @@ int   oc_contains(void *addr);
 void *oc_alloc_locked(size_t len, size_t *got);
 /* Backs [addr,len) with pages of the heap pool (svcMapMemory); committed pages are skipped. */
 void  oc_commit_locked(void *addr, size_t len);
-/* munmap of a window range: only uncommitted pages are released (committed ones stay mapped,
- * a small bounded leak, so a later reservation cannot collide with a live alias). */
+/* munmap of a window range: the address space is free again and committed pages go back to
+ * the pool (a committed run too short to hand back stays reserved and mapped). */
 void  oc_free_locked(void *addr, size_t len);
+/* The engine took access away from (how 2) or declared unneeded (how 4) the pages of
+ * [addr,len); a page with both is unmapped and its pool page reused by later commits. */
+void  oc_note_locked(void *addr, size_t len, unsigned how);
 /* Committed bytes of the window; *pool = the commit pool's size. */
 size_t oc_committed_locked(size_t *pool);
 
