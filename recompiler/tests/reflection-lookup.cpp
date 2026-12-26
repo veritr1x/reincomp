@@ -1,4 +1,4 @@
-#include "../../build/native_player/reflection-lookup.h"
+#include "../../player/native/reflection-lookup.h"
 #include <atomic>
 #include <cassert>
 #include <cstddef>

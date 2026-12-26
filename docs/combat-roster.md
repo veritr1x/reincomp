@@ -61,10 +61,10 @@ Crow took 2.11 seconds in wave one and 0.59 seconds in wave two with the same co
 
 ## Repeating the data check
 
-Run the [read-only audit](../build/native_player/tests/check_combat_roster.py) from the repository root with a built Global player's data directory.
+Run the [read-only audit](../player/native/tests/check_combat_roster.py) from the repository root with a built Global player's data directory.
 
 ```powershell
-python build/native_player/tests/check_combat_roster.py build-output/combat-v5/Windows/data
+python player/native/tests/check_combat_roster.py build-output/combat-v5/Windows/data
 ```
 
 The audit checked all 280 catalog costumes, 637 weapons, 27,517 skill details and 7,561 bundle hashes. It followed the basic attack tables for preferred and other weapon types, checked both weapon skill slots and both character skill upgrades through level 15, and verified the referenced behaviour groups. It also checked model and animation data, shared timelines and costume-specific special timelines. These checks establish that the data and files exist. Playback timing and visual quality still require the player.

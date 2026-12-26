@@ -5,7 +5,7 @@ const flags = ["--speed","--inline-poll=teb","--direct-calls"];
 const livenessLoop = "1700f0d208f97f92150540f9b5f67e92350100b4b612c0da1f2003d5807a76f8e10313aaa5000094e826d69ab502288a35ffffb5ff031feb";
 
 // What the animation group asks the engine for, answered by the host directly
-// (build/native_player/springs.h).
+// (player/native/springs.h).
 const answers = {
   global:{
     TransformPosition:0x84d7facc, TransformRotation:0x84d7fdac, TransformLocalRotation:0x84d7ff24, TransformTurn:0x84d80014,

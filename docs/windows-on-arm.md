@@ -38,7 +38,7 @@ the post-link helper inliner, which rewrites x86-64 call sites.
 Compile `runtime-host.cpp` with the same flags as the x64 build:
 
 ```powershell
-<mingw>/bin/arm64ec-w64-mingw32-g++ -std=c++17 -O2 -DADDRESS_SIZE_BITS=64 -DBUNKER_GAME_COOPERATIVE_POLLS=1 -DBUNKER_GAME_COLLECTOR_DELIVERY=1 -I<out>/host-build/generated -Igame -Ithird_party/remill-include -Ithird_party/zlib -Ithird_party/angle-include -I<work>/generated/abi -Ibuild/native_player -c build/native_player/runtime-host.cpp -o <out>/host-build/host/runtime-host.o
+<mingw>/bin/arm64ec-w64-mingw32-g++ -std=c++17 -O2 -DADDRESS_SIZE_BITS=64 -DBUNKER_GAME_COOPERATIVE_POLLS=1 -DBUNKER_GAME_COLLECTOR_DELIVERY=1 -I<out>/host-build/generated -Igame -Ithird_party/remill-include -Ithird_party/zlib -Ithird_party/angle-include -I<work>/generated/abi -Iplayer/native -c player/native/runtime-host.cpp -o <out>/host-build/host/runtime-host.o
 ```
 
 ## 2. Shards
@@ -86,7 +86,7 @@ with a link map beside it.
 
 ## 4. GameAssembly.dll, EngineCalls.dll and Fsr31.dll
 
-Compile the Bunker modules as `build/native_player/compile_player.py` lists
+Compile the Bunker modules as `player/native/compile_player.py` lists
 them, each with
 `arm64ec-w64-mingw32-gcc -x c -std=gnu11 -O2 -I<bunker>/android/app/src/main/cpp`
 (add `-I<work>` for the adapted copies in `<work>`). Then link the adapter
@@ -99,7 +99,7 @@ with the x64 build's flags and these differences:
   would otherwise answer for the ARM64EC code.
 
 ```powershell
-<mingw>/bin/arm64ec-w64-mingw32-g++ <flags> -DREINCOMP_VIEW_REVISION=1 -DREINCOMP_BUNKER_MODULES -DREINCOMP_NOTICE_DOTS -I<work> -I<bunker>/android/app/src/main/cpp -Wl,--image-base,0x2da8e0000 -static -shared <work>/runtime-adapter.generated.cpp build/native_player/hdr-output.cpp build/native_player/scene-shadows.cpp <modules> host/bunker_view.cpp -lc++ <builtins-aarch64.a> <work>/field-vm/x86_64-pc-windows-gnu/release/libreincomp_field.a -lbcrypt -lws2_32 -luserenv -lntdll -lkernel32 -lsynchronization -lpthread -lole32 -luuid -lcomctl32 -lopengl32 -lgdi32 -ldxgi -ld3d11 -ldcomp -o GameAssembly.dll
+<mingw>/bin/arm64ec-w64-mingw32-g++ <flags> -DREINCOMP_VIEW_REVISION=1 -DREINCOMP_BUNKER_MODULES -DREINCOMP_NOTICE_DOTS -I<work> -I<bunker>/android/app/src/main/cpp -Wl,--image-base,0x2da8e0000 -static -shared <work>/runtime-adapter.generated.cpp player/native/hdr-output.cpp player/native/scene-shadows.cpp <modules> host/bunker_view.cpp -lc++ <builtins-aarch64.a> <work>/field-vm/x86_64-pc-windows-gnu/release/libreincomp_field.a -lbcrypt -lws2_32 -luserenv -lntdll -lkernel32 -lsynchronization -lpthread -lole32 -luuid -lcomctl32 -lopengl32 -lgdi32 -ldxgi -ld3d11 -ldcomp -o GameAssembly.dll
 ```
 
 `<flags>` are those of step 1's `runtime-host.cpp` command.

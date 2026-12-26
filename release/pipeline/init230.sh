@@ -8,10 +8,10 @@ test -e protoc || ln -s /build/r212/protoc "$TOP/protoc"
 if [[ ! -d "$D" ]];then git clone -q --no-local /r/@RUN@/reincomp "$D";fi
 cd "$D"
 test "$(git rev-parse HEAD)" = "@COMMIT@"
-cmp /build/desk/build/native_player/generate_abi.py build/native_player/generate_abi.py
-cp -a /build/desk/build/native_player/abi-2019.4.29f1 build/native_player/
+cmp /build/desk/player/native/generate_abi.py player/native/generate_abi.py
+cp -a /build/desk/player/native/abi-2019.4.29f1 player/native/
 test -e "$TOP/field-hook-vm" || cp -a /build/r212/field-hook-vm "$TOP/field-hook-vm"
-diff -qr --strip-trailing-cr build/native_player/abi-2019.4.29f1 "/r/@RUN@/releases/@VERSION@/work/generated/abi"
+diff -qr --strip-trailing-cr player/native/abi-2019.4.29f1 "/r/@RUN@/releases/@VERSION@/work/generated/abi"
 cd "$TOP"
 if [[ ! -d "$B" ]];then
  git clone -q --no-local --branch v@BUNKER@ --depth 1 "file:///r/@RUN@/bunker" "$B"

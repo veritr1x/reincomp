@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "native_player"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player/native"))
 from external_mods import parse  # noqa: E402
 from external_mods.manifest import filename  # noqa: E402
 from external_mods.workshop import Part  # noqa: E402

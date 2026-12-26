@@ -4,7 +4,7 @@ from argparse import Namespace
 r=Path(__file__).resolve().parents[1]
 prior=r.parent.with_name("@PREV_NAME@")
 d=r/'reincomp-build'
-sys.path[:0]=[str(d/'build'),str(d/'build/native_player'),str(d/'release'),str(d/'recompiler/web')]
+sys.path[:0]=[str(d/'build'),str(d/'player/native'),str(d/'release'),str(d/'recompiler/web')]
 import portable_inputs as pi, portable_host as ph, game_regions
 from native_release import prepare_windows_pod_files
 from generate_abi import generate

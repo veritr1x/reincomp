@@ -184,7 +184,7 @@ func previousWindowSize(data string) (string, bool) {
 
 // windowLine tells the launcher's window how to show the game, which runs inside it. In a
 // new installation the player has not given that window a size yet, so the chosen
-// resolution goes along (FirstGame in build/native_player/window-size.h).
+// resolution goes along (FirstGame in player/native/window-size.h).
 func windowLine(data string, display displaySettings) string {
 	line := "windowed"
 	if display.windowMode == "borderless" {
@@ -219,7 +219,7 @@ func (display displaySettings) colorProfile() string {
 // liveMessage packs what a save changes in the running Windows player beyond
 // its window and colors: the frame limit (0 for the game's own), effects, idle
 // pacing, V-Sync, HDR on or off and textures. Matches live_display::Settings
-// in build/native_player/live-display.h.
+// in player/native/live-display.h.
 func (display displaySettings) liveMessage() uintptr {
 	fps, _ := strconv.Atoi(display.fps) // "game" is 0
 	if fps < 0 || fps > 1000 {
@@ -243,7 +243,7 @@ func (note displayNote) Error() string { return string(note) }
 
 // upscaleMessage packs the upscaler, its quality and sharpness, and
 // supersampling for the running Windows player. Matches fsr31::live::Config
-// in build/native_player/fsr31-live.h.
+// in player/native/fsr31-live.h.
 func (display displaySettings) upscaleMessage() uintptr {
 	mode := map[string]uintptr{"fsr31": 1, "fsr4": 2, "dlss": 3}[display.upscaler]
 	scale := map[int]uintptr{150: 1, 200: 2}[display.supersample]

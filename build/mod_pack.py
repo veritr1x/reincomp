@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "native_player"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player/native"))
 from external_mods import install_pack, library, read_pack, regular, stories  # noqa: E402
 from external_mods.manifest import PLATFORMS  # noqa: E402
 

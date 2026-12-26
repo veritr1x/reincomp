@@ -76,7 +76,7 @@ Use **Modify server → Another computer** and enter the address and public key 
 
 A pack can include a nonempty camera profile and an optional cameraProgram path to a .wasm resource. This camera-v1 program runs only while the follow profile is active. It uses the field interpreter and the import-free field(i32) → i32 entry point. The program exports a bounded memory and that function only. The byte limit is 512 KiB, with 16 MiB of memory. The host calls field(0) for the input offset, field(1) for the unused motion bank and field(2) for the output offset each frame.
 
-The [camera header](../build/native_player/external-program.h) specifies the little-endian input and output structs. CameraSample contains version 1, recenter, elapsed seconds, actor position and yaw, look deltas, both sticks and FOV. CameraCommand returns version 1, recenter (0 or 1), look deltas in degrees (±45), right stick components (±1) and FOV in degrees (25–95). A trap, out-of-bounds access or invalid command disables the program and leaves the built-in camera in control. The program cannot change an actor or load a native library.
+The [camera header](../player/native/external-program.h) specifies the little-endian input and output structs. CameraSample contains version 1, recenter, elapsed seconds, actor position and yaw, look deltas, both sticks and FOV. CameraCommand returns version 1, recenter (0 or 1), look deltas in degrees (±45), right stick components (±1) and FOV in degrees (25–95). A trap, out-of-bounds access or invalid command disables the program and leaves the built-in camera in control. The program cannot change an actor or load a native library.
 
 ## Scripted field controls
 

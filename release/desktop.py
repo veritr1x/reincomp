@@ -57,7 +57,7 @@ import urllib.request
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT/'build'), str(ROOT/'build/native_player'), str(ROOT/'recompiler/web')]
+sys.path[:0] = [str(ROOT/'build'), str(ROOT/'player/native'), str(ROOT/'recompiler/web')]
 from portable_compiler import add_compiler_options, compiler
 
 TOOLS = ('apk', 'master', 'unity_player', 'llvm', 'cxx', 'go', 'node', 'edge')
@@ -190,7 +190,7 @@ def adopt_shards(stopped, shared):
     return moved
 
 
-DLSS_BRIDGE_SOURCES = ('build/native_player/dlss-bridge.cpp', 'build/native_player/dlss-bridge.h', 'build/dlss_bridge.py')
+DLSS_BRIDGE_SOURCES = ('player/native/dlss-bridge.cpp', 'player/native/dlss-bridge.h', 'build/dlss_bridge.py')
 
 
 def build(version, tools, native=None, check_shards=0, resume=False):

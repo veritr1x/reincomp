@@ -1,4 +1,4 @@
-#include "../../build/linux_player/posix_files.h"
+#include "../../player/linux/posix_files.h"
 #include <cassert>
 #include <cstdio>
 

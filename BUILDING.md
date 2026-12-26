@@ -124,12 +124,12 @@ host, use a matching unpacked runtime and its original CMake assembly tree.
 The kit builder checks the two game libraries and copies only host code,
 compiler tools and recipes. Install `pkg-config` and `libgtk-3-dev` on
 the build host, or pass `--dialog PATH` with the GTK 3 executable built
-from `build/linux_player/first_launch_ui.c`. The optional local tar needs `game.apk`,
+from `player/linux/first_launch_ui.c`. The optional local tar needs `game.apk`,
 `global-metadata.dat`, `original-master.bin.e`, `20240404193219.bin.e`
 and `notices.zip` from the Global installation.
 
 ```sh
-python3 build/linux_player/make_first_launch.py --runtime <prepared-runtime> \
+python3 player/linux/make_first_launch.py --runtime <prepared-runtime> \
   --assembly <assembly-global> --lib <original-libil2cpp.so> \
   --toolchain <linux-tools> --launcher <linux-launcher> --out <new-kit> \
   --package-inputs <game-inputs> --archive <new-local.tar>
@@ -147,7 +147,7 @@ the system x86-64 runtime libraries for C, C++, libatomic, OpenSSL 3,
 OpenGL and X11. Test on Ubuntu 24.04 with a local resource library.
 
 The Linux background build combines the shared Global profile with
-`build/linux_player/linux-startup.json`, a sorted list of additional guest
+`player/linux/linux-startup.json`, a sorted list of additional guest
 addresses observed on Linux through title, restored Cage dialogue and
 exit. It packs the profiled entries into startup jobs. It also includes
 the rest of modules 301 and 842 because the path through save restoration
@@ -296,9 +296,9 @@ python3 -m venv build-output/linux-python
 . build-output/linux-python/bin/activate
 python -m pip install UnityPy==1.25.4
 python3 recompiler/linux/build_toolchain.py --out build-output/linux-tools
-python3 build/linux_player/build_game_assembly.py --lib "$install/data/native/libil2cpp.so" \
+python3 player/linux/build_game_assembly.py --lib "$install/data/native/libil2cpp.so" \
     --unity "$unity" --bunker "$bunker_checkout" --toolchain build-output/linux-tools --out build-output/linux-assembly
-python3 build/linux_player/stage.py --install "$install" --unity "$unity" \
+python3 player/linux/stage.py --install "$install" --unity "$unity" \
     --game-assembly build-output/linux-assembly/GameAssembly.so --out build-output/linux-player
 build-output/linux-player/Reincarnation.x86_64 -batchmode -nographics -logFile /dev/stderr
 ```
@@ -312,7 +312,7 @@ including a check that neither fell back to FSR. Omit `--test` on a build
 machine without a display.
 
 ```sh
-python3 build/linux_player/upscalers.py --out build-output/linux-player --test
+python3 player/linux/upscalers.py --out build-output/linux-player --test
 ```
 
 The builder caches the pinned Linux FidelityFX source, compiled shaders
@@ -376,10 +376,10 @@ Python environment and Unity module as above. Choose a new staging directory,
 an imported asset library, and a writable test copy of the matching Bunker save.
 
 ```sh
-python3 build/linux_player/build_game_assembly.py --lib "$install/data/native/libil2cpp.so" \
+python3 player/linux/build_game_assembly.py --lib "$install/data/native/libil2cpp.so" \
     --unity "$unity" --bunker "$bunker_checkout" --toolchain build-output/linux-tools --heads game/heads-il2cpp.txt \
     --out build-output/linux-full-assembly
-python3 build/linux_player/stage.py --install "$install" --unity "$unity" \
+python3 player/linux/stage.py --install "$install" --unity "$unity" \
     --game-assembly build-output/linux-full-assembly/GameAssembly.so \
     --grpc-package /path/to/grpc.core.2.26.0.nupkg \
     --firebase-package /path/to/com.google.firebase.app-9.6.0.tgz \
@@ -531,7 +531,7 @@ Windows and Linux build from the Bunker commit in `bunker.lock.json`. Set
 `scripts/prepare.py` to generate the server and Pod Programs files first.
 Bunker supplies the parallel archive reader and verifies each entry before
 reporting progress. Use
-`python -m unittest discover -s build/native_player/tests -p test_resource_import.py`
+`python -m unittest discover -s player/native/tests -p test_resource_import.py`
 to check the prepared source.
 
 To verify the local build, start without a saved design preference.
@@ -849,7 +849,7 @@ in memory and leaves the install untouched. Set `BUNKER_SOURCE_ROOT` if
 your Bunker checkout is outside the default sibling directory.
 
 ```powershell
-python build/native_player/prepare-screen-art.py build-output/reincomp --verify-only --packaged --art-manifest path/to/native-summon-ui/manifest.json
+python player/native/prepare-screen-art.py build-output/reincomp --verify-only --packaged --art-manifest path/to/native-summon-ui/manifest.json
 ```
 
 ## Checking a change without the game
@@ -863,8 +863,8 @@ checks guest stack reuse and worker teardown. Linux
 needs the OpenSSL development headers (`libssl-dev` on Ubuntu) to test
 cache hits and fallback to Unity when conversion fails.
 
-With the converter dependencies from `build/linux_player/converter-requirements.txt`
-installed, run `python -m unittest discover -s build/native_player/tests -p "test_bundle_*.py"`
+With the converter dependencies from `player/linux/converter-requirements.txt`
+installed, run `python -m unittest discover -s player/native/tests -p "test_bundle_*.py"`
 to check the Windows and Linux worker loops, compression and type trees.
 `test_shader_library.py` in the same folder needs them too. It checks which of the
 game's shaders are collected for the graphics driver. `test_shader_build.py

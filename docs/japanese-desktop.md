@@ -135,14 +135,14 @@ For a full native Linux build, set `install` to the extracted JP player,
 prepared Bunker checkout. Use the [Linux toolchain](../BUILDING.md).
 
 ```sh
-python3 build/linux_player/build_game_assembly.py \
+python3 player/linux/build_game_assembly.py \
   --lib "$install/data/native/libil2cpp.so" --unity "$unity" --bunker "$bunker" \
   --toolchain build-output/linux-tools --heads game/jp/heads-il2cpp.txt \
   --out build-output/linux-jp-assembly --shards build-output/linux-jp-shards
 ```
 
 Use that `GameAssembly.so` and the same JP installation with
-`build/linux_player/stage.py`. Follow the [runtime packaging steps](linux-web-builder.md)
+`player/linux/stage.py`. Follow the [runtime packaging steps](linux-web-builder.md)
 with the JP `game-plan.json`. The packer checks the assembly region and
 writes `linux-jp-release.json`. For the release sequence and local site
 checks, see [Publishing the JP desktop files](../release/README.md#japanese-desktop-files).

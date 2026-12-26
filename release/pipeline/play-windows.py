@@ -32,7 +32,7 @@ os.environ.update(REINCOMP_BENCH_PROFILE='release-'+reg+'-'+salt,
 #  - a small message dialog (the two download confirmations): its positive button is pressed;
 #  - Mama's Login Bonus, which waits for a finger anywhere: its own Skip closes it.
 LOGIN_BONUS='Dark.View.HeadUpDisplay.LoginBonus.LoginBonusPresenter'
-sys.path.insert(0,str(R/'reincomp/build/native_player'))
+sys.path.insert(0,str(R/'reincomp/player/native'))
 from automate import Player
 hook=Player(qa/'automation.txt')
 os.environ['REINCOMP_AUTOMATION']=str(hook.file)

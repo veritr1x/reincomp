@@ -63,7 +63,7 @@ def editor():
 
 
 def sources():
-    native = "build/native_player/"
+    native = "player/native/"
     tests = native + "tests/"
     paths = {"LICENSE", "build/mod_kit.py", "build/mod_pack.py", "build/mod_examples.py",
              "build/mod_mesh.py", "build/mod_server.py", "docs/portable-campaigns.md",

@@ -16,9 +16,9 @@ The cost sits in three places:
 
 ## How the boundary works today
 
-- `GameAssembly` is a thin adapter. It exports the `il2cpp_*` functions the player imports and forwards each one into the translated game runtime (`build/linux_player/api.S`, `build/linux_player/game_assembly.cpp`, `build/native_player/runtime-adapter.cpp`).
-- The player registers every internal call by name through `il2cpp_add_internal_call`. The adapter looks the name up in a signature table and returns a bridge from the ARM64 calling convention to the host one (`build/native_player/engine-calls.cpp:421`, `build/linux_player/engine_bridge.cpp:49`).
-- The signature table is `build/native_player/abi-2019.4.29f1/engine-calls.inc`. `generate_abi.py` derives it from the player's registration code and the mangled names in the matching PDB (`engine_signatures.py`). Linux reuses the Windows table and ignores its addresses (`engine_bridge.cpp:17`).
+- `GameAssembly` is a thin adapter. It exports the `il2cpp_*` functions the player imports and forwards each one into the translated game runtime (`player/linux/api.S`, `player/linux/game_assembly.cpp`, `player/native/runtime-adapter.cpp`).
+- The player registers every internal call by name through `il2cpp_add_internal_call`. The adapter looks the name up in a signature table and returns a bridge from the ARM64 calling convention to the host one (`player/native/engine-calls.cpp:421`, `player/linux/engine_bridge.cpp:49`).
+- The signature table is `player/native/abi-2019.4.29f1/engine-calls.inc`. `generate_abi.py` derives it from the player's registration code and the mangled names in the matching PDB (`engine_signatures.py`). Linux reuses the Windows table and ignores its addresses (`engine_bridge.cpp:17`).
 - The game's own Android engine `libunity.so` is also translated. In the desktop players it serves only the `AndroidJNI` internal calls (`abi-2019.4.29f1/original-android-jni.inc`).
 
 ## Dependency table
@@ -46,9 +46,9 @@ The cost sits in three places:
 | 19 | Collector thread scanning | 5 translated collector entry points and fixed globals (`native-gc.h:5-9`, `:75`) | address in the game image | Survives. Engine-independent. |
 | 20 | Liveness walkers | ARM code range `0x8257d5ac`-`0x8257dfa4` recompiled as a group (`liveness.py:9`) | address in the game image | Game side survives. The engine side is 4 `il2cpp_unity_liveness_*` exports under row 10. |
 | 21 | Game code patches | 11 in `game/patches.json`, 3 in `linux-patches.json`, 335 + 83 `GAME_PC` references in the two player folders | address in the game image | Survives. |
-| 22 | `build/native_player/*.patch` | 42 files | patches to Bunker sources | Survives. None touches the engine. |
+| 22 | `player/native/*.patch` | 42 files | patches to Bunker sources | Survives. None touches the engine. |
 | 23 | HDR output | import-table hook on `gdi32!SwapBuffers` in the player (`hdr-output.cpp:221-239`), GL and Vulkan paths | player import table and graphics API | Rewrite if the player is not on OpenGL. |
-| 24 | FSR 3.1 and DLSS | GL and Vulkan interop around camera and command-buffer calls (`fsr31-engine.h`, `build/linux_player/upscaler.cpp`) | name and graphics API | Rewrite if the player is not on OpenGL. |
+| 24 | FSR 3.1 and DLSS | GL and Vulkan interop around camera and command-buffer calls (`fsr31-engine.h`, `player/linux/upscaler.cpp`) | name and graphics API | Rewrite if the player is not on OpenGL. |
 | 25 | Launch flags | `-force-glcore45` on Windows (`launcher/display.go:178`), `-force-glcore` on Linux (`launcher/linux.go:450`) | graphics API | Depends on risk 1. |
 
 Reading the table: rows bound by name or by game-image address carry over. Rows bound by player address (7), by argument ABI (5, 9, 13), by `il2cpp` export set (10) and by data format (14, 16) are what break.

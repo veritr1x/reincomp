@@ -7,7 +7,7 @@ A portable ZIP can run one `gameProgram` while the player controls a field actor
 With Python 3.11+, the mod kit dependencies, Clang and wasm-ld on PATH, run this from the root of the checkout or creator kit.
 
 ```sh
-python build/native_player/tests/run_game_hooks.py --sample field-controls.zip
+python player/native/tests/run_game_hooks.py --sample field-controls.zip
 ```
 
 Import the ZIP in **Mods → External mods**, enable it and choose **Apply changes**. Walk into a playable field. Hold **LB + Up** on the controller or **Q + W** on a keyboard. On a phone, hold **Hold LB** and **Forward** with two fingers. The guest requests movement toward world +Z. Release either control to stop its movement. Disable the pack and apply to remove it. The controls share physical input with the game, so consider existing shortcuts when picking combinations.
@@ -89,7 +89,7 @@ Build the host's Rust static library with Cargo. On Windows use the GNU target a
 
 ```sh
 cargo build --manifest-path host/field_vm/Cargo.toml --locked --release
-python build/native_player/tests/run_game_hooks.py --vm host/field_vm/target/release/libreincomp_field.a
+python player/native/tests/run_game_hooks.py --vm host/field_vm/target/release/libreincomp_field.a
 ```
 
 The test uses the real interpreter with simulated Unity objects and runs both desktop and handheld code paths. Before distributing an actor-specific pack, check physical controls, overlay placement, the exact clips and renderers, and restoration after menus or scene changes on each intended game edition.

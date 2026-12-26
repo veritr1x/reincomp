@@ -113,7 +113,7 @@ An independent event also needs dates, sequence groups, quests, scenes, text and
 
 Start with a quest that has the interaction you want. Trace its sequence, schedule, battle, music and story map. Keep the installed resources that you want to reuse. Give your quest and its scenes unused IDs so the game can record a separate clear.
 
-The manager keeps quest, scene, battle and music indexes sorted for the client's lookups. Grouped tables allow repeated parent IDs. Each complete key must be unique. The following are common keys. See [the index definitions](../build/native_player/external_mods/tables.py) for every column, including the three-part deck and skill keys.
+The manager keeps quest, scene, battle and music indexes sorted for the client's lookups. Grouped tables allow repeated parent IDs. Each complete key must be unique. The following are common keys. See [the index definitions](../player/native/external_mods/tables.py) for every column, including the three-part deck and skill keys.
 
 | Table | Parent | Second column |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ A [portable field](portable-fields.md) can give a chapter an outbound field, a n
 3. Write the scene controller using [the portable field interface](portable-fields.md). Read input and options, set the camera, place actors, play cues and draw prompts. Call the next-scene operation when the player finishes a field. Keep a small checkpoint for position and interactions within a scene.
 4. Build the ZIP with [the field SDK](../sdk/field/build_field.py). Run `python build/mod_pack.py path/to/your.zip`. Try both endpoints, restart during each field, verify that retiring works and confirm that replaying does not grant a second first-clear reward.
 
-Run `python build/native_player/tests/test_fields.py` to check chapter ownership and the mapping of native battle scenes. For the optional comparison against your own archive, see [development checks](#development-checks).
+Run `python player/native/tests/test_fields.py` to check chapter ownership and the mapping of native battle scenes. For the optional comparison against your own archive, see [development checks](#development-checks).
 
 ## Replacing Unity assets
 
@@ -187,8 +187,8 @@ Declare the library filename under `native.windows` or `native.linux` in your ma
 
 ## Development checks
 
-Run `python build/native_player/tests/test_shared_packs.py` to check one archive against all four player configurations, including mobile removal and desktop-only dependencies. See [the portable guide](portable-mods.md) for the pack builder.
+Run `python player/native/tests/test_shared_packs.py` to check one archive against all four player configurations, including mobile removal and desktop-only dependencies. See [the portable guide](portable-mods.md) for the pack builder.
 
-Run `python build/native_player/tests/test_external_mods.py` with FastAPI, Jinja2, httpx, python-multipart and msgpack installed. `python recompiler/tests/runtime.py` tests the native interface, guest callbacks, mobile rendering and bundle paths using temporary fixtures. Run `go test ./...` in `launcher`. A new desktop player build is required to ship the host, launcher and packaged pages together. For local Windows builds add `--development` to the `build/portable.py` command in [BUILDING.md](../BUILDING.md) to allow a different package digest.
+Run `python player/native/tests/test_external_mods.py` with FastAPI, Jinja2, httpx, python-multipart and msgpack installed. `python recompiler/tests/runtime.py` tests the native interface, guest callbacks, mobile rendering and bundle paths using temporary fixtures. Run `go test ./...` in `launcher`. A new desktop player build is required to ship the host, launcher and packaged pages together. For local Windows builds add `--development` to the `build/portable.py` command in [BUILDING.md](../BUILDING.md) to allow a different package digest.
 
-To compare a local field against a clean Windows installation, put the player's `pods/app` and `pods/packages` on `PYTHONPATH`. Set `REINCOMP_TEST_MASTER` to the clean Global master and `REINCOMP_TEST_RECORD` to an external field ZIP that inserts its own records. Run `python build/native_player/tests/test_fields.py`. It compares the resulting indexes in memory on all four targets. This optional check supports insertions and phone-specific changes to the new quest scenes.
+To compare a local field against a clean Windows installation, put the player's `pods/app` and `pods/packages` on `PYTHONPATH`. Set `REINCOMP_TEST_MASTER` to the clean Global master and `REINCOMP_TEST_RECORD` to an external field ZIP that inserts its own records. Run `python player/native/tests/test_fields.py`. It compares the resulting indexes in memory on all four targets. This optional check supports insertions and phone-specific changes to the new quest scenes.

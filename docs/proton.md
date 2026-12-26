@@ -21,7 +21,7 @@ installed game.
    `2D` or `3D` to match the scene. Repeat from step 1 for the other scene.
 
 ```sh
-python3 build/native_player/tests/check_proton_gameplay.py 3D "/path/to/NieR Reincarnation/.bunker-player/game"
+python3 player/native/tests/check_proton_gameplay.py 3D "/path/to/NieR Reincarnation/.bunker-player/game"
 ```
 
 The checker reads the last two movement gestures, verifies the scene type and

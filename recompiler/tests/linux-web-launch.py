@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "build/linux_player/web_launch.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "player/linux/web_launch.py"
 
 
 class WebLaunchTest(unittest.TestCase):

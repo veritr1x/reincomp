@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-NATIVE = HERE/'native_player'
+NATIVE = HERE.parent/'player/native'
 WEB = ROOT/'recompiler/web'
 sys.path[:0] = [str(HERE), str(NATIVE)]
 import build as host_build

@@ -1,4 +1,4 @@
-#include "../../build/linux_player/desktop_input.h"
+#include "../../player/linux/desktop_input.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

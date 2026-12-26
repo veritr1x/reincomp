@@ -14,7 +14,7 @@ release therefore carries a `licenses/` folder with the texts named below.
 | gRPC C# native extension (Grpc.Core 2.26.0) | `grpc_csharp_ext.x64.dll` | Apache-2.0; it statically links BoringSSL, c-ares, zlib, upb and address_sorting | `licenses/grpc/`: gRPC's `LICENSE` and `NOTICE.txt` at tag v1.26.0, and the texts of those five at the commits that tag uses |
 | zlib (inflate only) | linked into the executable | zlib license | `zlib.h` |
 | Remill (headers and semantics) | linked into the executable | Apache-2.0 | Remill's `LICENSE` |
-| wasmi 2.0.6, SHA-2, Rust standard library and dependencies | linked into the local field player | Apache-2.0 and other licenses listed in the notices | [Field interpreter notices](build/native_player/external_mods/field-notices.txt), included in the packaged `external_mods` directory |
+| wasmi 2.0.6, SHA-2, Rust standard library and dependencies | linked into the local field player | Apache-2.0 and other licenses listed in the notices | [Field interpreter notices](player/native/external_mods/field-notices.txt), included in the packaged `external_mods` directory |
 | Lunar Tear server | `bunker-server.exe`, from Bunker's releases | see Bunker's `THIRD-PARTY.md` | Bunker |
 
 ## In this repository
@@ -107,7 +107,7 @@ the Windows executable.
 
 ## The Linux runtime's `webkit` folder
 
-`build/linux_player/bundle_webkit.py` makes it on Ubuntu 24.04; nothing in it comes from
+`player/linux/bundle_webkit.py` makes it on Ubuntu 24.04; nothing in it comes from
 the game. Every file is copied unchanged from an Ubuntu 24.04 package, except
 `libwebkit2gtk-4.1.so.0`, in which the folder WebKit starts its helper programs from is
 rewritten to one beside the library (same length, no other byte changes). The script
@@ -130,7 +130,7 @@ objects that `bunker-window` loads at run time, so a player can replace any of t
 | libjpeg-turbo, libpng, libwebp | `libjpeg.so.8`, `libpng16.so.16`, `libwebp*.so.*`, `libsharpyuv.so.0` | IJG and BSD-3-Clause; libpng license; BSD-3-Clause |
 | systemd libraries, util-linux libraries, elfutils, D-Bus, MIT Kerberos, libselinux, libseccomp, libcap, keyutils, e2fsprogs' libcom_err, xz, lz4, bzip2, PCRE2, Hyphen | `libsystemd.so.0`, `libudev.so.1`, `libmount.so.1`, `libblkid.so.1`, `libdw.so.1`, `libelf.so.1`, `libdbus-1.so.3`, `libkrb5*.so.*`, `libgssapi_krb5.so.2`, … | LGPL-2.1-or-later (systemd, util-linux, libseccomp, keyutils); LGPL-3.0-or-later or GPL-2.0-or-later (elfutils); AFL-2.1 or GPL-2.0-or-later (D-Bus); MIT (Kerberos, libcom_err); BSD-3-Clause or GPL-2.0 (libcap); GPL/LGPL/MPL tri-license (Hyphen); public domain, BSD or MIT for the rest |
 
-`bunker-window` itself (`build/linux_player/bunker_window/`) is this project's code. Its
+`bunker-window` itself (`player/linux/bunker_window/`) is this project's code. Its
 starter is linked statically with the GNU C Library (LGPL-2.1-or-later): it uses nothing
 but `libc.a`, and its source and build command (`build.sh`) are in this repository, which
 is what relinking it with another C library needs.

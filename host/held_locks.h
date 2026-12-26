@@ -5,7 +5,7 @@
 // inside one of these locks would keep it until the collection ends, and the
 // collector soon needs them itself. The count sits in a slot of the thread
 // block, where the collector can read another thread's.
-// build/native_player/lock-counting.h counts the C++ library's locks.
+// player/native/lock-counting.h counts the C++ library's locks.
 #include <windows.h>
 #include <cstdint>
 #ifndef __arm64ec__

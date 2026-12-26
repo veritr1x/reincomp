@@ -42,7 +42,7 @@ Include [program.h](../sdk/field/program.h) from one translation unit and finish
 
 [build_field.py](../sdk/field/build_field.py) provides `compile_field`, `system_files`, `archive`, `unpack` and `package`. The `RFS1` archive maps each ASCII resource name to a type and payload. Names are 1–63 bytes. Image payloads are PNGs. Sound payloads are mono signed 16-bit little-endian PCM at 24 kHz. Use `PANNED` for directional effects. The [archive reader](../host/fields/archive.h) shows the world, rig, joint, texture and motion formats.
 
-The player verifies only the shared Unity material and idle event map against the edition's [template fingerprints](../build/native_player/external_mods/field-assets.json). The level geometry, characters, program, music, images and story have their own content hashes calculated during import. Bunker writes an `RFI1` index with the chosen options, assets and scene bindings on Apply. Keep that generated index out of the ZIP.
+The player verifies only the shared Unity material and idle event map against the edition's [template fingerprints](../player/native/external_mods/field-assets.json). The level geometry, characters, program, music, images and story have their own content hashes calculated during import. Bunker writes an `RFI1` index with the chosen options, assets and scene bindings on Apply. Keep that generated index out of the ZIP.
 
 | Limit | Maximum |
 | --- | --- |

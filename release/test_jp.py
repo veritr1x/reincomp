@@ -12,7 +12,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "release"), str(ROOT / "build"), str(ROOT / "build/linux_player")]
+sys.path[:0] = [str(ROOT / "release"), str(ROOT / "build"), str(ROOT / "player/linux")]
 import desktop
 import desktop_release as kits
 import from_apk
@@ -136,7 +136,7 @@ class Guest(unittest.TestCase):
             for key, pc in mapping.items():
                 if "0x" + key in global_heads:
                     self.assertIn("0x" + pc, jp_heads, key)
-        for folder in ("host", "build/linux_player", "build/native_player"):
+        for folder in ("host", "player/linux", "player/native"):
             for path in (ROOT / folder).iterdir():
                 if path.suffix not in {".cpp", ".h", ".c"}:
                     continue

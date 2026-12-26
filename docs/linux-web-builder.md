@@ -126,7 +126,7 @@ server and shader builder. The shader builder needs a C++17 compiler and the
 OpenGL and X11 headers (`libgl-dev libx11-dev` on Ubuntu).
 `--game-plan` is the browser kit's `game-plan.json`, whose
 metadata patch an update applies. `--window` is the folder
-`build/linux_player/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
+`player/linux/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
 Build that folder from the same checkout every time. `webkit/SOURCE` records the
 code it was built from, and the packager stops when that is not this checkout's.
 `bunker_runtime.py` adds the same Bunker parts to an
@@ -138,9 +138,9 @@ to reuse a build cache, or `--without-upscalers` for a runtime without
 these optional dependencies.
 
 ```sh
-"$python_prefix/bin/python3" -m pip wheel -r build/linux_player/converter-requirements.txt \
-    -r build/linux_player/pods-requirements.txt -w "$wheels"
-python3 build/linux_player/web_runtime.py --stage "$tested_player" \
+"$python_prefix/bin/python3" -m pip wheel -r player/linux/converter-requirements.txt \
+    -r player/linux/pods-requirements.txt -w "$wheels"
+python3 player/linux/web_runtime.py --stage "$tested_player" \
     --assembly-sha256 "$tested_game_assembly_sha256" \
     --python-prefix "$python_prefix" --wheels "$wheels" --bunker "$bunker_checkout" \
     --game-plan "$browser_kit/game-plan.json" --window "$window_bundle" \

@@ -25,10 +25,10 @@ Use `python build/mod_kit.py ../creator-tools` to produce the [offline authoring
 
 ## Test a release against game data
 
-The [manager check](../build/native_player/tests/verify_gameplay.py) imports supplied ZIPs, applies each selection twice, disables it and checks that the master data and built-in preferences return to their original values. It uses a temporary profile, a local staged Bunker app and a copy of the supplied Global master. It does not start the game or approve native plugins.
+The [manager check](../player/native/tests/verify_gameplay.py) imports supplied ZIPs, applies each selection twice, disables it and checks that the master data and built-in preferences return to their original values. It uses a temporary profile, a local staged Bunker app and a copy of the supplied Global master. It does not start the game or approve native plugins.
 
 ```sh
-python build/native_player/tests/verify_gameplay.py --target windows --app /path/to/pods/app --packages /path/to/pods/packages --master /path/to/original-master.bin.e --revisions /path/to/assets/revisions --pack ../my-project.zip
+python player/native/tests/verify_gameplay.py --target windows --app /path/to/pods/app --packages /path/to/pods/packages --master /path/to/original-master.bin.e --revisions /path/to/assets/revisions --pack ../my-project.zip
 ```
 
 Run once per target. Use `--packs DIRECTORY` for a directory of individual data-only ZIPs, or repeat `--pack FILE` and add `--together` to check a load order and its dependencies. Test the result in the game as well.
@@ -67,7 +67,7 @@ Use a literal value, a compatible toggle or integer slider, or a select with a t
 
 ### Story casting
 
-`storyCharacter` sets a default for the six main roles. `storyCharacters` maps the ID of an existing role to a replacement, with zero keeping the original. The 25 role IDs are listed in [effects.py](../build/native_player/external_mods/effects.py). Use positive costume IDs or one of the three supported negative companion IDs. Replacements must exist in the selected edition. These settings reuse the game's models and Bunker's motion generation.
+`storyCharacter` sets a default for the six main roles. `storyCharacters` maps the ID of an existing role to a replacement, with zero keeping the original. The 25 role IDs are listed in [effects.py](../player/native/external_mods/effects.py). Use positive costume IDs or one of the three supported negative companion IDs. Replacements must exist in the selected edition. These settings reuse the game's models and Bunker's motion generation.
 
 ```json
 {
@@ -164,7 +164,7 @@ To publish, append `--output /path/to/standalone/data`. The compiler creates mis
 
 ## Which pull request features are portable?
 
-- [Bunker #28](https://github.com/veritr1x/bunker/pull/28) supplies the motion model for inertial camera profiles. The [credited MIT source](../build/native_player/external-inertia.h) is compiled into the player. A pack can expose the camera settings under its entry. [The comparison test](../build/native_player/tests/inertia-camera.c) drives the adapter and the reference integrator with the same simulated paths. The tests compare position, angles, steering, obstruction and recovery across 30, 60, 144 and 240 Hz. This bounds the comparison to synthetic inputs. Actual fields can have different colliders and timing.
+- [Bunker #28](https://github.com/veritr1x/bunker/pull/28) supplies the motion model for inertial camera profiles. The [credited MIT source](../player/native/external-inertia.h) is compiled into the player. A pack can expose the camera settings under its entry. [The comparison test](../player/native/tests/inertia-camera.c) drives the adapter and the reference integrator with the same simulated paths. The tests compare position, angles, steering, obstruction and recovery across 30, 60, 144 and 240 Hz. This bounds the comparison to synthetic inputs. Actual fields can have different colliders and timing.
 - [re[in]comp #26](https://github.com/veritr1x/reincomp/pull/26) and [Bunker #27](https://github.com/veritr1x/bunker/pull/27) cover remote play and standalone hosting. Operators can now load compatible gameplay ZIPs on the host. Connecting, choosing a network address and starting a server still belong to the launcher. It runs before a local game pack can be selected. Remote sessions do not import local clients' executable plugins.
 
 ### Language and font changes

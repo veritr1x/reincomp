@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Install).Path
 if (Test-Path -LiteralPath (Join-Path $root 'game/WindowsPlayer.exe')) {
-    & (Join-Path $PSScriptRoot 'native_player/measure-live.ps1') -Install $root -SampleWindows $SampleWindows -OutputPath $OutputPath -ThreadCpu:$ThreadCpu -OnMeasurementStart $OnMeasurementStart
+    & (Join-Path $PSScriptRoot '../player/native/measure-live.ps1') -Install $root -SampleWindows $SampleWindows -OutputPath $OutputPath -ThreadCpu:$ThreadCpu -OnMeasurementStart $OnMeasurementStart
     return
 }
 $gamePath = Join-Path $root 'game/bunker-game-bootstrap.exe'

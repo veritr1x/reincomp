@@ -95,7 +95,7 @@ playtest whether auto-run cancelling or any `TransitionGesturePan` needs B.
 
 ## Probe results (2026-12-18)
 
-Option A was built as a probe. `build/native_player/desktop-move.h` exports `DesktopPadMove`,
+Option A was built as a probe. `player/native/desktop-move.h` exports `DesktopPadMove`,
 and `desktop-input.h` calls it from the field when `REINCOMP_PAD_MOVE` is set. The probe ran in a
 copy of the cursor test install (Cage field), with a scripted stick (`REINCOMP_PAD_MOVE_SCRIPT=1`)
 standing in for a pad. Rebuild it with `python work/gamepad-move/build.py`. The logs are in
@@ -298,15 +298,15 @@ Still open:
 The native work (D-pad focus with A and B through the game's own handlers, Y's story skip, native stick
 movement, background play and the whole-file settings reader) now runs on Windows, Linux, Android and
 iOS from one copy of the code:
-- `build/native_player/pad-native.h`: the rules the Windows input layer used inline (menus, D-pad repeat
+- `player/native/pad-native.h`: the rules the Windows input layer used inline (menus, D-pad repeat
   at 360 ms then 110 ms, A and B ownership, parking the ring, the 3-frame hold when a pad connects, field
   and battle movement, the D-pad walking on the field, 2 quiet frames after a finger) as a
   platform-free `Router`. Windows (`desktop-input.h`), Linux (`play_controller.h`) and the phones
   (`mobile-pad.h`) all call it.
-- `build/native_player/pad-native-game.h`: compiles `desktop-skip.h`, `desktop-move.h` and
+- `player/native/pad-native-game.h`: compiles `desktop-skip.h`, `desktop-move.h` and
   `desktop-focus.h` for players that reach IL2CPP through a resolver (Linux, Android, iOS). Linux links it
-  through `build/linux_player/pad_native.cpp`.
-- `build/native_player/mobile-pad.h`: the phones' hand-over. Android's `PadInput.java` (UI thread) and
+  through `player/linux/pad_native.cpp`.
+- `player/native/mobile-pad.h`: the phones' hand-over. Android's `PadInput.java` (UI thread) and
   iOS's `LunarPad.m` post the pad and get back which buttons the game side owns and where to park the
   ring. The game side runs on Unity's thread from `real_time_frame()`. `build/prepare_mobile_mods.py`
   stages the shared movement code and Controller page in the pinned Bunker checkout.
@@ -349,7 +349,7 @@ Tested:
 ## Reproducing the trace
 
 The helper scripts are in the session scratchpad, and they reuse `ArmImage` from
-`build/native_player/generate_abi.py`:
+`player/native/generate_abi.py`:
 - `dump_types.py METADATA LIBIL2CPP REGEX [--fields]` prints classes with their fields, methods and ARM addresses.
 - `annotate.py` labels `llvm-objdump` output with method names.
 - `callers.py LIB ADDR...` finds every `BL` into the given methods.

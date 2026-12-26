@@ -13,7 +13,7 @@ for region in global;do
     cp "/prev/inputs/$region/libil2cpp.so" "$TOP/inputs/$region/"
     if [[ ! -s "$TOP/assembly-$region/GameAssembly.so" ]];then
     echo "Compiling $region $(date -u)"
-    nice -n 7 python -u build/linux_player/build_game_assembly.py --lib "$TOP/inputs/$region/libil2cpp.so" --unity "$TOP/unity" --bunker "$TOP/b" --toolchain "$TOP/linux-tools" --heads "$headfile" --out "$TOP/assembly-$region" --jobs 7 --scratch "$TOP/scratch-$region" --shards "$TOP/shards-$region" >"$h/linux-assembly-$region.log" 2>&1 || { tail -20 "$h/linux-assembly-$region.log" | cut -c1-205;exit 1;}
+    nice -n 7 python -u player/linux/build_game_assembly.py --lib "$TOP/inputs/$region/libil2cpp.so" --unity "$TOP/unity" --bunker "$TOP/b" --toolchain "$TOP/linux-tools" --heads "$headfile" --out "$TOP/assembly-$region" --jobs 7 --scratch "$TOP/scratch-$region" --shards "$TOP/shards-$region" >"$h/linux-assembly-$region.log" 2>&1 || { tail -20 "$h/linux-assembly-$region.log" | cut -c1-205;exit 1;}
     fi
     sha256sum "$TOP/assembly-$region/GameAssembly.so" |tee "$h/linux-assembly-$region.sha256"
 done

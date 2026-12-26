@@ -166,7 +166,7 @@ class Release:
         A release must never take a window from an earlier one: 1.3.0 to 1.9.1 did, and shipped
         without the controller fix their notes announced (issue 33).
         """
-        tests = 'build/linux_player/bunker_window/tests'
+        tests = 'player/linux/bunker_window/tests'
         out = self.run/'window'
         out.mkdir(exist_ok=True)
         for target in ('build', 'bare'):

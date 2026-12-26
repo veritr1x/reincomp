@@ -1,4 +1,4 @@
-#include "../../build/linux_player/posix_threads.h"
+#include "../../player/linux/posix_threads.h"
 #include <atomic>
 #include <cstdio>
 #include <thread>

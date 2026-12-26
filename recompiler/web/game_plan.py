@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / 'build'))
 import from_apk
 import game_regions
 import native_release
-sys.path.insert(0,str(ROOT/'build/native_player'))
+sys.path.insert(0,str(ROOT/'player/native'))
 from generate_abi import ArmImage
 from spring_methods import spring_entries
 

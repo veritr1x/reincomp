@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE/'native_player')]
+sys.path[:0] = [str(HERE), str(HERE.parent/'player/native')]
 from game_apk import complete_apk
 from generate_abi import generate
 from native_release import prepare_windows_pod_files

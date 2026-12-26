@@ -32,7 +32,7 @@ function Invoke-WithGamePreferences([scriptblock]$launch) {
     $source=(Resolve-Path -LiteralPath $PlayerPrefs).Path
     $snapshot=[IO.Path]::GetTempFileName()
     try {
-        & $PythonPath (Join-Path $PSScriptRoot 'native_player/checkpoint_prefs.py') $source $snapshot
+        & $PythonPath (Join-Path $PSScriptRoot '../player/native/checkpoint_prefs.py') $source $snapshot
         if ($LASTEXITCODE) { throw 'Could not read the Android Unity PlayerPrefs XML.' }
         & $launch $snapshot
     } finally {
@@ -83,7 +83,7 @@ if ($Install) {
     if ($PlayerPrefs -and !$PythonPath) { $PythonPath=(Resolve-Path -LiteralPath (Join-Path $Install 'pods/python/python.exe')).Path }
     Invoke-WithGamePreferences {
         param($snapshot)
-        & (Join-Path $PSScriptRoot 'native_player/run-installed.ps1') @options -PreferencesSnapshot $snapshot
+        & (Join-Path $PSScriptRoot '../player/native/run-installed.ps1') @options -PreferencesSnapshot $snapshot
     }
     return
 }
@@ -101,7 +101,7 @@ if ($NativePlayer) {
     if (!$env:REINCOMP_ASSET_PYTHON -and (Test-Path -LiteralPath $packages)) {
         $env:REINCOMP_ASSET_PYTHON = (Get-Content -LiteralPath $packages -Raw).Trim()
     }
-    $scripts = Join-Path $PSScriptRoot 'native_player'
+    $scripts = Join-Path $PSScriptRoot '../player/native'
     $prepare = Join-Path $scripts 'prepare-native-checkpoint.py'
     $runner = Join-Path $scripts 'test-native-checkpoint.py'
     if (!(Test-Path -LiteralPath (Join-Path $native 'runtime-player/WindowsPlayer.exe') -PathType Leaf)) {

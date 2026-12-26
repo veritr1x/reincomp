@@ -8,7 +8,7 @@ import sys
 import tempfile
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "native_player"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player/native"))
 import external_mods as library  # noqa: E402
 from external_mods import effects  # noqa: E402
 

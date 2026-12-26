@@ -124,7 +124,7 @@ extern "C" Memory *GAME_SUB(7042cab4)(State &,addr_t,Memory *);  // Unity core t
 
 #ifdef REINCOMP_EMBEDDED_PLAYER
 extern "C" bool NativePlayerSenderRoots(State *const *,size_t);
-extern "C" void NativeCollectorSleeps(); // build/native_player/native-gc.h
+extern "C" void NativeCollectorSleeps(); // player/native/native-gc.h
 #endif
 namespace {
 using namespace unity_image;

@@ -26,15 +26,15 @@ flags=(-std=c++17 -O2 -pthread -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-inclu
 "$out/test-mappings"
 "$cxx" "${flags[@]}" -Ihost recompiler/tests/linux-input.cpp -o "$out/test-input"
 "$out/test-input"
-"$cxx" "${flags[@]}" recompiler/tests/linux-field-timing.cpp build/linux_player/display_settings.cpp \
-    build/native_player/scene-shadows.cpp -o "$out/test-field-timing"
+"$cxx" "${flags[@]}" recompiler/tests/linux-field-timing.cpp player/linux/display_settings.cpp \
+    player/native/scene-shadows.cpp -o "$out/test-field-timing"
 "$out/test-field-timing"
-"$cxx" "${flags[@]}" build/native_player/tests/scene-shadows.cpp build/native_player/scene-shadows.cpp -o "$out/test-shadows"
+"$cxx" "${flags[@]}" player/native/tests/scene-shadows.cpp player/native/scene-shadows.cpp -o "$out/test-shadows"
 "$out/test-shadows"
 "$cxx" "${flags[@]}" -Ihost recompiler/tests/bunker-ports.cpp -o "$out/test-bunker-ports"
 "$out/test-bunker-ports"
 if [ "$#" -eq 5 ]; then
-    python3 build/linux_player/engine_calls.py --unity "$5" --out "$out/engine-calls.json"
+    python3 player/linux/engine_calls.py --unity "$5" --out "$out/engine-calls.json"
     transform=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["UnityEngine.Matrix4x4::TRS_Injected"])' "$out/engine-calls.json")
     printf '0x7091bce0\n' > "$out/matrix-head.txt"
     python3 recompiler/lift_all.py --lib "$(dirname "$1")/libunity.so" --bias 0x70000000 \

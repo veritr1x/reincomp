@@ -248,10 +248,10 @@ Give each combination of quest and slot one owner. A pack can declare 96 techniq
 Run these from an extracted creator kit or the repository. The final command needs a C and C++17 toolchain. On Windows pass `g++.exe` from MinGW.
 
 ```sh
-python build/native_player/tests/test_workshop.py
-python build/native_player/tests/test_mod_mesh.py
-python build/native_player/tests/test_mod_server.py
-python build/native_player/tests/test_workshop.py --compiler g++
+python player/native/tests/test_workshop.py
+python player/native/tests/test_mod_mesh.py
+python player/native/tests/test_mod_server.py
+python player/native/tests/test_workshop.py --compiler g++
 ```
 
 The native checks exercise saved choices, failed and repeated quest handoffs, actor movement, navigation, animated geometry, controller and touch actions, timers and camera motion. They generate temporary inputs and run without a project directory. For live data testing see [Gameplay packs](external-gameplay.md).

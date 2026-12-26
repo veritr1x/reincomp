@@ -3,7 +3,7 @@ from pathlib import Path
 top=Path(os.environ['TOP'])
 r=Path(os.environ['R'])
 d=top/'desk'
-sys.path[:0]=[str(d/'build'),str(d/'build/native_player')]
+sys.path[:0]=[str(d/'build'),str(d/'player/native')]
 from package_assets import stage
 from game_regions import PROFILES,digest
 for reg in sys.argv[1:]:

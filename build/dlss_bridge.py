@@ -3,7 +3,7 @@
 NVIDIA's Windows NGX library targets MSVC, so it cannot join the MinGW-built
 Fsr31.dll. This script fetches the pinned NGX headers and static library from
 NVIDIA's DLSS SDK, checks them against release.lock.json and compiles
-build/native_player/dlss-bridge.cpp with cl.exe. Run it from a Visual Studio
+player/native/dlss-bridge.cpp with cl.exe. Run it from a Visual Studio
 developer prompt (x64). The SDK files are downloaded, never committed: NVIDIA's
 licence allows them only inside a built application.
 
@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NATIVE = ROOT / 'build/native_player'
+NATIVE = ROOT / 'player/native'
 
 
 def sha256(path):

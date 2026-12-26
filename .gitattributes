@@ -10,24 +10,24 @@ launcher/*.go text eol=lf
 launcher/VERSION text eol=lf
 launcher/update_player.py text eol=lf
 launcher/go.mod text eol=lf
-build/native_player/*.go text eol=lf
-build/native_player/*.patch text eol=lf
-build/native_player/archive_3d/** text eol=lf
-build/native_player/timeline/** text eol=lf
-build/native_player/*.py text eol=lf
+player/native/*.go text eol=lf
+player/native/*.patch text eol=lf
+player/native/archive_3d/** text eol=lf
+player/native/timeline/** text eol=lf
+player/native/*.py text eol=lf
 build/mod_*.py text eol=lf
 sdk/**/*.py text eol=lf
 build/picturebook/** text eol=lf
-build/native_player/*.css text eol=lf
-build/native_player/*.html text eol=lf
-build/native_player/shader-bundles.txt text eol=lf
-build/native_player/external-mods.js text eol=lf
-build/native_player/external_mods/**/*.py text eol=lf
-build/native_player/external_mods/**/*.html text eol=lf
-build/native_player/external_mods/**/*.json text eol=lf
-build/native_player/external_mods/**/*.ogg binary
-build/native_player/desktop_shader.py text eol=crlf
-build/native_player/resource-setup.html -text
+player/native/*.css text eol=lf
+player/native/*.html text eol=lf
+player/native/shader-bundles.txt text eol=lf
+player/native/external-mods.js text eol=lf
+player/native/external_mods/**/*.py text eol=lf
+player/native/external_mods/**/*.html text eol=lf
+player/native/external_mods/**/*.json text eol=lf
+player/native/external_mods/**/*.ogg binary
+player/native/desktop_shader.py text eol=crlf
+player/native/resource-setup.html -text
 *.cpp text eol=lf
 *.h text eol=lf
 *.c text eol=lf

@@ -1,7 +1,7 @@
 from pathlib import Path
 import sys,xml.etree.ElementTree as ET,zipfile,base64
 r=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(r/'reincomp/build/native_player'))
+sys.path.insert(0,str(r/'reincomp/player/native'))
 from checkpoint_prefs import save_entries,text,WINDOW_KEYS
 reg,slot=sys.argv[1:]
 slot=Path(slot).resolve(strict=True)

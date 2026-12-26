@@ -11,7 +11,7 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
-NATIVE = HERE.parents[1]/'build/native_player'
+NATIVE = HERE.parents[1]/'player/native'
 
 
 def load(name, path):

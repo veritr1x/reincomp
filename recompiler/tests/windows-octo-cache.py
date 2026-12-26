@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "build/native_player"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "player/native"))
 import octo_cache
 from octo_cache import seed
 

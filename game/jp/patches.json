@@ -62,7 +62,7 @@
   {
     "address": "0x83021b5c",
     "bytes": "4f000014",
-    "why": "FollowPathController.StartFollowPath: branch over the block that formats an unused diagnostic string (b 0x83021c98). The path, threshold and IsFollowing flag are already committed and its result in x0 is overwritten at once. Patched here because RecalculatePath and ObeliskOnAccessPresenter.InternalReset reach the method by a tail branch, which does not consult guest overrides. Same edit as build/native_player/follow_path.py.",
+    "why": "FollowPathController.StartFollowPath: branch over the block that formats an unused diagnostic string (b 0x83021c98). The path, threshold and IsFollowing flag are already committed and its result in x0 is overwritten at once. Patched here because RecalculatePath and ObeliskOnAccessPresenter.InternalReset reach the method by a tail branch, which does not consult guest overrides. Same edit as player/native/follow_path.py.",
     "original": "c90d0290"
   }
 ]

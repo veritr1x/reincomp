@@ -27,7 +27,7 @@ PY
  if ! test -e "$dir/assets/assets/revisions";then ln -s /r/resources/revisions "$dir/assets/assets/revisions";fi
  if ! test -e "$dir/save/game.db";then cp /r/deps/menu-checkpoint.db "$dir/save/game.db";fi
 done
-PYTHONPATH=build:build/linux_player CGO_ENABLED=0 python - <<'PY'
+PYTHONPATH=build:player/linux CGO_ENABLED=0 python - <<'PY'
 from pathlib import Path as P
 import os,shutil
 from bunker_runtime import build_linux_server

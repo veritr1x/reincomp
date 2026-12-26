@@ -7,7 +7,7 @@
 #include <string_view>
 #include <thread>
 #include <unistd.h>
-#include "../../build/native_player/tests/mock-lighting.h"
+#include "../../player/native/tests/mock-lighting.h"
 
 void applyLinuxDisplay();
 

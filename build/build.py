@@ -86,7 +86,8 @@ def main():
              *[f'-I{(ROOT / name).as_posix()}' for name in INCLUDES], '-Wa,-mbig-obj']
     wraps = WRAPS
     if region == 'jp':
-        from native_player.generate_abi import jp_exports
+        sys.path.insert(0, str(ROOT / "player"))
+        from native.generate_abi import jp_exports
         jp_exports(a.apk, out / 'generated/jp-il2cpp-exports.inc')
         flags.append('-DREINCOMP_JP')
         mapping = game_regions.guest_addresses(region)

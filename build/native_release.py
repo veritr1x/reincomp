@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT/'build/native_player'
+NATIVE = ROOT/'player/native'
 PAGES = 'lunar_base/web'  # the Pod Programs pages in Bunker's Python app
 MASTER = '20240404193219.bin.e'
 MASTER_HASH = '60555788242de9a0580b0d86f6d109d67bd9cabd16d7bcda9b9a99745f270778'

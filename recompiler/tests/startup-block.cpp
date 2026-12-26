@@ -1,4 +1,4 @@
-#include "../../build/native_player/startup-block.h"
+#include "../../player/native/startup-block.h"
 #include <cassert>
 #include <random>
 
