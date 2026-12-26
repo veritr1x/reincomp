@@ -18,10 +18,10 @@ import native_release
 
 
 def verify(bunker, apps, masters, work):
-    tools = work / "android/tools"
+    tools = work / "android/tests"
     tools.mkdir(parents=True)
     for name in ("test_mods.py", "test_challenges.py", "test_challenges_live.py", "test_master_text_live.py"):
-        shutil.copyfile(bunker / "android/tools" / name, tools / name)
+        shutil.copyfile(bunker / "android/tests" / name, tools / name)
     server = (bunker / "server").resolve()
     settings = server / "internal/mods/mods.go"
     overlay = native_release.server_overlay(server, work)

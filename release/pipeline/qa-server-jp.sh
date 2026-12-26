@@ -5,7 +5,7 @@ export GOTOOLCHAIN=local GOMAXPROCS=4 GOWORK=off PYTHONDONTWRITEBYTECODE=1
 cd "$D"
 mkdir -p /build/@RUN@/qa-tools
 test -s /build/LICENSE.remill.txt
-patch="$B/android/app/src/main/python/patcher"
+patch="$B/app/patcher"
 for reg in jp;do
  f=20240404193219.bin.e
  [[ "$reg" == jp ]] && f=20240405123139.bin.e

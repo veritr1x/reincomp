@@ -33,7 +33,7 @@ def main():
     ap.add_argument('--loader', type=Path, required=True)
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args()
-    source = a.bunker / 'android/app/src/main/python'
+    source = a.bunker / 'app'
     if not (source / 'desktop_runtime.py').is_file() or not (source / PAGES).is_dir():
         sys.exit(f'{source} is not prepared: run scripts/prepare.py in the Bunker checkout')
     verify_bunker(a.bunker)

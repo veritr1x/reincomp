@@ -27,20 +27,19 @@ class DesktopAssets(unittest.TestCase):
 
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            main = Path("android/app/src/main")
-            files = (main / "cpp/desktop-move.h", main / "cpp/pad-native-game.h",
-                     main / "python/android_controller.py", main / "python/android_platforms.py",
+            files = (Path("native/desktop-move.h"), Path("native/pad-native-game.h"),
+                     Path("app/android_controller.py"), Path("app/android_platforms.py"),
                      Path("translations/bunker/en.json"))
             for path in files:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(Path(CHECKOUT) / path, root / path)
             for _ in range(2):
                 stage_mobile_movement(root)
-            cpp = root / main / "cpp"
+            cpp = root / "native"
             self.assertEqual((cpp / "desktop-move.h").read_bytes(),
                              (native_release.NATIVE / "desktop-move.h").read_bytes())
             self.assertIn("using desktop_move::configure;", (cpp / "pad-native-game.h").read_text())
-            controller = (root / main / "python/android_controller.py").read_text(encoding="utf-8")
+            controller = (root / "app/android_controller.py").read_text(encoding="utf-8")
             self.assertIn('DEFAULTS["native_movement"] = "on"', controller)
             labels = json.loads((root / "translations/bunker/en.json").read_bytes())
             self.assertIn("Enabled by default", labels["pods.controller.setting.native_movement_info"])
@@ -72,7 +71,7 @@ class DesktopAssets(unittest.TestCase):
         with TemporaryDirectory() as temp:
             work = Path(temp)
             app = work / "app"
-            shutil.copytree(Path(CHECKOUT) / "android/app/src/main/python", app)
+            shutil.copytree(Path(CHECKOUT) / "app", app)
             for _ in range(2):
                 native_release.prepare_desktop_app(app)
             self.assertTrue((app / "input_bindings.py").is_file())
@@ -86,7 +85,7 @@ class DesktopAssets(unittest.TestCase):
             for _ in range(2):
                 native_release.add_mod_pages(app)
             self.assertTrue((app / "bunker_http/static.py").is_file())
-            shared = Path(CHECKOUT) / "android/app/src/main/python"
+            shared = Path(CHECKOUT) / "app"
             for name in ("external_mods/game.py", "external_mods/bundles.py", "archive/draws.json",
                          "patcher/patch_masterdata.py", "patcher/master_digest.py", "japanese_campaigns.json"):
                 self.assertEqual((app / name).read_bytes(), (shared / name).read_bytes(), name)
@@ -130,7 +129,7 @@ class DesktopAssets(unittest.TestCase):
 
         with TemporaryDirectory() as temp, patch.dict(sys.modules), patch.object(sys, "path", sys.path.copy()):
             app = Path(temp) / "app"
-            shutil.copytree(Path(CHECKOUT) / "android/app/src/main/python", app)
+            shutil.copytree(Path(CHECKOUT) / "app", app)
             native_release.prepare_desktop_app(app)
             sys.path.insert(0, str(app))
             import android_controller
@@ -207,7 +206,7 @@ class BrowserChecks(unittest.TestCase):
         else:
             raise unittest.SkipTest("requires Chromium or Chrome")
         cls.addClassCleanup(cls.browser.close)
-        cls.app = Path(CHECKOUT) / "android/app/src/main/python"
+        cls.app = Path(CHECKOUT) / "app"
         cls.labels = json.loads((cls.app / "bunker_en.json").read_bytes())
 
 
@@ -276,7 +275,7 @@ class ModSelection(BrowserChecks):
         from jinja2 import Template
         with TemporaryDirectory() as temp:
             app = Path(temp) / "app"
-            shutil.copytree(Path(CHECKOUT) / "android/app/src/main/python", app)
+            shutil.copytree(Path(CHECKOUT) / "app", app)
             native_release.prepare_desktop_app(app)
             native_release.add_mod_pages(app)
             base = (app / "lunar_base/web/templates/base.html").read_text(encoding="utf-8")
@@ -325,7 +324,7 @@ class LauncherPolling(BrowserChecks):
     def setUpClass(cls):
         super().setUpClass()
         from native.resource_setup import render_page
-        cls.html = render_page(Path(CHECKOUT) / "android/app/src/main/python", "test", "test")
+        cls.html = render_page(Path(CHECKOUT) / "app", "test", "test")
 
     def setUp(self):
         page = self.page = self.browser.new_page()

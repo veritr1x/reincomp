@@ -1,6 +1,6 @@
-diff --git a/android/app/src/main/cpp/controller_actions.c b/android/app/src/main/cpp/controller_actions.c
---- a/android/app/src/main/cpp/controller_actions.c
-+++ b/android/app/src/main/cpp/controller_actions.c
+diff --git a/native/controller_actions.c b/native/controller_actions.c
+--- a/native/controller_actions.c
++++ b/native/controller_actions.c
 @@ -10,6 +10,19 @@
  #include <time.h>
  #ifdef __ANDROID__
@@ -47,10 +47,10 @@ diff --git a/android/app/src/main/cpp/controller_actions.c b/android/app/src/mai
              button = real_time_pad(button);
              if (button == PAD_BTN_NONE) continue;
          }
-diff --git a/android/app/src/main/cpp/mobile_bindings.h b/android/app/src/main/cpp/mobile_bindings.h
+diff --git a/native/mobile_bindings.h b/native/mobile_bindings.h
 new file mode 100644
 --- /dev/null
-+++ b/android/app/src/main/cpp/mobile_bindings.h
++++ b/native/mobile_bindings.h
 @@ -0,0 +1,123 @@
 +#pragma once
 +#include "control_bindings.h"

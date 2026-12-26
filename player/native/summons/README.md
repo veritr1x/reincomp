@@ -38,7 +38,7 @@ Use the prepared Bunker app and Go source, the original masters and the same Pyt
 ```sh
 python -B player/native/summons/verify.py \
   --server /path/to/bunker/server \
-  --app /path/to/bunker/android/app/src/main/python \
+  --app /path/to/bunker/app \
   --master /path/to/20240404193219.bin.e \
   --jp /path/to/20240405123139.bin.e \
   --packages /path/to/pods/packages

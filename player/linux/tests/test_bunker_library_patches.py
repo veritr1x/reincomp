@@ -27,7 +27,7 @@ class BunkerLibraryPatchesTest(unittest.TestCase):
     def setUpClass(cls):
         from build_game_assembly import BUNKER_MODULES, patch_bunker_library
         cls.original = Path(os.environ["REINCOMP_TEST_IL2CPP"]).read_bytes()
-        cls.mobile = Path(os.environ["REINCOMP_TEST_BUNKER"]) / "android/app/src/main/cpp"
+        cls.mobile = Path(os.environ["REINCOMP_TEST_BUNKER"]) / "native"
         cls.modules = BUNKER_MODULES
         with tempfile.TemporaryDirectory() as work:
             cls.patched = patch_bunker_library(cls.original, os.environ["REINCOMP_TEST_BUNKER"], Path(work))

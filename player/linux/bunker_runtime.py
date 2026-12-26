@@ -77,7 +77,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     go = go or shutil.which("go")
     if not go:
         raise ValueError("Install Go or provide --go to compile the server, launcher and Archive helper")
-    source = bunker / "android/app/src/main/python"
+    source = bunker / "app"
     server = bunker / "server"
     if not (source / "desktop_runtime.py").is_file() or not (source / PAGES).is_dir() or not (server / "gen/proto/gacha.pb.go").is_file():
         raise ValueError(f"{bunker} is not prepared: run scripts/prepare.py in the Bunker checkout")

@@ -521,7 +521,7 @@ For a local Bunker UI build, run `python3 scripts/prepare.py` and
 with `--bunker` to the Windows player build or the Linux runtime builder.
 The prepared checkout needs `server/gen/proto/gacha.pb.go`,
 `server/mobile/overview.go` and the shared Pod Programs and Archive files
-under `android/app/src/main/python/`. Rebuild the host, Archive helper,
+under `app/`. Rebuild the host, Archive helper,
 server and Pod Programs together. The default build still uses the release
 in `bunker.lock.json`.
 

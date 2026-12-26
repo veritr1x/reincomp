@@ -88,7 +88,7 @@ with a link map beside it.
 
 Compile the Bunker modules as `player/native/compile_player.py` lists
 them, each with
-`arm64ec-w64-mingw32-gcc -x c -std=gnu11 -O2 -I<bunker>/android/app/src/main/cpp`
+`arm64ec-w64-mingw32-gcc -x c -std=gnu11 -O2 -I<bunker>/native`
 (add `-I<work>` for the adapted copies in `<work>`). Then link the adapter
 with the x64 build's flags and these differences:
 
@@ -99,7 +99,7 @@ with the x64 build's flags and these differences:
   would otherwise answer for the ARM64EC code.
 
 ```powershell
-<mingw>/bin/arm64ec-w64-mingw32-g++ <flags> -DREINCOMP_VIEW_REVISION=1 -DREINCOMP_BUNKER_MODULES -DREINCOMP_NOTICE_DOTS -I<work> -I<bunker>/android/app/src/main/cpp -Wl,--image-base,0x2da8e0000 -static -shared <work>/runtime-adapter.generated.cpp player/native/hdr-output.cpp player/native/scene-shadows.cpp <modules> host/bunker_view.cpp -lc++ <builtins-aarch64.a> <work>/field-vm/x86_64-pc-windows-gnu/release/libreincomp_field.a -lbcrypt -lws2_32 -luserenv -lntdll -lkernel32 -lsynchronization -lpthread -lole32 -luuid -lcomctl32 -lopengl32 -lgdi32 -ldxgi -ld3d11 -ldcomp -o GameAssembly.dll
+<mingw>/bin/arm64ec-w64-mingw32-g++ <flags> -DREINCOMP_VIEW_REVISION=1 -DREINCOMP_BUNKER_MODULES -DREINCOMP_NOTICE_DOTS -I<work> -I<bunker>/native -Wl,--image-base,0x2da8e0000 -static -shared <work>/runtime-adapter.generated.cpp player/native/hdr-output.cpp player/native/scene-shadows.cpp <modules> host/bunker_view.cpp -lc++ <builtins-aarch64.a> <work>/field-vm/x86_64-pc-windows-gnu/release/libreincomp_field.a -lbcrypt -lws2_32 -luserenv -lntdll -lkernel32 -lsynchronization -lpthread -lole32 -luuid -lcomctl32 -lopengl32 -lgdi32 -ldxgi -ld3d11 -ldcomp -o GameAssembly.dll
 ```
 
 `<flags>` are those of step 1's `runtime-host.cpp` command.

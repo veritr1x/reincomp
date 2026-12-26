@@ -143,7 +143,7 @@ def archive_server_source(a, bunker, work, go):
 
 def patch_runtime_library(image, bunker, work, cxx, region='global'):
     """Apply Bunker's regional fixes to the input of the recompiler."""
-    mobile = bunker/'android/app/src/main/cpp'
+    mobile = bunker/'native'
     helper = work/'bunker-library-patches.dll'
     cc = cxx.with_name(cxx.name.replace('g++','gcc'))
     run(cc, '-std=c11','-O2','-shared','-static','-I'+str(mobile),
@@ -248,7 +248,7 @@ def prepare_windows_pod_files(pods, bunker, offline=False):
     # the previous release's app stays.
     app = pods/'app'
     shutil.rmtree(app, ignore_errors=True)
-    shutil.copytree(bunker/'android/app/src/main/python', app, ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
+    shutil.copytree(bunker/'app', app, ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
     prepare_desktop_app(app)
     version = pods/'VERSION'
     with version.open('rb') as stream:

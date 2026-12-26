@@ -12,7 +12,7 @@ import unittest
 NATIVE = Path(__file__).resolve().parents[1]
 ROOT = NATIVE.parents[1]
 BUNKER = Path(os.environ.get("BUNKER_CHECKOUT", ROOT.parent / "bunker")).resolve()
-SOURCE = BUNKER / "android/app/src/main/python"
+SOURCE = BUNKER / "app"
 SERVER = BUNKER / "server"
 sys.path.insert(0, str(ROOT / "build"))
 import native_release as release
@@ -24,7 +24,7 @@ class Viewer(unittest.TestCase):
     def test_mobile_stages_sources_before_regenerating(self):
         with tempfile.TemporaryDirectory() as temp:
             tree = Path(temp)
-            app = tree / "android/app/src/main/python"
+            app = tree / "app"
             web = tree / "overlays/python/web"
             assets = tree / "overlays/server/mobile/unityasset"
             shutil.copytree(SOURCE / "archive", app / "archive")
@@ -47,7 +47,7 @@ class Viewer(unittest.TestCase):
             release.prepare_desktop_app(app)
             self.assertEqual((app / "lunar_base/web/static/js/content.js").read_text("utf-8").count("window.BunkerTimeline("), 1)
             env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (app, app / "tools"))))
-            subprocess.run([sys.executable, "-B", str(BUNKER / "android/tools/test_archive_studio.py")],
+            subprocess.run([sys.executable, "-B", str(BUNKER / "android/tests/test_archive_studio.py")],
                            check=True, env=env, cwd=temp)
 
     @unittest.skipUnless(shutil.which("go") and (SERVER / "mobile/unityasset").exists(),

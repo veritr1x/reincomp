@@ -42,7 +42,7 @@ def assemble(a):
     put(a.plan/'spring_group.entries')
     with tempfile.TemporaryDirectory() as scratch:
         app = Path(scratch) / 'app'
-        shutil.copytree(a.bunker/'android/app/src/main/python', app, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(a.bunker/'app', app, ignore=shutil.ignore_patterns('__pycache__'))
         prepare_content(app)
         put(app/'patcher/patch_masterdata.py')
     for name in ('game-plan.json','heads-il2cpp.txt','heads-unity.txt'):put(a.plan/name)

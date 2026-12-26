@@ -359,7 +359,7 @@ def verify(args, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
-    parser.add_argument("--app", type=Path, required=True, help="prepared android/app/src/main/python or desktop pods/app")
+    parser.add_argument("--app", type=Path, required=True, help="prepared app or desktop pods/app")
     parser.add_argument("--master", type=Path, required=True, help="unpatched Global master")
     parser.add_argument("--jp", type=Path, help="unpatched Japanese master for the regional checks")
     parser.add_argument("--packages", type=Path, help="optional directory of Bunker Python dependencies")

@@ -176,13 +176,13 @@ BODY = r'''
 
 def mock_scene(bunker):
     """WORLD of Bunker's own test, read without running that file: it needs pytest."""
-    source = (bunker / "android/tools/test_controller_frame.py").read_text(encoding="utf-8")
+    source = (bunker / "android/tests/test_controller_frame.py").read_text(encoding="utf-8")
     return next(ast.literal_eval(node.value) for node in ast.parse(source).body
                 if isinstance(node, ast.Assign) and node.targets[0].id == "WORLD")
 
 
 def main(bunker):
-    core = bunker / "android/app/src/main/cpp"
+    core = bunker / "native"
     world = mock_scene(bunker)
     instrument = world.replace("static int kinds;", CLOCK + "\nstatic int kinds;")
     instrument = instrument.replace("const char *name = m->pointer;", "++calls; const char *name = m->pointer;")

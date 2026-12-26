@@ -11,9 +11,8 @@ from native_release import (NATIVE, PAGES, add_mod_pages, controller_patch, prep
 
 def stage_mobile_movement(bunker):
     """Android and iOS build the same movement code from Bunker's cpp directory."""
-    main = bunker / "android/app/src/main"
-    prepare_native_movement(main / "python", bunker / "translations/bunker/en.json")
-    cpp = main / "cpp"
+    prepare_native_movement(bunker / "app", bunker / "translations/bunker/en.json")
+    cpp = bunker / "native"
     bridge = cpp / "pad-native-game.h"
     source = bridge.read_text(encoding="utf-8")
     if "using desktop_move::configure;" not in source:
@@ -24,7 +23,7 @@ def stage_mobile_movement(bunker):
 
 def stage_mobile_archive(bunker):
     """Update both phone builds at their source and flag generated files that need a refresh."""
-    app = bunker / "android/app/src/main/python"
+    app = bunker / "app"
     overlays = bunker / "overlays"
     prepare_archive_3d(app)
     require_shared(app, "archive/static/programme.js")
@@ -41,10 +40,9 @@ def stage_mobile_archive(bunker):
 
 def prepare(bunker):
     verify_bunker(bunker)
-    main = bunker / "android/app/src/main"
-    app = main / "python"
-    require_shared(main, "cpp/external-program.h", "cpp/host/fields/game_vm.h", "cpp/mobile-pad.h",
-                   "cpp/in_game_filter.h", "python/external_mods/bundles.py")
+    app = bunker / "app"
+    require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/mobile-pad.h",
+                   "native/in_game_filter.h", "app/external_mods/bundles.py")
     if stage_mobile_archive(bunker):
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)
     stage_mobile_movement(bunker)

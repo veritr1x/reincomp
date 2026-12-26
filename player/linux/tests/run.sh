@@ -4,7 +4,7 @@
 # BUNKER is the pinned Bunker checkout (its controller_rules.c is part of the player).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-core=${1:?usage: run.sh BUNKER}/android/app/src/main/cpp
+core=${1:?usage: run.sh BUNKER}/native
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 python3 -B "$here/test_archive_movie.py"
