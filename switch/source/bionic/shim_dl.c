@@ -20,6 +20,8 @@
 #include "rd_menu.h"           /* rd_menu_icall_table */
 #include "egl.h"
 #include "rd_gcload.h"          /* rd_gcload_wrap */
+#include "config.h"
+#include "rd_platform.h"        /* rd_now_ns */
 
 
 // ---------------------------------------------------------------------------
@@ -33,6 +35,25 @@ void *dlopen_fake(const char *name, int flags) {
 }
 int dlclose_fake(void *h) { (void)h; return 0; }
 const char *dlerror_fake(void) { return NULL; }
+/* config.txt debug_load: the liveness walks (UnloadUnusedAssets), timed. The walk from one
+ * root runs once per root, so those are summed and logged with the next walk from statics. */
+static void (*real_liveness_statics)(void *state);
+static void (*real_liveness_root)(void *root, void *state);
+static uint64_t g_root_ns; static unsigned g_root_calls;
+static void timed_liveness_statics(void *state) {
+  const uint64_t t0 = rd_now_ns();
+  real_liveness_statics(state);
+  const uint64_t ns = rd_now_ns() - t0;
+  debugPrintf("[liveness] from statics %.2f ms; from roots %.2f ms in %u walks since the last\n",
+              (double)ns / 1e6, (double)g_root_ns / 1e6, g_root_calls);
+  g_root_ns = 0; g_root_calls = 0;
+}
+static void timed_liveness_root(void *root, void *state) {
+  const uint64_t t0 = rd_now_ns();
+  real_liveness_root(root, state);
+  g_root_ns += rd_now_ns() - t0; g_root_calls++;
+}
+
 void *dlsym_fake(void *handle, const char *symbol) {
   (void)handle;
   if (!symbol) return NULL;
@@ -55,6 +76,13 @@ void *dlsym_fake(void *handle, const char *symbol) {
   if (p && !strcmp(symbol, "il2cpp_gc_collect")) {
     debugPrintf("[gc] dlsym(il2cpp_gc_collect) -> collect with the GC on for it\n");
     return rd_gcload_wrap(p);
+  }
+  /* debug_load: how long the engine's "which assets are still used" walks take */
+  if (p && config.debug_load && !strcmp(symbol, "il2cpp_unity_liveness_calculation_from_statics")) {
+    real_liveness_statics = p; return (void *)timed_liveness_statics;
+  }
+  if (p && config.debug_load && !strcmp(symbol, "il2cpp_unity_liveness_calculation_from_root")) {
+    real_liveness_root = p; return (void *)timed_liveness_root;
   }
   if (p) return nier_server_wrap_export(symbol, p);   /* nier_nx: gRPC channel targets */
   /* 2) one of our libc/GLES/EGL shims (the engine dlopen()s libGLESv2.so etc.

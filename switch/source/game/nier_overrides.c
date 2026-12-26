@@ -10,6 +10,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include <stdio.h>
+#include <string.h>
 #include "nier_overrides.h"
 #include "so_util.h"
 #include "util.h"
@@ -83,6 +85,43 @@ static int install_purchase_patches(uintptr_t base) {
   return 1;
 }
 
+/* Two speed patches of the Linux player (build/linux_player/linux-patches.json; addresses
+ * there are these RVAs plus the host's 0x80000000 load base). Each is applied only if its
+ * site still holds the code of the pinned 3.7.1 global build, on its own.
+ *  - Field navigation: FollowPathController.StartFollowPath skips the block that boxes the
+ *    path's numbers and formats every point as text for a string nobody reads.
+ *  - Liveness walk: when the engine works out which assets are still used
+ *    (UnloadUnusedAssets), each object's reference bitmap is walked by its set bits (CLZ)
+ *    instead of testing all 62; same order, the visitor call at its original address.
+ * A file named no-speed-patches in the game folder leaves both out, to compare. */
+static const uint32_t FOLLOW_WAS[] = { 0xf0021089u }, FOLLOW_NOW[] = { 0x1400004fu };
+static const uint32_t LIVENESS_WAS[] = {
+  0x320017f6u, 0x927ff908u, 0xf9400515u, 0x320003f7u, 0x9ad622e8u, 0xea15011fu, 0x54000080u,
+  0xf9400280u, 0xaa1303e1u, 0x940000a5u, 0xd10006d6u, 0xf10006dfu, 0x91002294u, 0x54fffee1u,
+};
+static const uint32_t LIVENESS_NOW[] = {
+  0xd2f00017u, 0x927ff908u, 0xf9400515u, 0x927ef6b5u, 0xb4000135u, 0xdac012b6u, 0xd503201fu,
+  0xf8767a80u, 0xaa1303e1u, 0x940000a5u, 0x9ad626e8u, 0x8a2802b5u, 0xb5ffff35u, 0xeb1f03ffu,
+};
+_Static_assert(sizeof LIVENESS_WAS == sizeof LIVENESS_NOW, "the liveness patch keeps its length");
+
+static void install_speed_patches(uintptr_t base) {
+  static const struct { uint32_t rva; const uint32_t *was, *now; size_t bytes; const char *name; } sites[] = {
+    { 0x30cfe74, FOLLOW_WAS, FOLLOW_NOW, sizeof FOLLOW_WAS, "field navigation" },
+    { 0x257d730, LIVENESS_WAS, LIVENESS_NOW, sizeof LIVENESS_WAS, "liveness walk" },
+  };
+  FILE *off = fopen("sdmc:/switch/nier_nx/no-speed-patches", "rb");
+  if (off) { fclose(off); debugPrintf("[patch] speed patches left out (no-speed-patches)\n"); return; }
+  for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++) {
+    void *at = (void *)(base + sites[i].rva);
+    if (memcmp(at, sites[i].was, sites[i].bytes) != 0)
+      debugPrintf("[patch] %s: not the pinned code at +0x%x; left as it is\n", sites[i].name, sites[i].rva);
+    else if (so_patch_code(at, sites[i].now, sites[i].bytes) != 0)
+      debugPrintf("[patch] %s: could not be written\n", sites[i].name);
+    else debugPrintf("[patch] %s: applied\n", sites[i].name);
+  }
+}
+
 static int install_sdk_stand_ins(uintptr_t base) {
   static const struct { uint32_t rva, first; } expect[] = {
     { RVA_ATTEST_LISTENER_CTOR, 0xf81d0ff5u }, { RVA_ATTEST, 0xa9bc5ff8u },
@@ -130,5 +169,6 @@ int nier_install_overrides(uintptr_t il2cpp_base, int *total) {
   }
   if (!install_sdk_stand_ins(il2cpp_base)) debugPrintf("[patch] attestation stand-ins not applied\n");
   if (!install_purchase_patches(il2cpp_base)) debugPrintf("[patch] purchase patches not applied\n");
+  install_speed_patches(il2cpp_base);
   return done;
 }
