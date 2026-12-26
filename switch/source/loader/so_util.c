@@ -589,6 +589,5 @@ int so_patch_code(void *dst, const void *src, size_t len) {
   virtmemLock(); if (rv) virtmemRemoveReservation(rv); virtmemUnlock();
   armDCacheFlush(dst, len);
   armICacheInvalidate(dst, len);
-  debugPrintf("[patch] ok %p (%zu bytes)\n", dst, len);
   return 0;
 }

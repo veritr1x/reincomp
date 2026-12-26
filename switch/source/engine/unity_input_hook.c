@@ -123,6 +123,19 @@ void nx_input_hook_synth(int down, float x, float y) {
 }
 
 void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
+#ifdef NIER_EMU
+  /* nier_nx bring-up: with the file "autotap" in the game folder, a finger taps the centre of
+   * the screen for 4 frames every 90, to answer "does this screen wait for a tap". */
+  { static int probed, on; static unsigned f;
+    if (!probed) { probed = 1; FILE *t = fopen("sdmc:/switch/nier_nx/autotap", "rb"); if (t) { on = 1; fclose(t); }
+                   debugPrintf("[input] automatic taps: %s\n", on ? "on" : "off"); }
+    if (on) {
+      const unsigned ph = f++ % 90;
+      if (ph == 0) { g_synth_down = 1; g_synth = (NxTouchIn){ NX_SYNTH_TOUCH_ID, screen_width * 0.5f, screen_height * 0.5f };
+                     debugPrintf("[input] automatic tap at %.0f,%.0f\n", g_synth.x, g_synth.y); }
+      else if (ph == 4) g_synth_down = 0;
+    } }
+#endif
   NxTouchIn with_synth[NX_MAX_TOUCH];
   const NxTouchIn *in = in_real;
   if (g_synth_down && n >= 0 && n < NX_MAX_TOUCH) {  /* the synthetic finger joins the real ones */

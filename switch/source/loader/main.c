@@ -16,6 +16,9 @@
 #include <dirent.h>
 #include <SDL2/SDL.h>
 
+#include "nier_overrides.h"
+#include "nier_symdump.h"
+#include "nier_probe.h"
 #include "config.h"
 #include "rd_il2cpp.h"
 #include "rd_platform.h"
@@ -52,6 +55,7 @@ volatile int      g_rd_in_frame = 0;
 #include "rd_loadprof_hook.h"
 #include "rd_thrstat_hook.h"
 
+int g_nier_frame;   /* frame counter for the bring-up probes */
 so_module main_mod, unity_mod, il2cpp_mod;
 
 /* Strong override of nx_crash_handler.c's weak stub: name addresses that fall inside
@@ -258,6 +262,14 @@ static void boot_load_modules(void) {
     int n = rd_install_engine_patches((uintptr_t)unity_mod.load_virtbase, &total);
     debugPrintf("[boot] engine patches applied: %d/%d\n", n, total);
   }
+  {
+    int total = 0;
+    int n = nier_install_overrides((uintptr_t)il2cpp_mod.load_virtbase, &total);
+    debugPrintf("[boot] game overrides applied: %d/%d\n", n, total);
+  }
+#ifdef NIER_EMU
+  nier_probes_install((uintptr_t)il2cpp_mod.load_virtbase, il2cpp_mod.load_size);
+#endif
 }
 
 /* Runs the libraries' constructors (with the main thread's bionic TLS installed). */
@@ -425,6 +437,11 @@ static void run_main_loop(void) {
     }
     if (frame < RD_LOG_FIRST_FRAMES || (frame % RD_LOG_FRAME_EVERY) == 0) debugPrintf("[boot] frame %d rendered\n", frame);
     if (frame == 1) debugPrintf("[input] UnityEngine.Input icalls replaced: %d\n", rd_icall_applied());
+#ifdef NIER_EMU
+    g_nier_frame = frame;
+    nier_probes_frame();
+    if (frame == 300) nier_symdump((uintptr_t)il2cpp_mod.load_virtbase, il2cpp_mod.load_size, il2cpp_sym, &il2cpp_mod);
+#endif
     if (frame == 1 || (frame > 0 && (frame % RD_CLOCK_LOG_FRAMES) == 0)) rd_log_clocks(frame == 1 ? "start" : "running");
     if ((frame % RD_DRIVE_RETRY_FRAMES) == 0) {
       rd_drive_try_install();

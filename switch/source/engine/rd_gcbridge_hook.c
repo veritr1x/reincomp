@@ -79,17 +79,49 @@ static struct { pthread_t pth; Handle h; uint64_t entry; } g_gc_paused[GC_MAX_PA
 static int g_gc_npaused = 0;
 static unsigned g_gc_stops = 0, g_gc_fallbacks = 0, g_gc_logged = 0;
 
+#define GC_LOCK_WAIT_TRIES 100
+#define GC_LOCK_WAIT_NS    500000ull          /* 0.5 ms: 50 ms at most per thread */
+#define A64_SVC_ARBITRATE_LOCK 0xD4000341u    /* svc #0x1a */
+/* 1 if the instruction at pc is the svcArbitrateLock call (pc inside the loader image). */
+static int gc_is_arbitrate_lock(uint64_t pc) {
+  const uintptr_t lo = (uintptr_t)&svcArbitrateLock, a = (uintptr_t)pc;
+  if (a < lo || a >= lo + 16 || (a & 3)) return 0;   /* only libnx's own stub is read */
+  return *(const volatile uint32_t *)a == A64_SVC_ARBITRATE_LOCK;
+}
+
 /* Pauses thread t (never the calling thread), reads its registers and publishes them on its
  * stack as Boehm's suspend handler would (rd_gc_emulate_suspend); returns 1 if t is now
  * stopped, 0 if it could not be paused. */
 static int gc_pause_and_publish(pthread_t t, uint64_t entry, uint64_t stop) {
   Handle h = diag_handle_for_pthread(t);
   if (!h || h == threadGetCurHandle() || g_gc_npaused >= GC_MAX_PAUSED) return 0;
-  if (R_FAILED(svcSetThreadActivity(h, ThreadActivity_Paused))) return 0;
+  /* nier_nx: a thread is not left paused while it waits for a mutex in the kernel
+   * (svcArbitrateLock). If the owner, which may be a thread the collector does not stop, hands
+   * the mutex over during the pause, the paused thread owns it without running; in Ryujinx it
+   * then never ran again and every thread that wanted the mutex (the log's, in the runs seen)
+   * waited for good. Such a thread is let go and paused again a moment later. A mutex the
+   * collector itself holds stays held for the whole stop, so after the deadline the thread is
+   * kept paused where it is: no hand-over can reach it. */
   ThreadContext ctx;
-  if (R_FAILED(svcGetThreadContext3(&ctx, h))) {
+  int lock_waits = 0;
+  for (;;) {
+    if (R_FAILED(svcSetThreadActivity(h, ThreadActivity_Paused))) return 0;
+    if (R_FAILED(svcGetThreadContext3(&ctx, h))) {
+      svcSetThreadActivity(h, ThreadActivity_Runnable);
+      return 0;
+    }
+    const uint64_t pc = ctx.pc.x;
+    const int in_lock = gc_is_arbitrate_lock(pc) || gc_is_arbitrate_lock(pc - 4);
+    if (!in_lock || lock_waits >= GC_LOCK_WAIT_TRIES) break;
+    lock_waits++;
     svcSetThreadActivity(h, ThreadActivity_Runnable);
-    return 0;
+    svcSleepThread(GC_LOCK_WAIT_NS);
+  }
+  if (lock_waits) {
+    static int logged;
+    if (logged < 8) { logged++;
+      debugPrintf(RD_LOG_TAG_GC " thread was waiting for a mutex: paused after %d retr%s%s\n", lock_waits,
+                  lock_waits == 1 ? "y" : "ies", lock_waits >= GC_LOCK_WAIT_TRIES ? " (still waiting, kept)" : ""); }
   }
   uint64_t regs[RD_GC_NREGS];
   for (int i = 0; i < RD_GC_NGPRS; i++) regs[i] = ctx.cpu_gprs[i].x;

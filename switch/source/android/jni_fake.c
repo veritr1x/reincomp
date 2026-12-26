@@ -39,9 +39,30 @@ static void log_app_upcall(const FakeID *id) {
 /* Call<Object>Method: classes with real behaviour go to unity_jni.c, a few generic cases
  * (Bundle meta-data, String.getBytes) are answered here, everything else by the framework
  * answers (act_object). */
+static void trace_lookup(const char *kind, const char *a, const char *b, const char *c);
+
+/* nier_nx: C# AndroidJavaObject calls look their methods up through
+ * ReflectionHelper.getMethodID/getFieldID(Class, name, signature, isStatic) and turn the
+ * result into an id with FromReflectedMethod/Field. The "reflected" object handed back is the
+ * id itself, so such a call reaches the same answers as a native GetMethodID one; before, every
+ * reflected call was Method.invoke()V and answered null or "" (Octo's getFilesDir path). */
+static int is_reflect_lookup(const FakeID *id) {
+  return name_has(id->cls, "ReflectionHelper") &&
+         (!strcmp(id->name, "getMethodID") || !strcmp(id->name, "getFieldID"));
+}
+static void *reflect_lookup(const FakeID *id, void *cls, void *jname, void *jsig) {
+  const char *n = jni_string_utf(jname), *g = jni_string_utf(jsig);
+  trace_lookup(id->name[3] == 'M' ? "reflected method" : "reflected field", class_name_of(cls), n ? n : "", g ? g : "");
+  return get_id(class_name_of(cls), n ? n : "", g ? g : "");
+}
+
 static void *dispatch_object(void *recv, const FakeID *id, va_list va) {
   if (!id) return NULL;
   log_app_upcall(id);
+  if (is_reflect_lookup(id)) {
+    void *c = va_arg(va, void *), *n = va_arg(va, void *), *g = va_arg(va, void *);
+    return reflect_lookup(id, c, n, g);
+  }
   /* Manifest meta-data, see dispatch_int. */
   if (name_has(id->cls, "os/Bundle") && (!strcmp(id->name, "getString") || !strcmp(id->name, "get"))) {
     const char *k = jni_string_utf(va_arg(va, void *));
@@ -140,7 +161,13 @@ static void *j_FindClass(void *env, const char *name) {
 }
 static void *j_GetObjectClass(void *env, void *obj) {
   (void)env;
-  (void)obj;
+  /* nier_nx: the two kinds of object C# code asks paths from keep their class, so the
+   * reflected getFilesDir()/getAbsolutePath() find the Context and File answers. */
+  if (obj && *(uint32_t *)obj == TAG_OBJECT) {
+    const char *l = ((const FakeObject *)obj)->label;
+    if (!strcmp(l, "android/app/Activity") || !strcmp(l, "Context")) return intern_class("android/content/Context");
+    if (!strcmp(l, "File") || !strcmp(l, "java/io/File")) return intern_class("java/io/File");
+  }
   return intern_class("java/lang/Object");
 }
 static void *j_GetMethodID(void *env, void *cls, const char *name, const char *sig) {
@@ -256,6 +283,8 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   // va_list-less forward below, so pull it directly. FMOD's OpenSL output reads
   // PROPERTY_OUTPUT_FRAMES_PER_BUFFER through this "A" path; without the key it
   // got "" -> framesPerBuffer 0 -> FMOD error 60.
+  if (a && is_reflect_lookup(id))
+    return reflect_lookup(id, ((void *const *)a)[0], ((void *const *)a)[1], ((void *const *)a)[2]);
   if (a && name_has(id->name, "getProperty"))
     return getproperty_value(jni_string_utf(((void *const *)a)[0]));
   if (a && name_has(id->cls, "net/Uri") && (name_has(id->name, "encode") || name_has(id->name, "decode")))
@@ -345,6 +374,30 @@ static juint j_GetStringLength(void *env, void *jstr) {
   return utf16_len(obj_str(jstr));
 }
 
+/* nier_nx: GetStringChars / ReleaseStringChars. C# code (AndroidJavaObject.Call<string>) reads
+ * every Java string through these; unimplemented, each such string was null (Octo's files
+ * directory, the device locale). Returns a malloc'd UTF-16 copy (surrogate pairs above the BMP),
+ * zero-terminated, freed by the release. */
+static uint16_t *j_GetStringChars(void *env, void *jstr, uint8_t *is_copy) {
+  (void)env;
+  const unsigned char *s = (const unsigned char *)obj_str(jstr);
+  uint16_t *out = malloc((strlen((const char *)s) + 1) * sizeof *out);
+  if (!out) return NULL;
+  size_t o = 0;
+  while (*s) {
+    uint32_t c = *s++; int more = 0;
+    if (c >= 0xF0) { c &= 0x07; more = 3; } else if (c >= 0xE0) { c &= 0x0F; more = 2; }
+    else if (c >= 0xC0) { c &= 0x1F; more = 1; }
+    while (more-- > 0 && (*s & 0xC0) == 0x80) c = (c << 6) | (*s++ & 0x3F);
+    if (c >= 0x10000) { c -= 0x10000; out[o++] = (uint16_t)(0xD800 | (c >> 10)); out[o++] = (uint16_t)(0xDC00 | (c & 0x3FF)); }
+    else out[o++] = (uint16_t)c;
+  }
+  out[o] = 0;
+  if (is_copy) *is_copy = 1;
+  return out;
+}
+static void j_ReleaseStringChars(void *env, void *jstr, uint16_t *chars) { (void)env; (void)jstr; free(chars); }
+
 // --- arrays -----------------------------------------------------------------
 
 static juint j_GetArrayLength(void *env, void *arr) {
@@ -430,9 +483,13 @@ static float j_GetFloatField(void *env, void *obj, void *fid) {
 // up and be stored; if such a proxy callback is ever actually invoked it routes
 // through act_* and no-ops, which is the right behaviour for our stubbed events.
 static void *j_FromReflectedMethod(void *env, void *m) {
-  (void)env; (void)m; return get_id("java/lang/reflect/Method", "invoke", "()V"); }
+  (void)env;
+  if (m && *(uint32_t *)m == TAG_ID) return m;      /* from reflect_lookup: the id itself */
+  return get_id("java/lang/reflect/Method", "invoke", "()V"); }
 static void *j_FromReflectedField(void *env, void *f) {
-  (void)env; (void)f; return get_id("java/lang/reflect/Field", "field", "()V"); }
+  (void)env;
+  if (f && *(uint32_t *)f == TAG_ID) return f;
+  return get_id("java/lang/reflect/Field", "field", "()V"); }
 static void *j_ToReflectedMethod(void *env, void *cls, void *mid, juint isStatic) {
   (void)env; (void)cls; (void)isStatic; return mid ? mid : jni_make_object("java/lang/reflect/Method"); }
 static void *j_ToReflectedField(void *env, void *cls, void *fid, juint isStatic) {
@@ -616,6 +673,8 @@ void jni_init(void) {
   env_table[152] = (void *)j_GetFloatField;          // GetStaticFloatField
   env_table[163] = (void *)j_NewString;
   env_table[164] = (void *)j_GetStringLength;
+  env_table[165] = (void *)j_GetStringChars;
+  env_table[166] = (void *)j_ReleaseStringChars;
   env_table[167] = (void *)j_NewStringUTF;
   env_table[168] = (void *)j_GetStringUTFLength;
   env_table[169] = (void *)j_GetStringUTFChars;

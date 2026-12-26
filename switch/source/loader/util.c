@@ -66,11 +66,10 @@ int debugPrintf(char *text, ...) {
     } else {
       va_start(list, text); vfprintf(g_log_f, text, list); va_end(list);
     }
-#ifdef NIER_EMU
-    fflush(g_log_f);   /* emulator runs: every line lands, so a hang shows where */
-#else
+    /* nier_nx: no flush per line, also in emulator builds. It made this lock the busiest one
+     * in the process, and a thread paused for a collection while it waits here never ran
+     * again in Ryujinx (see gc_pause_and_publish). The clock thread flushes about once a second. */
     if (rd_log_urgent(line)) fflush(g_log_f);
-#endif
   }
   mutexUnlock(&g_log_lock);
 #else
