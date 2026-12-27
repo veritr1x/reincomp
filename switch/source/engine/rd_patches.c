@@ -9,6 +9,7 @@
  * output -- were keyed to Bad Piggies offsets, never applied to Real Drift and were removed.) */
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <switch.h>
@@ -202,6 +203,27 @@ static int install_il2cpp_copy_once(uintptr_t ub) {
 extern int rd_install_material_lookup(uintptr_t ub);
 #ifdef NIER_EMU
 extern int rd_install_mesh_stream(uintptr_t ub);
+extern int rd_install_transform_changes(uintptr_t ub);
+extern int rd_install_transform_visit(uintptr_t ub);
+
+/* On a two-core guest Unity normally performs all portal culling in one
+ * job. Its existing parallel path accepts up to 16 slices. Give one to
+ * the worker and one to the main thread. Keep the single-job path for
+ * zero workers and for views with explicit visibility data. */
+static int install_portal_jobs(uintptr_t ub) {
+  rd_image image;
+  if (rd_image_from_module(&unity_mod, &image) || image.vaddr ||
+      image.nwords * 4 != RD_UNITY_TEXT_SIZE || unity_mod.load_size <= 0x123db38)
+    return 0;
+  void *select_jobs = (void *)(ub + RD_UNITY_VALUE(0x536a30, 0x536af4));
+  if (crc32(0, select_jobs, 0x44) != 0xdfe98c9c) return 0;
+  uint32_t code[7];
+  memcpy(code, select_jobs, sizeof code);
+  code[0] = 0x7100001f;  /* cmp w0, #0 */
+  code[6] = 0x52800056;  /* mov w22, #2 */
+  return !so_patch_code(select_jobs, code, sizeof code);
+}
+
 
 /* The player normally sleeps and then spins until its Android deadline.
  * In the 60 Hz emulator mode EGL already paces each presentation. Remove
@@ -223,6 +245,9 @@ static const struct { const char *name; int (*install)(uintptr_t unity_base); } 
   { "Material property lookup", rd_install_material_lookup },
 #ifdef NIER_EMU
   { "Mesh particle streams", rd_install_mesh_stream },
+  { "Transform hierarchy scans", rd_install_transform_changes },
+  { "Transform subtree visits", rd_install_transform_visit },
+  { "Two portal culling jobs", install_portal_jobs },
   { "60 Hz presentation clock", install_present_clock },
 #endif
   { "Choreographer SDK gate", install_choreographer_sdk_gate },
