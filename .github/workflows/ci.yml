@@ -247,6 +247,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Keep the files Bunker owns unchanged
+        run: python3 build/bunker_shared.py
       - name: Keep external projects out of the player repository
         run: |
           python3 - <<'PY'

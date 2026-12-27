@@ -488,6 +488,11 @@ the release in `bunker.lock.json`, after its `scripts/prepare.py`. The DLL is
 the x64 one in Microsoft's Microsoft.Web.WebView2 NuGet package. The Python
 packages come from PyPI.
 
+Bunker owns the files listed in `bunker.shared.json`, which both projects
+compile. Change them in Bunker and bring them here with
+`python3 build/bunker_shared.py --bunker /path/to/bunker`; CI refuses a copy
+that was changed here.
+
 Windows and Linux build from the Bunker commit in `bunker.lock.json`. Set
 `BUNKER_CHECKOUT` to a matching checkout or place it beside re[in]comp as
 `bunker`. For an unpublished commit or a local Bunker UI build, run
