@@ -35,10 +35,23 @@ static Lookup engine[2];
 static const uint8_t *volatile *missing;
 static const uint8_t *zero;
 
-static inline __attribute__((always_inline)) int index_for(const Props *p, const int k, uint32_t id) {
+static inline __attribute__((always_inline)) int index_for(const Props *p, const int k, uint32_t id,
+                                                           int source) {
   if (!p->length) return -1;
   int i = p->ranges[k], end = p->ranges[k + 1];
   const uint32_t *q = p->keys;
+#ifdef NIER_EMU
+  /* Unity's material dictionaries have unique keys within a type.
+   * Draws sharing a shader often put that key at the same index. The
+   * hint may be stale or collide, so validate both bounds and the live
+   * ID. Never retain the source, data pointer or value across draws. */
+  static _Thread_local uint16_t last[4][256];
+  uint16_t *hint = &last[source * 2 + k - 4][id & 255];
+  int candidate = *hint;
+  if (candidate >= i && candidate < end && q[candidate] == id) return candidate;
+#else
+  (void)source;
+#endif
   uint32x4_t test = vdupq_n_u32(id);
   for (; i + 16 <= end; i += 16) {
     uint32x4_t a = vceqq_u32(test, vld1q_u32(q + i)), b = vceqq_u32(test, vld1q_u32(q + i + 4));
@@ -47,17 +60,22 @@ static inline __attribute__((always_inline)) int index_for(const Props *p, const
     if (vgetq_lane_u64(r, 0) | vgetq_lane_u64(r, 1)) break;
   }
   for (; i < end; i++)
-    if (q[i] == id) return i;
+    if (q[i] == id) {
+#ifdef NIER_EMU
+      *hint = (uint16_t)i;
+#endif
+      return i;
+    }
   return -1;
 }
 static inline __attribute__((always_inline)) Value query(const Props *a, const Props *b, uint32_t id,
                                                          int kind) {
   if (id >> 30) return engine[kind](a, b, id);
-  int i = index_for(a, kind + 4, id);
+  int i = index_for(a, kind + 4, id, 0);
   unsigned from = 0;
   if (i < 0) {
     from = 1;
-    i = index_for(b, kind + 4, id);
+    i = index_for(b, kind + 4, id, 1);
   }
   Value val;
   if (i < 0)
@@ -117,6 +135,41 @@ static inline __attribute__((always_inline)) Value builtin(const uint8_t *base, 
 _Static_assert(sizeof(Parameter) == 20 && offsetof(Packet, size) == 16 &&
                    offsetof(Packet, capacity) == 24 && offsetof(Sources, track) == 16,
                "Unexpected shader parameter layout");
+
+/* Unity's per-draw vector packet. Validate all IDs, array lengths and the
+ * current thread's available values before choosing the fixed layout. */
+static int nx_light_vectors(const Parameter *key, uint8_t *dst) {
+  static const _Alignas(16)
+      uint8_t slots[15] = {74, 73, 72, 71, 70, 69, 68, 67, 66, 100, 47, 116, 115, 37, 64};
+  unsigned changed = 0;
+#pragma GCC unroll 15
+  for (int i = 0; i < 15; ++i) {
+    changed |= key[i].id ^ (UINT32_C(0x40000000) + slots[i]);
+    changed |= key[i].count ^ (i == 11 ? 2u : 0u);
+  }
+  if (changed) return 0;
+  const uint8_t *base = builtin_base();
+  if (!base || !*builtin_types) return 0;
+  const uint16_t *sizes;
+  memcpy(&sizes, *builtin_types + 96, sizeof sizes);
+  if (!sizes) return 0;
+  unsigned short_value = 0;
+#pragma GCC unroll 15
+  for (int i = 0; i < 15; ++i) short_value |= sizes[slots[i]] < (1u + (i == 11));
+  if (short_value) return 0;
+  const uint8_t *vectors = base + 0xd90;
+#pragma GCC unroll 15
+  for (int i = 0; i < 15; ++i) {
+    uint32_t header = i | ((1u + (i == 11)) << 16);
+    size_t at = i * 20 + (i > 11 ? 16 : 0);
+    memcpy(dst + at, &header, 4);
+    memcpy(dst + at + 4, vectors + slots[i] * 16, i == 11 ? 32 : 16);
+  }
+  uint32_t term = 0xffff;
+  memcpy(dst + 316, &term, 4);
+  return 1;
+}
+
 static void write_packet(Parameter **params, unsigned scalars, unsigned vectors, unsigned matrices,
                          Packet *dest, const Sources *src) {
   if (src->track || scalars > 64 || vectors > 64 || matrices > 16 || !dest->data) goto fallback;
@@ -126,6 +179,10 @@ static void write_packet(Parameter **params, unsigned scalars, unsigned vectors,
   if (start > room || room - start < 4) goto fallback;
   uint8_t *data = dest->data + start;
   size_t budget = room - start;
+  if (!scalars && vectors == 15 && !matrices && budget >= 320 && nx_light_vectors(key, data)) {
+    dest->size = start + 320;
+    return;
+  }
   uint8_t *dst = data;
   const uint8_t *builtins = NULL;
   for (size_t i = 0; i < count; i++) {
