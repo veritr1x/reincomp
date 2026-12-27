@@ -99,7 +99,7 @@ static void web_settings(void) {
  * the panel. An old page cannot replace a new one after a close/reopen. */
 static CondVar browser_ready;
 static unsigned opening;
-static int closing, refreshed;
+static int closing, refreshed, player_saved;
 static char request_path[512];
 static unsigned request_id;
 typedef struct {
@@ -121,8 +121,14 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     if (!buffer || length < 12 + TEXT_CAP) return -22;
     unsigned char *dst = buffer;
     mutexLock(&input.lock);
-    while (!request_id && !opening && !closing && !refreshed && input.head == input.tail && !input.wheel)
+    while (!request_id && !opening && !closing && !refreshed && !player_saved &&
+           input.head == input.tail && !input.wheel)
       condvarWait(&browser_ready, &input.lock);
+    if (player_saved) {
+      player_saved = 0;
+      mutexUnlock(&input.lock);
+      return 6;
+    }
     if (refreshed) {
       refreshed = 0;
       mutexUnlock(&input.lock);
@@ -174,9 +180,10 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     nier_page_loaded(session, frame != NULL);
     return 0;
   }
-  if (op == 7) {
+  if (op == 7 || op == 8) {
     mutexLock(&input.lock);
-    refreshed = 1;
+    if (op == 7) refreshed = 1;
+    else player_saved = 1;
     condvarWakeOne(&browser_ready);
     mutexUnlock(&input.lock);
     return 0;

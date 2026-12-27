@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/go-webengine/engine"
+	"lunar-tear/server/internal/service"
 	"lunar-tear/server/mobile"
 )
 
@@ -52,6 +53,12 @@ type browser struct {
 	focus                    int
 	stack                    []string
 	loading                  chan *browser
+	playerChanged            bool
+}
+
+func init() {
+	// Coalesce updates without rendering or reading the database on the RPC thread.
+	service.SwitchPlayerSaved = func() { exchange(8, 0, nil) }
 }
 
 func exchange(op int, id uint32, data []byte) int {
@@ -132,9 +139,10 @@ func (b *browser) refresh() {
 // play. Repaint it off the event loop, even if the panel closes or is
 // opened again while Bunker is preparing the local artwork.
 func (b *browser) refreshAsync() {
-	if b.loading != nil || (b.home != nil && b.revision() == b.stamp) {
+	if b.loading != nil || (!b.playerChanged && b.home != nil && b.revision() == b.stamp) {
 		return
 	}
+	b.playerChanged = false
 	updates := make(chan *browser, 1)
 	b.loading = updates
 	snapshot := &browser{data: b.data, assets: b.assets, dark: b.dark}
@@ -156,6 +164,11 @@ func (b *browser) acceptUpdate() {
 	}
 	ready := <-b.loading
 	b.loading = nil
+	if b.playerChanged {
+		// Another name was committed while the previous page was rendering.
+		b.refreshAsync()
+		return
+	}
 	if ready.home == nil {
 		return
 	}
@@ -191,6 +204,11 @@ func (b *browser) event(kind int, p []byte) {
 		}
 	}()
 	id := binary.LittleEndian.Uint32(p)
+	if kind == 6 {
+		b.playerChanged = true
+		b.refreshAsync()
+		return
+	}
 	if kind == 5 {
 		b.acceptUpdate()
 		return

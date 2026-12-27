@@ -97,3 +97,24 @@ func TestEmbeddedLicenses(t *testing.T) {
 		}
 	}
 }
+func TestNameSavedDuringRender(t *testing.T) {
+	initial := &page{}
+	previous := make(chan *browser, 1)
+	ui := &browser{data: t.TempDir(), assets: t.TempDir(), home: initial, loading: previous}
+	ui.stamp = ui.revision()
+	var event [packetSize]byte
+	ui.event(6, event[:])
+	ui.event(6, event[:])
+	if !ui.playerChanged || ui.loading != previous {
+		t.Fatal("name changes must coalesce while a render is in flight")
+	}
+	previous <- &browser{home: &page{}}
+	ui.event(5, event[:])
+	if ui.playerChanged || ui.loading == nil || ui.loading == previous || ui.home != initial {
+		t.Fatal("stale overview replaced the page or a matching file stamp hid the new player")
+	}
+	ui.acceptUpdate()
+	if ui.loading != nil || ui.home == initial {
+		t.Fatal("replacement page was not published")
+	}
+}
