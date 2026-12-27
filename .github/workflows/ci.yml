@@ -19,8 +19,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Test Windows updater browser handoff
-        run: python launcher/test_update_player.py
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.8"
@@ -36,39 +34,21 @@ jobs:
         run: python recompiler/tests/windows-octo-cache.py
       - name: Test the player package emblem check
         run: python recompiler/tests/player-emblem.py
-      - name: Test the release tool
-        run: python release/test_desktop.py
-      - name: Check that a stale Linux Bunker window is refused
-        run: python player/linux/tests/test_bunker_window.py
-      - name: Check JP and Global desktop profiles
-        run: python release/test_jp.py
-      - name: Test RecompLauncher regional setup
-        run: python release/test_recomplauncher.py
-      - name: Test split downloads of the game
-        run: python release/test_game_apk.py
-      - name: Test External Mods, Display and version resources
+      # Every test_*.py in the repository: a new one runs without being listed here (build/run_tests.py).
+      # The Display page's settings are those of the pinned Bunker, so its tests read that checkout.
+      - name: Python tests
         run: |
           python -m pip install -q fastapi jinja2 httpx python-multipart msgpack "pydantic>=1.10.17,<3"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $suites = @(
-            "external_mods", "gameplay_packs", "workshop", "mod_mesh", "mod_server",
-            "shared_packs", "fields", "picturebook", "display_dlss", "version_resource"
-          )
-          foreach ($suite in $suites) {
-            python "player/native/tests/test_$suite.py"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          python build/mod_kit.py "$env:RUNNER_TEMP/creator-kit"
-      # Its settings are those of the pinned Bunker.
-      - name: Test the Display page
-        run: |
           $pin = (Get-Content bunker.lock.json -Raw | ConvertFrom-Json).bunker
           git init -q "$env:RUNNER_TEMP/bunker"
           git -C "$env:RUNNER_TEMP/bunker" fetch -q --depth=1 $pin.repository $pin.commit
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git -C "$env:RUNNER_TEMP/bunker" checkout -q FETCH_HEAD
           $env:BUNKER_CHECKOUT = "$env:RUNNER_TEMP/bunker"
-          python player/native/tests/test_display_renderer.py
+          python build/run_tests.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python build/mod_kit.py "$env:RUNNER_TEMP/creator-kit"
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
@@ -99,13 +79,9 @@ jobs:
           & $compiler --version
           python recompiler/tests/runtime.py $compiler
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python player/native/tests/test_workshop.py --compiler $compiler
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python player/native/tests/test_picturebook.py --compiler $compiler
+          python build/run_tests.py --compiler $compiler
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python recompiler/tests/windows.py $compiler
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python player/native/tests/test_shader_build.py --compiler $compiler
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
 
@@ -168,24 +144,16 @@ jobs:
       - run: python3 -m compileall -q build recompiler sdk
       - run: python3 recompiler/tests/runtime.py
       - run: python3 recompiler/tests/linux-web-launch.py
-      - name: Test RecompLauncher regional setup
-        run: python3 release/test_recomplauncher.py
-      - name: Test split downloads of the game
-        run: python3 release/test_game_apk.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Test portable campaign and battle rules
+      # Every test_*.py in the repository: a new one runs without being listed here (build/run_tests.py).
+      - name: Python tests
         run: |
-          python3 -m pip install -q "pydantic>=1.10.17,<3" msgpack
-          python3 player/native/tests/test_workshop.py
-          python3 player/native/tests/test_mod_mesh.py
-          python3 player/native/tests/test_mod_server.py
-          python3 player/native/tests/test_fields.py
-          python3 player/native/tests/test_picturebook.py
+          python3 -m pip install -q "pydantic>=1.10.17,<3" msgpack -r player/linux/converter-requirements.txt
+          python3 build/run_tests.py
+          python3 build/run_tests.py --compiler g++
           python3 build/mod_kit.py "$RUNNER_TEMP/creator-kit"
-          python3 player/native/tests/test_workshop.py --compiler g++
-          python3 player/native/tests/test_picturebook.py --compiler g++
       - name: Test portable fields, touch controls and the mobile renderer
         run: |
           cargo test --locked --release --manifest-path host/field_vm/Cargo.toml
@@ -208,11 +176,6 @@ jobs:
           g++ -std=c++17 -O2 player/native/tests/hdr-vulkan.cpp -lGL -lX11 -ldl -o hdr-vulkan
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./hdr-vulkan
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 player/native/tests/test_shader_build.py --compiler g++
-      - name: Test the collecting of the game's shaders
-        run: |
-          python3 -m pip install -q -r player/linux/converter-requirements.txt
-          python3 player/native/tests/test_shader_library.py
-      - run: python3 recompiler/native/tests/test_native.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

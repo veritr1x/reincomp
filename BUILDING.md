@@ -809,6 +809,14 @@ python player/native/prepare-screen-art.py build-output/reincomp --verify-only -
 
 ## Checking a change without the game
 
+`python build/run_tests.py` runs every `test_*.py` in the repository; CI runs it on
+Windows and Linux. A new test file needs no entry anywhere. Add words to run only
+the files whose path contains one of them (`python build/run_tests.py mods display`),
+and `--compiler g++` to run the tests that compile C++. `--list` shows what would
+run and which files are left out because they need arguments or a prepared Bunker.
+A test whose optional module is not installed counts as skipped. Set
+`BUNKER_CHECKOUT` to a checkout of the pinned Bunker for the tests that read it.
+
 `python recompiler/tests/runtime.py` builds and runs the shared runtime tests
 with C++17 and libatomic. Use `python3` on Linux. On Windows, pass the path to
 MinGW's `g++.exe` if it isn't on PATH. Linux needs the OpenSSL development
