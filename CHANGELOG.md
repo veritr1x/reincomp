@@ -3,13 +3,26 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.13.0 (2026-12-27)
+
+This release comes with [Bunker 2.14.0](https://github.com/veritr1x/bunker/releases/tag/v2.14.0). The game now reads its files straight from the imported library, and mod packs can set every mod.
+
+### Mods
+
+- Mod packs can set every mod on the Mods page, including Story characters and the Challenges. The Mod Kit has four new example packs.
+- A pack's control program receives the controller's sticks and triggers.
 
 ### Game files
 
 - On Windows and Linux the game reads its files straight from the imported resource library, so it no longer asks to download data for content the library holds. This works with the library on another drive and on drives without hardlinks, such as exFAT, and takes no extra space.
 - A library file is checked against the game's catalog the first time it is opened. A file that differs, and anything the library lacks, such as translated or modded files, still comes from the local Bunker server.
 - Linux no longer checks every game file before the first start, and reads the library in place where it used to download each file again.
+- The Japanese edition reads the library the same way, and Windows plays the library's movies and reuses converted bundles.
+- The game data is built again once after an update, so the Library's Event Stories and Character Stories show their own text and art on installations from before 1.12.0.
+
+### Faster
+
+- The Archive starts ahead of time, so it opens sooner.
 
 ## 1.12.1 (2026-12-27)
 
