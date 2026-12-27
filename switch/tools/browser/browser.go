@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -56,9 +57,27 @@ type browser struct {
 	playerChanged            bool
 }
 
+// The first quest creates the story progress, artwork and starter inventory.
+// Request one more paint after registration, then let ordinary quest starts
+// reuse the cache. The RPC handler never renders or reads the database.
+type playerUpdates struct{ pendingQuest atomic.Bool }
+
+func (u *playerUpdates) refresh(quest bool) bool {
+	if quest {
+		return u.pendingQuest.Swap(false)
+	}
+	u.pendingQuest.Store(true)
+	return true
+}
+
+var updatesOnSave playerUpdates
+
 func init() {
-	// Coalesce updates without rendering or reading the database on the RPC thread.
-	service.SwitchPlayerSaved = func() { exchange(8, 0, nil) }
+	service.SwitchPlayerSaved = func(quest bool) {
+		if updatesOnSave.refresh(quest) {
+			exchange(8, 0, nil)
+		}
+	}
 }
 
 func exchange(op int, id uint32, data []byte) int {
@@ -90,6 +109,9 @@ func runSwitchBrowser(data, assets string) {
 	}
 	ui := &browser{data: data, assets: assets}
 	ui.prepare()
+	if ui.player.Guest || ui.player.Story.Progress.Total == 0 {
+		updatesOnSave.pendingQuest.Store(true)
+	}
 	var packet [packetSize]byte
 	for {
 		kind := exchange(0, 0, packet[:])

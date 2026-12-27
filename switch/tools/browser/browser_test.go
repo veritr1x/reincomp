@@ -118,3 +118,9 @@ func TestNameSavedDuringRender(t *testing.T) {
 		t.Fatal("replacement page was not published")
 	}
 }
+func TestProfileRefreshOnFirstQuest(t *testing.T) {
+	var changes playerUpdates
+	if changes.refresh(true) || !changes.refresh(false) || !changes.refresh(true) || changes.refresh(true) {
+		t.Fatal("expected a refresh for the player name and only the following quest")
+	}
+}

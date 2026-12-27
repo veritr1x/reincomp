@@ -87,18 +87,24 @@ def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> 
     ready = "prepareSwitchFields(*assets)\n\tgo runSwitchBrowser(*data, *assets)\n\t"
     (work / "main.go").write_text(main.replace(start, ready + start), encoding="utf-8")
     paths[str(cmd / "main.go")] = str(work / "main.go")
-    # The shell is prepared before account creation. Let it repaint after
-    # the first name or a rename is committed, away from the RPC thread.
-    user = Path.cwd() / "internal/service/user.go"
-    text = user.read_text(encoding="utf-8")
-    saved = "return &pb.SetUserNameResponse{}, nil"
-    if text.count(saved) != 1:
-        raise RuntimeError("Check the successful SetUserName response")
-    notify = "if SwitchPlayerSaved != nil { SwitchPlayerSaved() }\n\t"
-    (work / "user.go").write_text(
-        text.replace(saved, notify + saved) + "\nvar SwitchPlayerSaved func()\n", encoding="utf-8"
-    )
-    paths[str(user)] = str(work / "user.go")
+    # Notify the browser after the account and first playable chapter are
+    # saved. Only the Switch overlay contains this hook.
+    for filename, response, quest in (
+        ("user.go", "SetUserName", False),
+        ("quest_main.go", "StartMainQuest", True),
+    ):
+        service = Path.cwd() / "internal/service" / filename
+        text = service.read_text(encoding="utf-8")
+        saved = "return &pb." + response + "Response{"
+        if text.count(saved) != 1:
+            raise RuntimeError(f"Check the successful {response} response")
+        event = "true" if quest else "false"
+        notify = f"if SwitchPlayerSaved != nil {{ SwitchPlayerSaved({event}) }}\n\t"
+        text = text.replace(saved, notify + saved)
+        if not quest:
+            text += "\nvar SwitchPlayerSaved func(quest bool)\n"
+        (work / filename).write_text(text, encoding="utf-8")
+        paths[str(service)] = str(work / filename)
     overview = Path.cwd() / "mobile/overview"
     page = overview / "page.go"
     text = page.read_text(encoding="utf-8")
