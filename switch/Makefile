@@ -137,6 +137,9 @@ LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir 
 # mesa's display/GPU waits, timed in source/platform/rd_gpuwait.c
 LDFLAGS  += -Wl,--wrap=nwindowDequeueBuffer -Wl,--wrap=nvFenceWait -Wl,--wrap=nwindowSetSwapInterval
 MESA_ROOT := $(or $(MESA_PREFIX),$(PORTLIBS))
+ifneq ($(wildcard $(MESA_ROOT)/maxwell-cache-id),)
+CFLAGS   += -DNIER_MAXWELL_ID=\"$(shell cat $(MESA_ROOT)/maxwell-cache-id)\"
+endif
 ifneq ($(EMU),)
 # The compute descriptor layout is private to this switch-mesa release.
 # Other versions and CPU_SKINNING=1 retain the ES 3.0 compatibility path.
@@ -217,6 +220,7 @@ $(OUTPUT).elf: $(FFMPEG)
 endif
 ifneq ($(MESA_PREFIX),)
 $(OUTPUT).elf: $(MESA)
+nx_shader_cache.o: $(wildcard $(MESA_PREFIX)/maxwell-cache-id)
 endif
 $(OUTPUT).elf : $(OFILES)
 # main.c logs __DATE__/__TIME__ as the build stamp -- rebuild it whenever

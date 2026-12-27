@@ -49,6 +49,12 @@ done
 
 This builds `BunkerGlobal.nro` and `BunkerJP.nro` plus their `-emu` variants. These are templates for the web builder. Use a clean build when changing compiler options, the driver, or the embedded runtime. The emulator build recognizes the devkitPro Mesa version and enables ES 3.2 skinning with a Maxwell translation for Ryujinx. Set `CPU_SKINNING=1` for the ES 3.0 fallback.
 
+### Local shader caches
+
+Unity writes its GLES program binaries to `UnityShaderCache`. The pinned Mesa build also keeps translated Maxwell vertex and fragment shaders in `maxwell.cache` next to the NRO. A new shader still compiles on first use. The driver records the result before relocation, restores callbacks locally, and applies the normal per-upload adjustments. A background writer batches SD writes. The cache holds up to 4,096 entries or 16 MiB. A changed driver ID starts a new file. A short write or bad checksum discards the invalid tail when the game next opens the cache.
+
+Keep both caches local. To rebuild them, close the game and move the cache file and directory aside. Neither contains save progress. Emulator builds report hits and misses in `[maxwell]` lines. Record whether these files were present when comparing frame times.
+
 ### Prepared tower scenery
 
 The embedded server builds the cache locally. To independently check the results, install UnityPy 1.25.4 and NumPy and run the following from the repository root. Use the folder that contains `3d/background/unique` for `$bundles`. `$sd` is the directory containing the NRO.
@@ -111,6 +117,8 @@ Run host tests from the repository root.
 python -m unittest discover -s switch/tools/tests
 gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic switch/tools/tests/test_skinning.c -o test_skinning.exe
 ./test_skinning.exe
+gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_shader_map.c -o test_shader_map.exe -lz
+./test_shader_map.exe
 ```
 
 Use the emulator build with `debug_log=1`. A `[present]` line summarizes 120 intervals between successful EGL swaps, including waits. A `[cadence]` line reports input and render timing. Check for a prepared `[field]` scene, the expected `[gfx]` lines and visible characters before starting the test. Measure idle and movement separately after scene entry. Keep captures and menu transitions outside those samples.

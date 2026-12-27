@@ -60,6 +60,7 @@ volatile int      g_rd_in_frame = 0;
 #include "rd_perfstat.h"
 #include "rd_gcbridge.h"
 #include "mem_layout.h"
+#include "nx_shader_cache.h"
 #include "rd_memwatch.h"
 #include "rd_racemusic.h"
 #include "rd_loadprof_hook.h"
@@ -537,6 +538,7 @@ static void run_main_loop(void) {
     if (frame == 1) debugPrintf("[input] UnityEngine.Input icalls replaced: %d\n", rd_icall_applied());
 #ifdef NIER_EMU
     g_nier_frame = frame;
+    if (frame % 120 == 0) nx_shader_cache_report();
     nier_probes_frame();
     if (frame == 300) nier_symdump((uintptr_t)il2cpp_mod.load_virtbase, il2cpp_mod.load_size, il2cpp_sym, &il2cpp_mod);
 #endif
@@ -597,6 +599,7 @@ int main(int argc, char *argv[]) {
   boot_pick_resolution();
 
   check_data();
+  nx_shader_cache_init(RD_GAME_HOME "/maxwell.cache");
   boot_sweep_case_probes();
 
   debugPrintf(RD_LOG_TAG_BANNER "== realdrift_nx build %s %s =====\n", __DATE__, __TIME__);
@@ -638,6 +641,7 @@ int main(int argc, char *argv[]) {
   run_main_loop();
   jni_quit_requested = 1;
   diag_watchdog_stop();
+  nx_shader_cache_close();
 
 #ifdef NIER_STANDALONE
   Unity_nativeFocusChanged(fake_env, fake_unityplayer_thiz, 0);

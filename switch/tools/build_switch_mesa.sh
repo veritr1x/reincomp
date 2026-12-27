@@ -20,7 +20,8 @@ SHA
 # Changing the pinned sources, local changes, compiler, or build system
 # creates a different program binary ID. The build directory is immaterial.
 gcc=/opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc
-identity=$({ cat "$0"; "$gcc" -dumpfullversion; meson --version; } | sha256sum | cut -d' ' -f1)
+tools=$(dirname "$(realpath "$0")")
+identity=$({ cat "$0" "$tools"/mesa/nx_maxwell{.h,_cache.inc,_emit.inc}; "$gcc" -dumpfullversion; meson --version; } | sha256sum | cut -d' ' -f1)
 build=$(mktemp -d)
 tar xf "$src/mesa-20.1.0-rc3.tar.xz" -C "$build"
 cd "$build/mesa-20.1.0-rc3"
@@ -56,8 +57,40 @@ replace("st_shader_cache.c",
         '   static const char driver_id[] = "switch-nouveau-tgsi-' + sys.argv[1] + '";\n'
         '   _mesa_sha1_compute(driver_id, sizeof(driver_id) - 1, sha1);')
 PY
+# Store the final Maxwell shader separately from Unity's TGSI program.
+# The NRO keeps the records local and segregates incompatible driver builds.
+nv=src/gallium/drivers/nouveau
+cp "$tools/mesa/nx_maxwell.h" "$nv/codegen/"
+cp "$tools/mesa/nx_maxwell.h" "$nv/nvc0/"
+cp "$tools/mesa/nx_maxwell_emit.inc" "$nv/codegen/"
+cp "$tools/mesa/nx_maxwell_cache.inc" "$nv/nvc0/"
+printf '\n#include "nx_maxwell_emit.inc"\n' >> "$nv/codegen/nv50_ir_emit_gm107.cpp"
+python3 - "$nv/nvc0/nvc0_program.c" <<'PY'
+from pathlib import Path
+import sys
+
+target = Path(sys.argv[1])
+source = target.read_text()
+for before, after in [
+    ("bool\nnvc0_program_translate(",
+     '#include "nx_maxwell_cache.inc"\n\nbool\nnvc0_program_translate('),
+    ("   info = CALLOC_STRUCT(nv50_ir_prog_info);",
+     "   uint8_t key[20];\n"
+     "   bool cache = nx_maxwell_key(prog, chipset, key);\n"
+     "   if (cache && nx_maxwell_load(prog, key))\n"
+     "      return true;\n\n"
+     "   info = CALLOC_STRUCT(nv50_ir_prog_info);"),
+    ("out:\n",
+     "out:\n   if (!ret && cache) nx_maxwell_store(prog, key);\n"),
+]:
+    if source.count(before) != 1:
+        raise SystemExit(f"unexpected nouveau source at {before!r}")
+    source = source.replace(before, after)
+target.write_text(source)
+PY
 /opt/devkitpro/meson-cross.sh switch "$build/crossfile.txt" build -Db_ndebug=true
 ninja -j"$jobs" -C build
 DESTDIR="$build/install" ninja -C build install
 cp -r "$build/install/opt/devkitpro/portlibs/switch/"{include,lib} "$out/"
 printf '%s\n' "$identity" > "$out/program-binary-id"
+printf '%s\n' "$identity" > "$out/maxwell-cache-id"
