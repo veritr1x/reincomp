@@ -815,6 +815,10 @@ MinGW's `g++.exe` if it isn't on PATH. Linux needs the OpenSSL development
 headers (`libssl-dev` on Ubuntu) to test cache hits and fallback to Unity
 when conversion fails.
 
+`python recompiler/tests/windows.py` does the same for the Windows player's
+own tests, which CI runs after them. `--keep-going` runs every test and lists
+the failed ones at the end.
+
 With the converter dependencies from `player/linux/converter-requirements.txt`
 installed, run `python -m unittest discover -s player/native/tests -p "test_bundle_*.py"`
 to check the Windows and Linux worker loops, compression and type trees.
