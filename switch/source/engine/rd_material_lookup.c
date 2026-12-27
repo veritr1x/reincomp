@@ -94,6 +94,26 @@ typedef struct {
 typedef void (*WritePacket)(Parameter **, unsigned, unsigned, unsigned, Packet *, const Sources *);
 static WritePacket original;
 static Lookup matrix;
+/* The verified player queries the calling thread's built-ins twice per
+ * encoded property. A single packet is written synchronously in the same
+ * context. Resolve its base once, and read the current sizes and contents
+ * every time. Do not retain any address across packets. */
+static const uint8_t *(*builtin_base)(void);
+static const uint8_t *const *builtin_types;
+
+static inline __attribute__((always_inline)) Value builtin(const uint8_t *base, uint32_t id) {
+  unsigned slot = id & 0x3fffffffu;
+  unsigned kind = id >> 30;
+  const uint8_t *data;
+  if (kind == 3) {
+    data = base + 0x1a60 + slot * 24u;
+    return (Value){data, slot, 1, 2};
+  }
+  const uint16_t *sizes;
+  memcpy(&sizes, *builtin_types + (kind == 1 ? 96 : 160), sizeof sizes);
+  data = kind == 1 ? base + 0xd90 + slot * 16u : base + 0x1520 + slot * 64u;
+  return (Value){data, slot, sizes[slot], 2};
+}
 _Static_assert(sizeof(Parameter) == 20 && offsetof(Packet, size) == 16 &&
                    offsetof(Packet, capacity) == 24 && offsetof(Sources, track) == 16,
                "Unexpected shader parameter layout");
@@ -107,6 +127,7 @@ static void write_packet(Parameter **params, unsigned scalars, unsigned vectors,
   uint8_t *data = dest->data + start;
   size_t budget = room - start;
   uint8_t *dst = data;
+  const uint8_t *builtins = NULL;
   for (size_t i = 0; i < count; i++) {
     unsigned elements = key[i].count ? key[i].count : 1;
     if (elements > 65535) goto fallback;
@@ -116,7 +137,13 @@ static void write_packet(Parameter **params, unsigned scalars, unsigned vectors,
     budget -= 4 + length;
     uint32_t id = key[i].id, header = (uint32_t)i | (elements << 16);
     Value v;
-    if (i < scalars)
+    if ((id >> 30) && (id & 0x3fffffffu) < 256u) {
+      if (!builtins) {
+        builtins = builtin_base();
+        if (!builtins || !*builtin_types) goto fallback;
+      }
+      v = builtin(builtins, id);
+    } else if (i < scalars)
       v = query(src->a, src->b, id, 0);
     else if (i < scalars + vectors)
       v = query(src->a, src->b, id, 1);
@@ -149,7 +176,12 @@ static void nx_pack_setup(uintptr_t ub) {
   uint32_t code[4], branch[2];
   original = (WritePacket)(ub + RD_UNITY_VALUE(0x5f1798, 0x5f285c));
   matrix = (Lookup)(ub + RD_UNITY_VALUE(0x35cd88, 0x35ee4c));
-  if (crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f1798, 0x5f285c)), 0x40c) != RD_UNITY_VALUE(0x78bf16a3, 0x62c9d491) ||
+  builtin_base = (const uint8_t *(*)(void))(ub + RD_UNITY_VALUE(0x5e9dc8, 0x5eae8c));
+  builtin_types = (const uint8_t *const *)(ub + 0x12cd2b0);
+  if (unity_mod.load_size <= 0x12d1844 ||
+      crc32(0, (void *)builtin_base, 24) != RD_UNITY_VALUE(0x6b9b759a, 0x384c6c90) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5d07b8, 0x5d187c)), 40) != RD_UNITY_VALUE(0xf01270d0, 0x1ac9fb50) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f1798, 0x5f285c)), 0x40c) != RD_UNITY_VALUE(0x78bf16a3, 0x62c9d491) ||
       crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f44b8, 0x5f557c)), 0x33c) != RD_UNITY_VALUE(0x7691ba0f, 0xc8cb36c0) ||
       crc32(0, (void *)(ub + RD_UNITY_VALUE(0x35cd88, 0x35ee4c)), 476) != RD_UNITY_VALUE(0xa14b9f2f, 0x35ec817b) ||
       crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f1310, 0x5f23d4)), 0xb8) != RD_UNITY_VALUE(0xf64058da, 0x2335c11b))
