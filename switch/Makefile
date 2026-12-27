@@ -156,7 +156,7 @@ LDFLAGS  += -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=fr
 LDFLAGS  += -Wl,--wrap=posix_memalign -Wl,--wrap=aligned_alloc
 LDFLAGS  += -Wl,--wrap=memalign -Wl,--wrap=nvMapCreate -Wl,--wrap=nvAddressSpaceMap -Wl,--wrap=nvMapClose
 # debug_load: what reaches the SD card, counted in source/platform/rd_sdstat.c
-LDFLAGS  += -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileRead
+LDFLAGS  += -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileRead -Wl,--wrap=timeToPosixTimeWithMyRule
 # what changes the SD card, for the download cache's remembered stat() answers (source/platform/rd_statcache.c)
 LDFLAGS  += -Wl,--wrap=fsFileClose -Wl,--wrap=fsFsCreateFile -Wl,--wrap=fsFsDeleteFile -Wl,--wrap=fsFsRenameFile
 LDFLAGS  += -Wl,--wrap=fsFsDeleteDirectory -Wl,--wrap=fsFsDeleteDirectoryRecursively
