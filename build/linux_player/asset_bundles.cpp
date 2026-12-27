@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 extern char **environ;
+namespace linux_files::octo_cache { bool resolve(const char *path, std::string &library); }
 using P = void *;
 extern "C" {
 P il2cpp_get_corlib();
@@ -79,6 +80,17 @@ DesktopBundle readStream(P stream) {
     }
     call("set_Position", 1, seek);
     return bytes;
+}
+
+// Octo's cache lists a bundle that only the imported library holds
+// (octo_library.h). Unity opens the file itself: give it the library's path.
+P cachedBundle(P path) {
+    if (!path) return path;
+    const auto name = std::filesystem::path(std::u16string(il2cpp_string_chars(path), il2cpp_string_length(path))).string();
+    std::string library;
+    if (::access(name.c_str(), F_OK) && linux_files::octo_cache::resolve(name.c_str(), library))
+        return il2cpp_string_new(library.c_str());
+    return path;
 }
 
 DesktopBundle readFile(P path) {
@@ -187,6 +199,7 @@ std::function<void(State &)> LinuxAssetBundles::bind(const char *name, void *nat
     bool async = key.find("Async") != std::string_view::npos;
     return [this, native, find, stream, async](State &s) {
         auto source = reinterpret_cast<P>(s.gpr.x0.qword);
+        if (!stream) source = cachedBundle(source);
         auto crc = s.gpr.x1.dword;
         auto offset = s.gpr.x2.qword;
         try {

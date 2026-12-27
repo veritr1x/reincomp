@@ -115,7 +115,11 @@ def linked_entry(source, dest):
 
 
 def prepare_index(data, assets, on_available=None):
-    """Index the import for future downloads without walking or changing the live game cache."""
+    """Index the import for the player without walking or changing the live game cache.
+
+    The player reads a payload its cache lacks from the indexed library file,
+    on any volume, so the game has nothing to download. Only files the library
+    holds are indexed."""
     data = data.resolve()
     cache = data / "storage/files/octo"
     version, app = cache / "v", cache / "v1/301"
@@ -128,14 +132,8 @@ def prepare_index(data, assets, on_available=None):
     data.mkdir(parents=True, exist_ok=True)
     revisions = []
     signature = hashlib.sha256()
-    available = []
-    device = data.stat().st_dev
-    for label, folder in (("android", base / "android"), ("base", base)):
-        try:
-            if (folder / "list.bin").stat().st_dev == device:
-                available.append((label, folder))
-        except OSError:
-            continue
+    available = [(label, folder) for label, folder in (("android", base / "android"), ("base", base))
+                 if (folder / "list.bin").is_file()]
     if not available:
         return False
     # Until this launch has checked the catalog, a previous import's index
@@ -144,23 +142,14 @@ def prepare_index(data, assets, on_available=None):
     checking.unlink(missing_ok=True)
     with checking.open("xb"):
         pass
-    # Use private files for the capability check. A hardlink to a read-only
-    # catalog inherits that attribute and cannot be unlinked on Windows.
-    probe = data / (INDEX + ".probe")
-    probe.unlink(missing_ok=True)
-    try:
-        os.link(checking, probe)
-    except OSError:
-        checking.unlink()
-        return False
-    probe.unlink()
     if on_available:
         on_available()
     for label, folder in available:
         with (folder / "list.bin").open("rb") as stream:
             stat = os.fstat(stream.fileno())
             raw = stream.read()
-        signature.update(repr((label, str(folder.resolve()), stat.st_dev, stat.st_ino)).encode())
+        # "files": the index lists only the files the library holds.
+        signature.update(repr(("files", label, str(folder.resolve()), stat.st_dev, stat.st_ino)).encode())
         signature.update(raw)
         revisions.append((label, raw))
     header = (signature.hexdigest() + "\n").encode()
@@ -176,8 +165,23 @@ def prepare_index(data, assets, on_available=None):
         try:
             with pending.open("xb") as output:
                 output.write(header)
+                folders = dict(available)
                 for label, raw in revisions:
+                    held = {}  # folder -> names of its files: one listing each, not a stat per file
                     for relative, key, _ in catalog_entries(raw):
+                        parent = folders[label] / relative.parent
+                        names = held.get(parent)
+                        if names is None:
+                            try:
+                                with os.scandir(parent) as found:
+                                    names = {entry.name for entry in found if entry.is_file()}
+                            except OSError:
+                                names = set()
+                            held[parent] = names
+                        # The player shows every indexed object in the game's cache:
+                        # one whose file is missing would be an empty folder there.
+                        if relative.name not in names:
+                            continue
                         output.write(f"{key.parts[1]}\t{key.name}\t{label}\t{relative.as_posix()}\n".encode())
             os.replace(pending, index)
         finally:
@@ -295,7 +299,8 @@ def seed(data, assets):
 
 if __name__ == "__main__":
     data, assets = map(Path, sys.argv[1:3])
-    if "--on-demand" in sys.argv[3:]:
+    # --virtual comes from a launcher whose Linux player reads the library itself.
+    if "--on-demand" in sys.argv[3:] or "--virtual" in sys.argv[3:]:
         prepare_index(data, assets, lambda: print("Octo library indexing", flush=True))
     else:
         seed(data, assets)

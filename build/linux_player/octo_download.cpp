@@ -1,5 +1,6 @@
 #include "../../game/guest.h"
 #include "octo_http.h"
+#include "octo_library.h"
 #include <future>
 #include <map>
 #include <limits>
@@ -121,6 +122,18 @@ template<class Getter> void property(addr_t pc, Getter get) {
 
 addr_t text(const std::optional<std::string> &value) {
     return value ? reinterpret_cast<addr_t>(il2cpp_string_new(value->c_str())) : 0;
+}
+}
+
+// Declared in posix_files.h, whose file and folder bridges call them.
+namespace linux_files::octo_cache {
+bool stat(const char *path, struct stat &out) { return octoLibrary().stat(path, out); }
+int open(const char *path, int flags) { return octoLibrary().open(path, flags); }
+bool resolve(const char *path, std::string &library) { return octoLibrary().resolve(path, library); }
+bool materialize(const char *path, bool meta) { return octoLibrary().materialize(path, meta); }
+bool hide(const char *path) { return octoLibrary().hide(path); }
+bool list(const char *path, std::vector<std::pair<std::string, bool>> &entries, bool &real) {
+    return octoLibrary().list(path, entries, real);
 }
 }
 

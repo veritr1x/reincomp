@@ -586,7 +586,11 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			defer notice.finish()
 			notice.update("Checking game files for cache sharing…")
 			cacheArgs := []string{"-I", "-B", "-X", "utf8", helper, data, assets}
-			if !l.linux {
+			// The player reads what its cache lacks from the indexed library. A Linux
+			// helper from before that ignores --virtual and links the whole cache.
+			if l.linux {
+				cacheArgs = append(cacheArgs, "--virtual")
+			} else {
 				cacheArgs = append(cacheArgs, "--on-demand")
 			}
 			cache := exec.Command(filepath.Join(root, "pods", "python", "python.exe"), cacheArgs...)
@@ -825,7 +829,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				cmd.Env = append(cmd.Env, "REINCOMP_PLAY_REMOTE=1")
 			}
 		}
-		if desktop && !l.linux {
+		if desktop {
 			cmd.Env = append(cmd.Env, "REINCOMP_OCTO_LIBRARY="+octoLibrary)
 		}
 		cmd.Stdout, cmd.Stderr = gameLog, gameLog

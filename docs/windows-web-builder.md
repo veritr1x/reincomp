@@ -7,14 +7,15 @@ Click **Build**. The browser verifies both files and assembles the player locall
 Keep `NierReincarnation.exe` with its matching `.pak` (`NierReincarnationJP`
 for JP). Open the EXE and select the resource dump in Bunker's launcher.
 
-On Windows, the launcher checks whether the game cache and imported resources
-can share hardlinks, then starts the player. It checks or builds the resource
+On Windows, the launcher starts the player and checks or builds the resource
 catalog index in the background. Existing cache files keep their contents and
-any hardlinks they already have. When a scene needs a missing file, the game
-fetches it from the local Bunker server and may show a data-download prompt.
-Once the index is ready, the player links newly downloaded files to matching
-imported files on the same volume. Translated or modified files keep their own
-contents. Converted Windows bundles have a separate cache.
+any hardlinks they already have. When a scene needs a file the game cache
+lacks, the player reads the matching file of the imported resources in place,
+on any drive, so the game has nothing to download. The player checks that
+file against the catalog the first time it opens it and remembers the result.
+Translated or modified files, and anything else the imported resources lack,
+come from the local Bunker server, and the game may show a data-download
+prompt for them. Converted Windows bundles have a separate cache.
 
 **Update and restart** in the Bunker page rebuilds the player for the new
 release from the original files saved when it was installed, checks the result

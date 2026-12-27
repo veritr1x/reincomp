@@ -16,7 +16,9 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 #include <sys/stat.h>
 #include <windows.h>
 #include <bcrypt.h>
@@ -231,6 +233,10 @@ struct FileSystem::Impl {
     AndroidDirent record{};
     size_t position=0;int64_t cookie=0;
     bool next_batch=true,eof=false,record_live=true;
+    // A folder of Octo's cache: the imported library's names follow those on disk (octo_library.h).
+    bool listed=false;size_t listed_next=0;
+    std::vector<std::pair<std::string,bool>> listed_names;
+    std::unordered_set<std::string> on_disk;
     explicit Directory(HANDLE h):native(h){recomp::InvalidateGuestMemory(reinterpret_cast<addr_t>(&record),sizeof(record));}
     void Retire(){if(record_live){recomp::InvalidateGuestMemory(reinterpret_cast<addr_t>(&record),sizeof(record));record_live=false;}}
     ~Directory(){Retire();if(native!=INVALID_HANDLE_VALUE)CloseHandle(native);}
@@ -346,6 +352,8 @@ struct FileSystem::Impl {
     if(directory_create){
       // Check existing ancestors explicitly: Win32 otherwise often reports
       // PATH_NOT_FOUND both for absent parents and for a file used as a parent.
+      // A new folder below one the imported library only lists.
+      {std::error_code ignored;octo_library.materialize(fs::weakly_canonical(result,ignored));}
       fs::path parent=mount->host;
       const auto relative=result.lexically_relative(mount->host);
       for(auto at=relative.begin();at!=relative.end();++at){
@@ -443,6 +451,8 @@ struct FileSystem::Impl {
     catch(const fs::filesystem_error &){Error(22);return -1;}
     // Configured capability roots outlive their contents, even when writable.
     if(host==mount->host){Error(16);return -1;}
+    // A name the imported library stands in for has nothing on disk to remove.
+    if(GetFileAttributesW(host.c_str())==INVALID_FILE_ATTRIBUTES&&octo_library.hide(host)){stat_cache.Invalidate();return 0;}
     fs::path parent=mount->host;
     const auto relative=host.lexically_relative(mount->host);
     for(auto at=relative.begin();at!=relative.end();++at){
@@ -600,6 +610,18 @@ int FileSystem::Open(const char *path, int flags, uint32_t mode) {
   if(writing){registry.lock();if(next()>INT32_MAX){impl_->Error(24);return -1;}}
   auto writer = writing ? impl_->stat_cache.BeginWrite() : nullptr;
   int native = OpenGuestFile(host, native_flags, mode & 0200 ? _S_IREAD | _S_IWRITE : _S_IREAD);
+  // The imported library holds what Octo's cache lacks. A write below a
+  // folder it only lists needs that folder on disk.
+  if (native < 0 && errno == ENOENT) {
+    if (writing) {
+      if (impl_->octo_library.materialize(host, !(native_flags & _O_CREAT))) native = OpenGuestFile(host, native_flags, mode & 0200 ? _S_IREAD | _S_IWRITE : _S_IREAD);
+      else errno = ENOENT;
+    } else if (impl_->octo_library.provide(host, host, true) != OctoLibrary::Provided::None) {
+      native = _wopen(host.c_str(), native_flags, _S_IREAD);
+    } else {
+      errno = ENOENT;
+    }
+  }
   if (native < 0) { impl_->CrtError(); return -1; }
   ScopedDescriptor unpublished(native);
   if(!registry.owns_lock())registry.lock();
@@ -746,6 +768,17 @@ int FileSystem::Stat(const char *path, AndroidStat *result, bool no_follow) {
     if (!stat.info.FileAttributes) {
       HANDLE file = CreateFileW(host.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+      if (file == INVALID_HANDLE_VALUE && octo) {
+        const auto error = GetLastError();
+        if ((error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
+            impl_->octo_library.provide(host, host, false) != OctoLibrary::Provided::None) {
+          file = CreateFileW(host.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+          stat.cacheable = file != INVALID_HANDLE_VALUE;
+        } else {
+          SetLastError(error);
+        }
+      }
       if (file == INVALID_HANDLE_VALUE) { impl_->WinError(); return -1; }
       bool filled = impl_->ReadStat(file, stat.info);
       CloseHandle(file);
@@ -779,6 +812,7 @@ int FileSystem::Access(const char *path, int mode) {
   if(impl_->RandomPath(path)){environment.Activate();if(mode&3){impl_->Error(13);return -1;}return 0;}
   fs::path host; const Impl::Mount *mount;
   if (!impl_->Resolve(path, mode & 2, host, mount)) return -1;
+  if (!(mode & 2) && GetFileAttributesW(host.c_str()) == INVALID_FILE_ATTRIBUTES) impl_->octo_library.provide(host, host, false);
   if (mode & 1 && !fs::is_directory(host)) { impl_->Error(13); return -1; }
   if (_waccess(host.c_str(), mode & 6)) { impl_->CrtError(); return -1; }
   return 0;
@@ -803,7 +837,11 @@ int FileSystem::Mkdir(const char *path,uint32_t mode) {
   }
   fs::path host;const Impl::Mount *mount;
   try{
-    if(!impl_->Resolve(snapshot.c_str(),true,host,mount,false,true))return -1;
+    if(!impl_->Resolve(snapshot.c_str(),true,host,mount,false,true)){
+      static const bool log_opens=std::getenv("BUNKER_LOG_OPENS")!=nullptr;
+      if(log_opens)std::fprintf(stderr,"FileSystem: mkdir %s failed: %d\n",snapshot.c_str(),errno);
+      return -1;
+    }
   }catch(const fs::filesystem_error &){impl_->Error(22);return -1;}
   auto error=CreatePrivateDirectory(host);
   if(error){impl_->Error(error);return -1;}
@@ -831,6 +869,7 @@ int FileSystem::Rename(const char *source,const char *destination){
     try{if(!impl_->Resolve(names[i].c_str(),true,paths[i],mounts[i],true))return -1;}
     catch(const fs::filesystem_error &){impl_->Error(22);return -1;}
     if(paths[i]==mounts[i]->host){impl_->Error(16);return -1;}
+    if(i==1)impl_->octo_library.materialize(paths[1]); // a download into a folder the library only lists
     fs::path parent=mounts[i]->host;const auto relative=paths[i].lexically_relative(parent);
     for(auto at=relative.begin();at!=relative.end();++at){
       auto next=at;++next;if(next==relative.end())break;
@@ -868,9 +907,23 @@ addr_t FileSystem::OpenDir(const char *path){
   }catch(const std::invalid_argument &){impl_->Error(84);return 0;}
   catch(const fs::filesystem_error &){impl_->Error(22);return 0;}
   struct OwnedHandle{HANDLE value=INVALID_HANDLE_VALUE;~OwnedHandle(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);}}handle;
+  std::vector<std::pair<std::string,bool>> listed_names;
+  const bool listed=impl_->octo_library.list(host,listed_names);
   handle.value=CreateFileW(host.c_str(),FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
   if(handle.value==INVALID_HANDLE_VALUE){
     const auto error=GetLastError();
+    if(listed&&(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND)){
+      // The folder exists in the library's index only.
+      try{
+        auto directory=std::make_shared<Impl::Directory>(INVALID_HANDLE_VALUE);
+        directory->listed=directory->eof=true;
+        directory->listed_names={{".",true},{"..",true}};
+        directory->listed_names.insert(directory->listed_names.end(),listed_names.begin(),listed_names.end());
+        std::lock_guard lock(impl_->mutex);
+        auto token=impl_->OpaqueToken();if(!token)return 0;
+        impl_->directories.emplace(token,std::move(directory));return token;
+      }catch(const std::bad_alloc &){impl_->Error(12);return 0;}
+    }
     // A successful handle already establishes that every ancestor is a
     // directory. Only walk a failed path to distinguish ENOTDIR from ENOENT.
     if(mount->directory){
@@ -890,6 +943,7 @@ addr_t FileSystem::OpenDir(const char *path){
   if(!(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)){impl_->Error(20);return 0;}
   try{
     auto directory=std::make_shared<Impl::Directory>(handle.value);handle.value=INVALID_HANDLE_VALUE;
+    directory->listed=listed;directory->listed_names=std::move(listed_names);
     std::lock_guard lock(impl_->mutex);
     auto token=impl_->OpaqueToken();if(!token)return 0;
     impl_->directories.emplace(token,std::move(directory));return token;
@@ -898,13 +952,29 @@ addr_t FileSystem::OpenDir(const char *path){
 addr_t FileSystem::ReadDir(addr_t token){
   auto directory=impl_->GetDirectory(token);if(!directory)return 0;
   std::lock_guard lock(directory->io);
-  if(directory->native==INVALID_HANDLE_VALUE){impl_->Error(9);return 0;}
-  if(directory->eof)return 0;
+  if(directory->native==INVALID_HANDLE_VALUE&&!directory->listed){impl_->Error(9);return 0;}
+  // After the names on disk: the imported library's, unless one is on disk too.
+  const auto listed_name=[&]()->addr_t{
+    while(directory->listed_next<directory->listed_names.size()){
+      const auto &[name,folder]=directory->listed_names[directory->listed_next++];
+      if(directory->on_disk.count(name)||name.size()>=sizeof(AndroidDirent::name)||directory->cookie==INT64_MAX)continue;
+      AndroidDirent result{};result.inode=std::hash<std::string>{}(name)|1;result.offset=directory->cookie+1;
+      result.record_length=uint16_t((offsetof(AndroidDirent,name)+name.size()+1+7)&~size_t(7));
+      result.type=folder?4:8;
+      std::memcpy(result.name,name.data(),name.size());
+      const auto address=reinterpret_cast<addr_t>(&directory->record);
+      recomp::WriteGuestMemory(address,&result,sizeof(result));
+      directory->cookie=result.offset;
+      return address;
+    }
+    return 0;
+  };
+  if(directory->eof)return listed_name();
   if(directory->next_batch){
     directory->batch.fill(0);
     if(!GetFileInformationByHandleEx(directory->native,FileIdBothDirectoryInfo,directory->batch.data(),DWORD(directory->batch.size()))){
       const auto error=GetLastError();
-      if(error==ERROR_NO_MORE_FILES){directory->eof=true;return 0;}
+      if(error==ERROR_NO_MORE_FILES){directory->eof=true;return listed_name();}
       if(error==ERROR_INVALID_FUNCTION||error==ERROR_NOT_SUPPORTED||error==ERROR_INVALID_PARAMETER)
         throw std::runtime_error("native FileIdBothDirectoryInfo enumeration is unsupported: "+std::to_string(error));
       impl_->Error(DirectoryError(error));return 0;
@@ -927,6 +997,7 @@ addr_t FileSystem::ReadDir(addr_t token){
   std::string name;
   try{name=Utf8(wide);}catch(const std::invalid_argument &){throw std::runtime_error("native directory name has unsupported invalid UTF16");}
   if(name.size()>=sizeof(AndroidDirent::name))throw std::runtime_error("native directory name exceeds Android dirent UTF8 capacity");
+  if(directory->listed)directory->on_disk.insert(name);
   if(directory->cookie==INT64_MAX)throw std::overflow_error("directory stream cookie exhausted");
   AndroidDirent result{};result.inode=static_cast<uint64_t>(entry.FileId.QuadPart);result.offset=directory->cookie+1;
   result.record_length=uint16_t((offsetof(AndroidDirent,name)+name.size()+1+7)&~size_t(7));
@@ -943,6 +1014,7 @@ int FileSystem::CloseDir(addr_t token){
   {std::lock_guard lock(impl_->mutex);auto found=impl_->directories.find(token);if(found==impl_->directories.end()){impl_->Error(9);return -1;}directory=found->second;impl_->directories.erase(found);}
   std::lock_guard lock(directory->io);directory->Retire();
   const auto handle=directory->native;directory->native=INVALID_HANDLE_VALUE;
+  if(handle==INVALID_HANDLE_VALUE&&directory->listed){directory->listed=false;return 0;}
   if(handle==INVALID_HANDLE_VALUE){impl_->Error(9);return -1;}
   if(!CloseHandle(handle)){impl_->WinError();return -1;}return 0;
 }
@@ -966,6 +1038,16 @@ addr_t FileSystem::FOpen(const char *path, const char *mode) {
   if (!impl_->Resolve(path, *mode != 'r' || plus, host, mount)) return 0;
   auto writer = (*mode != 'r' || plus) ? impl_->stat_cache.BeginWrite() : nullptr;
   int native = OpenGuestFile(host, impl_->NativeFlags(flags), _S_IREAD | _S_IWRITE);
+  if (native < 0 && errno == ENOENT) {
+    if (flags != 0) {
+      if (impl_->octo_library.materialize(host, !(flags & linux_flags::create))) native = OpenGuestFile(host, impl_->NativeFlags(flags), _S_IREAD | _S_IWRITE);
+      else errno = ENOENT;
+    } else if (impl_->octo_library.provide(host, host, true) != OctoLibrary::Provided::None) {
+      native = _wopen(host.c_str(), impl_->NativeFlags(flags), _S_IREAD);
+    } else {
+      errno = ENOENT;
+    }
+  }
   if (native < 0) { impl_->CrtError(); return 0; }
   std::wstring native_mode(1, static_cast<wchar_t>(*mode)); if (plus) native_mode += L'+'; native_mode += L'b';
   FILE *file = _wfdopen(native, native_mode.c_str());

@@ -33,9 +33,10 @@ To reuse an existing library from the command line, run
 editable master under `.bunker-player-jp\data\libraries` for each library.
 Keep using the same path to retain those edits.
 
-The game can show a download confirmation (ダウンロード確認) when it
-needs chapter data for the first time. With the local server running, choose
-**はい** and then **OK** to load the files from your resource library.
+The game reads chapter data straight from your resource library. It can
+still show a download confirmation (ダウンロード確認) for files the library
+lacks, such as translated or modded ones. With the local server running,
+choose **はい** and then **OK**.
 
 ## Linux
 

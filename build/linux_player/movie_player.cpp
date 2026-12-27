@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 extern char **environ;
+namespace linux_files::octo_cache { bool resolve(const char *path, std::string &library); }
 namespace {
 namespace fs = std::filesystem;
 using P = void *;
@@ -126,13 +127,19 @@ struct Movie {
             fs::path path = jar != name.npos && name.rfind("jar:file:", 0) == 0
                                 ? *streaming / name.substr(jar + 9)
                                 : fs::path(name.rfind("file://", 0) == 0 ? name.substr(7) : name);
-            path = fs::canonical(path);
+            // Octo's cache lists a movie that only the imported library holds
+            // (octo_library.h): convert that file, under the cache's name.
+            std::string library;
+            std::error_code missing;
+            const bool listed = !fs::exists(path, missing) && linux_files::octo_cache::resolve(path.c_str(), library);
+            path = listed ? fs::weakly_canonical(path) : fs::canonical(path);
             auto rel = path.lexically_relative(storage);
             fs::path kind = "storage";
             if (rel.empty() || *rel.begin() == "..") {
                 kind = "packaged";
                 rel = path.lexically_relative(fs::canonical(*streaming));
             }
+            if (listed) path = library;
             if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(path))
                 throw std::runtime_error("not a local game movie");
             cache = storage / "reincomp-movies-v1" / kind / rel;

@@ -3,6 +3,14 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Game files
+
+- On Windows and Linux the game reads its files straight from the imported resource library, so it no longer asks to download data for content the library holds. This works with the library on another drive and on drives without hardlinks, such as exFAT, and takes no extra space.
+- A library file is checked against the game's catalog the first time it is opened. A file that differs, and anything the library lacks, such as translated or modded files, still comes from the local Bunker server.
+- Linux no longer checks every game file before the first start, and reads the library in place where it used to download each file again.
+
 ## 1.12.1 (2026-12-27)
 
 This release comes with [Bunker 2.13.1](https://github.com/veritr1x/bunker/releases/tag/v2.13.1), which lets the Android app update itself again.

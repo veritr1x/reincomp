@@ -62,6 +62,10 @@ class OctoCacheTest(unittest.TestCase):
     def test_indexing_a_new_install_does_not_touch_bundle_payloads(self):
         dest = self.entry(2, "hqA3", "ui)title", b"original")
         dest.parent.parent.mkdir(parents=True)
+        source = self.revision / "assetbundle/ui/title.assetbundle"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"original")
+        absent = self.entry(2, "gone", "ui)absent", b"not imported")
         pending = self.data / (octo_cache.INDEX + ".tmp")
         pending.write_bytes(b"interrupted")
         with patch("octo_cache.digest", side_effect=AssertionError("read a payload")):
@@ -71,6 +75,8 @@ class OctoCacheTest(unittest.TestCase):
         index = self.data / octo_cache.INDEX
         first = index.read_bytes()
         self.assertIn(f"{dest.parent.name}\t{dest.name}\tbase\tassetbundle/ui/title.assetbundle\n".encode(), first)
+        # A catalog entry whose file the library lacks would show as an empty cache folder.
+        self.assertNotIn(absent.parent.name.encode(), first)
         with patch("octo_cache.catalog_entries", side_effect=AssertionError("parsed an unchanged catalog")):
             self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
         self.entry(4, "new", "cutscene.mp4", b"movie")
@@ -104,12 +110,16 @@ class OctoCacheTest(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), b"private")
         self.assertEqual(receipt.read_bytes(), b"old receipt")
 
-    def test_unlinkable_import_and_unknown_cache_version_use_local_downloads(self):
+    def test_import_on_another_volume_is_indexed(self):
+        self.entry(2, "hqA3", "ui)title", b"original")
+        with patch("os.link", side_effect=OSError(errno.EXDEV, "different volumes")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.assertTrue((self.data / octo_cache.INDEX).is_file())
+
+    def test_unknown_cache_version_uses_local_downloads(self):
         self.entry(2, "hqA3", "ui)title", b"original")
         def unexpected():
             self.fail("enabled cache sharing")
-        with patch("os.link", side_effect=OSError(errno.EXDEV, "different volumes")):
-            self.assertFalse(octo_cache.prepare_index(self.data, self.assets, unexpected))
         self.cache.mkdir(parents=True)
         (self.cache / "v").write_bytes(b"other version")
         self.assertFalse(octo_cache.prepare_index(self.data, self.assets, unexpected))

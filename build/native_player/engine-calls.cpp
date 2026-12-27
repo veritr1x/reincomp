@@ -34,6 +34,7 @@
 #include "unity-object.h"
 #include "../../host/keyboard_touch.h"
 #include "../../host/bunker_ports.h"
+#include "../../host/octo_library.h"
 #include "../../host/web_controller.h"
 #include "octo-login-prewarm.h"
 #include "texture-cache.h"
@@ -284,6 +285,18 @@ static std::filesystem::path storagePath(const std::wstring &name){
     for(const auto &s:part)if(s=="..")return {};
     return privateClient()/"storage"/part;
 }
+// Unity opens these files itself, outside the game's file calls. A name of
+// Octo's cache that the imported library stands in for is not on disk: Unity
+// gets the library file, MD5-checked against that name (host/octo_library.h).
+static std::filesystem::path libraryFile(std::filesystem::path path){
+    if(path.empty()||GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES)return path;
+    static bunker::windows::OctoLibrary library;
+    std::error_code error;
+    auto name=std::filesystem::weakly_canonical(path,error);
+    std::filesystem::path found;
+    if(!error&&library.provide(name,found,true)==bunker::windows::OctoLibrary::Provided::Library)return found;
+    return path;
+}
 static void persistentPath(State &s,void *){s.gpr.x0.qword=reinterpret_cast<uintptr_t>(managedPath(L"/data/user/0/bunker/files"));}
 static void cachePath(State &s,void *){s.gpr.x0.qword=reinterpret_cast<uintptr_t>(managedPath(L"/data/user/0/bunker/cache"));}
 static void packagedPath(State &s,void *){s.gpr.x0.qword=reinterpret_cast<uintptr_t>(managedPath(L"/data/app/bunker/base.apk"));}
@@ -308,7 +321,7 @@ template<bool bundled,bool async> static void traceMenuAsset(State &s,void *fn){
     }
 }
 static void loadBundle(State &s,void *fn){
-    auto path=storagePath(pathText(reinterpret_cast<P>(s.gpr.x0.qword)));
+    auto path=libraryFile(storagePath(pathText(reinterpret_cast<P>(s.gpr.x0.qword))));
     if(!path.empty()&&!s.gpr.x2.qword&&GetEnvironmentVariableW(L"REINCOMP_DESKTOP_BUNDLES",nullptr,0)){
         auto converted=convertBundleFile(path,s.gpr.x1.dword);
         if(auto mod=modBundle(converted); !mod.empty())converted=std::move(mod);
@@ -356,7 +369,7 @@ static void setAssetUrl(State &s,void *fn){
             std::fprintf(log,"Unmapped Android URL %.200ls\n",local.c_str());std::fclose(log);
         }
     }else if(url.compare(0,7,L"file://")==0){
-        auto mapped=storagePath(url.substr(7));
+        auto mapped=libraryFile(storagePath(url.substr(7)));
         if(!mapped.empty())useFile(mapped);
     }
     invoke<int32_t,P,P>(s,fn);
