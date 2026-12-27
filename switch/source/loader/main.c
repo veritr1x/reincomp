@@ -68,6 +68,15 @@ volatile int      g_rd_in_frame = 0;
 #include "unity_softinput.h"
 #include <malloc.h>
 
+#ifdef NIER_EMU
+/* libnx stores tls_tp at TLS+0x1f8. Ryujinx 1.4 also looks there for a
+ * Nintendo ThreadType and tries to follow its name pointer on scheduling.
+ * Keep that probe on zero bytes even when library TLS or long file paths
+ * change. This must be first in .tdata, before the libraries and .tbss. */
+static __thread unsigned char nx_homebrew_tls[0x1b0]
+    __attribute__((section(".tdata"), used)) = {0};
+#endif
+
 int g_nier_frame;   /* frame counter for the bring-up probes */
 so_module main_mod, unity_mod, il2cpp_mod;
 static so_module grpc_mod;      /* the game's gRPC library; absent = offline */
@@ -533,8 +542,16 @@ static void run_main_loop(void) {
                     (nx_stat_fence_ns - _fn0) / RD_NS_PER_MS);
       }
     }
-    if (frame < RD_LOG_FIRST_FRAMES || (frame % RD_LOG_FRAME_EVERY) == 0) { const struct mallinfo mi = mallinfo();
-      debugPrintf("[boot] frame %d rendered (heap %u MB in use, %u MB free)\n", frame, (unsigned)((size_t)mi.uordblks >> 20), (unsigned)((size_t)mi.fordblks >> 20)); }
+    if (frame < RD_LOG_FIRST_FRAMES || (frame % RD_LOG_FRAME_EVERY) == 0) {
+      /* mallinfo walks the free lists with the allocator locked. */
+      if (config.debug_mem || frame < RD_LOG_FIRST_FRAMES) {
+        const struct mallinfo mi = mallinfo();
+        debugPrintf("[boot] frame %d rendered (heap %u MB in use, %u MB free)\n", frame,
+                    (unsigned)((size_t)mi.uordblks >> 20), (unsigned)((size_t)mi.fordblks >> 20));
+      } else {
+        debugPrintf("[boot] frame %d rendered\n", frame);
+      }
+    }
     if (frame == 1) debugPrintf("[input] UnityEngine.Input icalls replaced: %d\n", rd_icall_applied());
 #ifdef NIER_EMU
     g_nier_frame = frame;
@@ -574,6 +591,10 @@ static void run_main_loop(void) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef NIER_EMU
+  /* Keep the compatibility padding when linking with --gc-sections. */
+  __asm__ volatile("" : : "r"(nx_homebrew_tls));
+#endif
   (void)argc; (void)argv;
   nx_stat_start_ns = rd_now_ns();                          /* [load] "at" times */
 #ifdef NIER_STANDALONE
@@ -632,7 +653,7 @@ int main(int argc, char *argv[]) {
 
   /* Controller driving + race UI (rd_drive_hook.c) are installed lazily in the loop. */
   rd_start_clock_thread(config.boost_loading);
-  debugPrintf("[boot] GC off + clock thread started; entering render loop\n");
+  debugPrintf("[boot] clock thread started; entering render loop\n");
 
   diag_thread_register(NULL, 0);
   diag_set_name(NULL, "NX_UIMain");
