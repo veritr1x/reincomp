@@ -201,11 +201,12 @@ class Scene:
         container = self.games[game_id(parent)]
         tower = (self.file.name == "BuildPlayer-tw002001" and
                  container["m_Name"] in ("occluder_gp", "occludee_only"))
-        # Keep level groups separate. Only the bare combine-bake spatial
-        # containers under one common root may share a draw across parents.
-        if (container["m_Name"].startswith("combine-bake-") and container["m_IsActive"]
-                and len(container["m_Component"]) == 1 and game_id(parent) not in self.protected
-                and local(transform["m_Father"]) not in self.protected):
+        # Only unreferenced spatial containers can share a draw under
+        # their common parent. The Switch player retains the hierarchy.
+        plain = (container["m_IsActive"] and len(container["m_Component"]) == 1 and
+                 game_id(parent) not in self.protected and local(transform["m_Father"]) not in self.protected)
+        if plain and (container["m_Name"].startswith("combine-bake-") or
+                      (tower and local(parent["m_Father"]))):
             root = local(parent["m_Father"])
         elif tower or container["m_Name"] in ("shadowoff", "shadowon"):
             root = local(transform["m_Father"])
@@ -265,6 +266,34 @@ class Scene:
     def write(self, key, fields):
         self.file.objects[key].save_typetree(fields)
 
+    def tower_clusters(self, groups):
+        out = {}
+        for group, keys in groups.items():
+            if group[0] != "batch" or not group[-1] or len(keys) <= 1:
+                out[group[:-1] + (0, group[-1])] = keys
+                continue
+            # Form compatible spatial groups, preserving the reflection volume
+            # of every submesh, even when their object numbers are interleaved.
+            boxes = {k: self.parts[k][1]["localAABB"] for k in keys}
+            def area(b):
+                x, y, z = (b["m_Extent"][i] for i in "xyz")
+                return x*y + y*z + z*x
+            bins = []
+            for key in sorted(keys, key=lambda k: (-area(boxes[k]), k)):
+                choices = []
+                for i, (current, ids) in enumerate(bins):
+                    proposed = union([boxes[m] for m in ids] + [boxes[key]])
+                    if self.reflection_region(proposed) == group[-1]:
+                        choices.append((area(proposed) - area(current), i, proposed))
+                if choices:
+                    _, choice, box = min(choices)
+                    bins[choice] = box, bins[choice][1] + [key]
+                else:
+                    bins.append((boxes[key], [key]))
+            for i, (_, members) in enumerate(bins):
+                out[group[:-1] + (i, group[-1])] = members
+        return out
+
     def pack(self, stride, mesh_ids):
         # Retain the original serialized mesh IDs and 16-bit indices. Each
         # packed draw has one renderer, one material and one visibility group.
@@ -272,6 +301,8 @@ class Scene:
         for key, (mid, _) in self.parts.items():
             if mid in mesh_ids:
                 groups[self.group_key(key)].append(key)
+        if self.file.name == "BuildPlayer-tw002001":
+            groups = self.tower_clusters(groups)
         mesh_iter = iter(mesh_ids)
         mid = next(mesh_iter)
         v, indices, meta = bytearray(), bytearray(), []
@@ -323,7 +354,7 @@ class Scene:
                     combined["localAABB"] = union([s["localAABB"] for s in parts])
                     self.leaders.add(leader)
                     self.removed.update(batch[1:])
-                    renderer["m_DynamicOccludee"] = 0
+                    renderer["m_DynamicOccludee"] = int(self.file.name == "BuildPlayer-tw002001")
                 renderer["m_StaticBatchInfo"]["firstSubMesh"] = len(meta)
                 self.write(leader, renderer)
                 fid, f = self.filters[game_id(renderer)]

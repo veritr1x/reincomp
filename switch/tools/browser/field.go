@@ -119,7 +119,7 @@ func (m *fieldMesh) encoded() []byte {
 	return out
 }
 
-func (f *fieldData) combine(dest *fieldMesh, id int, members []uint16) {
+func (f *fieldData) combine(dest *fieldMesh, id int, members []uint16, keepVisibility bool) {
 	firstIx, firstV := len(dest.indices), len(dest.vertices)/dest.stride
 	submeshes := make([]byte, 0, 48*len(members))
 	for i, rid := range members {
@@ -148,8 +148,13 @@ func (f *fieldData) combine(dest *fieldMesh, id int, members []uint16) {
 		}
 		if i == 0 {
 			if len(members) > 1 {
+				// The merged bounds may be tested against the static occluders
+				// if the original visibility data is present.
 				r.data[15] = 0
-			} // the new, larger bounds drive visibility
+				if keepVisibility {
+					r.data[15] = 1
+				}
+			}
 			fieldOrder.PutUint16(r.data[80:], uint16(len(dest.parts)/48))
 			fieldOrder.PutUint64(filter.data[16:], uint64(id))
 		} else {
@@ -198,7 +203,7 @@ func (p fieldPlan) repack(input []byte) []byte {
 			m = &temp
 			packed[id] = m
 		}
-		f.combine(m, id, group[1:])
+		f.combine(m, id, group[1:], p.keepVisibility)
 	}
 	for k, m := range packed {
 		f.objects[k].data = m.encoded()
