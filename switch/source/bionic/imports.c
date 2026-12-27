@@ -30,6 +30,9 @@
 #include "rd_exitlog.h"
 #include "rd_exitwhy.h"
 #include "rd_log.h"
+#ifdef NIER_EMU
+#include <arm_neon.h>
+#endif
 
 #include "util.h"
 #include "rd_statcache.h"
@@ -57,6 +60,24 @@ static void __cxa_finalize_fake(void *dso) { (void)dso; }
 
 // stdin/stdout/stderr point into the fake __sF block (see libc_shim.c)
 FILE *stderr_fake = (FILE *)&fake_sF[2];
+
+#ifdef NIER_EMU
+/* Unity clears its mapped draw buffers through this import. On Ryujinx,
+ * newlib's DCZID_EL0 probe exits the generated block on every clear.
+ * Use ordinary vector stores for the large fills and retain newlib's
+ * short path. The last 64 bytes may overlap the previous stores. */
+static void *emu_memset(void *dst, int value, size_t size) {
+  if (size <= 96) return memset(dst, value, size);
+  unsigned char *p = dst, *tail = p + size - 64;
+  const uint8x16_t q = vdupq_n_u8((uint8_t)value);
+  do {
+    vst1q_u8(p, q); vst1q_u8(p+16, q); vst1q_u8(p+32, q); vst1q_u8(p+48, q);
+    p += 64;
+  } while (p < tail);
+  vst1q_u8(tail, q); vst1q_u8(tail+16, q); vst1q_u8(tail+32, q); vst1q_u8(tail+48, q);
+  return dst;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // misc small shims
@@ -248,7 +269,11 @@ DynLibFunction dynlib_functions[] = {
   // --- mem/str ---
   { "memchr", (uintptr_t)&memchr }, { "memcmp", (uintptr_t)&memcmp },
   { "memcpy", (uintptr_t)&memcpy }, { "memmove", (uintptr_t)&memmove },
+#ifdef NIER_EMU
+  { "memset", (uintptr_t)&emu_memset },
+#else
   { "memset", (uintptr_t)&memset },
+#endif
   { "strcat", (uintptr_t)&strcat }, { "strchr", (uintptr_t)&z_strchr },
   { "strcmp", (uintptr_t)&z_strcmp }, { "strcpy", (uintptr_t)&strcpy },
   { "strlen", (uintptr_t)&z_strlen }, { "strncasecmp", (uintptr_t)&z_strncasecmp },

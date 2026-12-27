@@ -8,6 +8,9 @@
 #define _GNU_SOURCE
 
 #include <string.h>
+#ifdef NIER_EMU
+#include <switch.h>
+#endif
 
 #include "nier_server.h"
 #include "nier_field_cache.h"
@@ -29,6 +32,23 @@
 // dlopen/dlsym over the already-loaded modules (no real dynamic loading).
 // dlsym lets the engine look up its own exports / our shims.
 // ---------------------------------------------------------------------------
+
+#ifdef NIER_EMU
+/* The synchronous image size lookup at startup polls get_isDone in a
+ * loop. On an emulated core this can starve the request thread forever.
+ * Keep Unity's result and let the I/O thread run between retries. */
+static int (*request_done)(void *);
+static int boot_request_done(void *request) {
+  int done = request_done(request);
+  if (!done && port_frame_count() < 4) svcSleepThread(500000);
+  return done;
+}
+static const rd_icall_override request_calls[] = {
+  {"UnityEngine.Networking.UnityWebRequest::get_isDone", boot_request_done, (void **)&request_done},
+  {"UnityEngine.Networking.UnityWebRequest::get_isDone()", boot_request_done, (void **)&request_done},
+  {NULL, NULL, NULL}
+};
+#endif
 
 void *dlopen_fake(const char *name, int flags) {
   (void)flags; debugPrintf("dlopen(%s)\n", name ? name : "(self)");
@@ -64,12 +84,15 @@ void *dlsym_fake(void *handle, const char *symbol) {
    * our wrapper so UnityEngine.Input icalls are replaced and the particle Emit icall is
    * wrapped by name (rd_icall.h). */
   if (p && !strcmp(symbol, "il2cpp_add_internal_call")) {
-    static const rd_icall_override *tables[4];
+    static const rd_icall_override *tables[5];
     tables[0] = nx_input_icall_table();
     tables[1] = rd_smoke_icall_table();
     tables[2] = rd_menu_icall_table();
     tables[3] = nier_field_cache_icalls();
-    rd_icall_setup(tables, 4, (rd_add_icall_fn)p);
+#ifdef NIER_EMU
+    tables[4] = request_calls;
+#endif
+    rd_icall_setup(tables, sizeof tables / sizeof tables[0], (rd_add_icall_fn)p);
     debugPrintf("[input] dlsym(il2cpp_add_internal_call) -> icall override wrapper\n");
     return (void *)rd_add_internal_call;
   }

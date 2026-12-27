@@ -130,7 +130,7 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     const pad_native::Game &game = pad_native_game::game();
     const unsigned routed = pad_native::A | pad_native::B | pad_native::Arrows;
     pad_native::Input i;
-    i.ms = pad_native_game::GetTickCount64();
+    i.ms = ms;
     i.connected = true;
     i.screen = screen;
     i.aiming = in->aiming != 0;
@@ -140,9 +140,12 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     i.ringX = in->ring_x; i.ringY = in->ring_y;
     unsigned buttons = i.buttons;
     pad_native::Output o;
-    // Testing for a modal over the field raycasts five points through the whole UI.
-    // A fresh press wakes this path before focus is routed on that same frame.
-    if (screen != pad_native::Field || !atRest) {
+    // Field focus checks raycast five points. A stick, a touch or pointing the
+    // ring only needs movement. Route A/B/arrows immediately and keep the path
+    // awake long enough for the release and any delayed focus move.
+    static uint64_t focusAt = 0;
+    if (i.buttons || screen != pad_native::Field) focusAt = ms;
+    if (restOff || screen != pad_native::Field || ms - focusAt < kRestMs) {
         router.focus(game, i, buttons, o);
     }
     if (o.park) { out->park = 1; out->park_x = o.parkX; out->park_y = o.parkY; }
