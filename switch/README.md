@@ -1,34 +1,71 @@
-# Switch loader and Bunker
+# Switch player and Bunker
 
-This directory builds the ARM64 homebrew loader for the 3.7.1 player. It expects an existing `sdmc:/switch/nier_nx` installation with the user's APK, libraries and data. Keep the game files, generated scene cache, browser credentials and emulator data outside Git. Some inherited host tools still target Real Drift. In particular, skip `tools/stage_sd.py` for this game.
+The standalone player runs Bunker's local Go server and web Overview in the game process. It embeds the browser and the server in the NRO. The browser builder packages the player's own Global or Japanese 3.7.1 ARM64 APK and matching master data into that NRO. Use a separate directory for each region.
 
-## Build and stage
+## Play a browser-built NRO
 
-Run from the repository root with a Bunker checkout beside it. Use a clean build when switching between emulator, console and CPU skinning configurations. The example uses PowerShell.
+Choose the Switch target in a Switch-enabled Bunker page. Pair Global with `20240404193219.bin.e` or Japanese with `20240405123139.bin.e`. Use the original files. Keep the resulting NRO private. On SD, put the download beside the entire extracted resource directory, for example
 
-```powershell
-$source = (Get-Location).Path
-$bunker = (Resolve-Path ../bunker).Path
-$image = 'devkitpro/devkita64:latest'
-docker run --rm -v "${source}:/project" -v "${bunker}:/bunker:ro" -w /project/switch $image make clean
-docker run --rm -v "${source}:/project" -v "${bunker}:/bunker:ro" -w /project/switch $image make -j8 EMU=1 BUNKER=/bunker
+```text
+sdmc:/switch/BunkerJP/
+  BunkerJP.nro
+  revision/
+    0/
+      list.bin
+      assetbundle/
+      resources/
 ```
 
-Copy `switch/nier_nx.nro` to the existing game directory on the emulator SD while the game is closed. The Bunker build uses its native hooks and controller support. Omit `EMU=1` for a hardware build. The emulator build recognizes the devkitPro switch-mesa 20.1.0-5 driver by its EGL version. It enables ES 3.2 skinning with a Maxwell translation for Ryujinx. Use `CPU_SKINNING=1` for the ES 3.0 fallback. Other Mesa versions default to the fallback.
+Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare `0`. Leave at least 1 GB free after copying. Start the device build in full-memory homebrew mode. Initial setup extracts the packaged files, indexes assets, and prepares the scene cache. Subsequent launches reuse these files. Back up the directory before updating. Replacing just the NRO keeps local progress. Keep the console build separate from emulator test builds.
 
-Set `high_frame_rate=1` in the SD directory's `config.txt`. The Bunker patch requests 60 with the game's original render size and leaves all effects enabled. With `debug_log=1`, check the `[gfx] preset` line in `debug.log` for the selected preset's shadow, reflection, vignette and bloom flags.
+Tap the **Bunker** icon or press **+ and − together**. A keyboard assigned to the game can use **Ctrl+B**. All three open **Overview**. Choose **Pod Programs** there. In the web UI, **Y** or **−** returns to Overview, **B** goes back, and **+** closes. Select by touch or with the left stick and **A**. Use **L/R** and **ZR** to cycle and activate links.
+
+## Build the standalone templates
+
+Use a prepared Bunker checkout with its submodules, generated server protobufs and Python dependencies, including Jinja2. See `docs/SWITCH.md` in Bunker for the kit and web builder steps. Keep APKs, extracted files, generated caches, credentials, release kits and emulator data outside Git. The inherited `tools/stage_sd.py` targets a different game.
+
+The following example uses a Linux shell with the devkitPro Switch environment and Go 1.27.5. Set `source` to this repository, `bunker` to Bunker, and `out` to a private build directory. Use absolute paths. The Go build overlays the server and the Go runtime for this invocation only. Look in the two shell scripts for the required source archives, devkitPro patches and checksums. Building Mesa requires Meson (tested with 0.63.3), Ninja, Mako, PyYAML, flex, bison and m4.
+
+```sh
+set -eu
+mkdir -p "$out"
+cd "$source/switch"
+bash tools/build_switch_ffmpeg.sh "$ffmpeg_inputs" "$out/ffmpeg"
+bash tools/build_switch_mesa.sh "$mesa_inputs" "$out/mesa"
+python3 tools/prepare_browser.py "$bunker" "$out/pods.html"
+cd "$bunker/server"
+# Put the project and native dependency notices in "$out/licenses" as UTF-8 .txt files.
+python3 "$source/switch/tools/build_bunker_server.py" --version 2.14.0 \
+    --programs "$out/pods.html" --extra-licenses "$out/licenses" \
+    --write-licenses "$out/THIRD-PARTY.txt" "$out/bunker.elf"
+cd "$source/switch"
+for region in global jp; do
+    for emu in '' 1; do
+        make -j6 REGION="$region" EMU="$emu" BUNKER="$bunker" \
+            BUNKER_SERVER="$out/bunker.elf" FFMPEG_PREFIX="$out/ffmpeg" MESA_PREFIX="$out/mesa"
+    done
+done
+```
+
+This builds `BunkerGlobal.nro` and `BunkerJP.nro` plus their `-emu` variants. These are templates for the web builder. Use a clean build when changing compiler options, the driver, or the embedded runtime. The emulator build recognizes the devkitPro Mesa version and enables ES 3.2 skinning with a Maxwell translation for Ryujinx. Set `CPU_SKINNING=1` for the ES 3.0 fallback.
 
 ### Prepared tower scenery
 
-Use Python with UnityPy 1.25.4 and NumPy. Supply the asset bundle root containing `3d/background/unique`. The script reads the local assets and writes only to the selected SD cache.
+The embedded server builds the cache locally. To independently check the results, install UnityPy 1.25.4 and NumPy and run the following from the repository root. Use the folder that contains `3d/background/unique` for `$bundles`. `$sd` is the directory containing the NRO.
 
-```powershell
-python switch/tools/field_cache.py --assets $bundles --bunker $bunker --sd $sd
+```sh
+python3 switch/tools/field_cache.py --assets "$bundles" --bunker "$bunker" --sd "$sd" --verify-switch
 ```
 
-The cache groups compatible baked geometry in `tw001004` and `tw001008`. It verifies the reloaded meshes, indices, vertices, materials and renderer settings before writing an index. The default drops the baked visibility data for the rewritten scene. Frustum culling still applies. Use `--keep-pvs` to retain baked visibility for unmerged draws. Rename the SD `field-cache` folder to return to the original bundles. Regenerate after changing the source assets.
+The verifier checks the merged meshes, indices, vertices, materials and renderer settings against the source scenes. The cache batches compatible baked geometry in `tw001004`, `tw001008` and `tw002001`. The last scene retains the baked visibility data. The original bundles stay unchanged.
 
-## Open the live Bunker
+## Browser and hosted development mode
+
+The NRO uses [Go WebEngine](https://github.com/go-webengine/engine) with local Bunker pages. Overview uses the launcher home page. Pod Programs uses the web directory and compact views for Switch. Some desktop tools and editing features need the full desktop browser. A Switch applet, separate browser NRO, companion computer and Internet connection are unnecessary during standalone play.
+
+For desktop browser development, build a separate loader with `make -j8 EMU=1 BUNKER="$bunker"` in `switch`. Copy `nier_nx.nro` to an existing full `sdmc:/switch/nier_nx` development installation with the APK, libraries and data. In this mode set `high_frame_rate=1` in `config.txt`.
+
+### Optional host relay
 
 Run the local Bunker services and a dedicated Playwright Chromium instance on the emulator host. Use the same data, asset and tools folders for both, and an `archive-media` helper with the desktop launcher's `launcher-home` command. The host script publishes its connection to the game's SD directory.
 
@@ -54,7 +91,7 @@ Tap **Bunker** in the game header, press **+ and − together**, or use **Ctrl+B
 
 ### Browser options
 
-The client and the host renderer can be updated independently. The relay preserves Bunker's CSS layout, scripts, art, form handling and messaging between the launcher and its pages. The compiled NRO needs JPEG decoding and a texture for the view. The browser runs only on the host.
+In hosted mode the client and the host renderer can be updated independently. The relay preserves Bunker's CSS layout, scripts, art, form handling and messaging between the launcher and its pages. The compiled NRO needs JPEG decoding and a texture for the view. The browser runs only on the host.
 
 | Option | What works | Remaining work |
 | --- | --- | --- |
@@ -64,7 +101,7 @@ The client and the host renderer can be updated independently. The relay preserv
 | [Servo](https://github.com/servo/servo) | A broader Rust browser engine with scripting. | Its [SpiderMonkey dependency](https://github.com/servo/mozjs) and renderer need Switch toolchain integration. |
 | [Gosub](https://gosub.io/status/) and [Wry](https://github.com/tauri-apps/wry) | Gosub tracks browser implementation progress. Wry binds existing platform webviews. | Neither provides a ready-to-use embedded Switch browser for these pages. |
 
-[Rust's freestanding Switch target](https://doc.rust-lang.org/rustc/platform-support/aarch64-nintendo-switch-freestanding.html) is a starting point for porting a Rust library. A self-contained browser still needs a working standard library, rendering backend and page runtime. For a standalone experiment, test the same Overview → Pod Programs → Overview and text input flow before integrating any engine with the game.
+[Rust's freestanding Switch target](https://doc.rust-lang.org/rustc/platform-support/aarch64-nintendo-switch-freestanding.html) is a starting point for porting a Rust library. A self-contained browser still needs a working standard library, rendering backend and page runtime.
 
 ## Verification
 
