@@ -26,6 +26,7 @@ NEEDS = {
     "player/linux/bunker_window/tests/test_window.py": "arguments and an X display (tests/run.sh runs it in Docker)",
     "player/linux/tests/test_controller_pacing.py": "arguments: the pinned controller and Bunker's mock scene",
     "recompiler/native/tests/test_tune.py": "arguments: the native tools, LLVM and the semantics folder",
+    "player/native/tests/test_bunker_performance.py": "a prepared Bunker checkout",
     "player/native/tests/test_archive_viewer.py": "a prepared Bunker checkout with its test tools",
     "player/native/tests/test_archive_equipment.py": "a prepared Bunker checkout and a browser",
 }

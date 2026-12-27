@@ -1,6 +1,7 @@
 // Run in a temporary directory. Simulate a managed stream whose Read calls
 // can split the UnityFS header and return fewer bytes than requested.
 #include "../asset_bundles.h"
+#include "../posix_files.h"
 #include "../../native/texture-cache.h"
 #include <algorithm>
 #include <cassert>
@@ -12,6 +13,9 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+
+// The imported library (octo_download.cpp) is not part of this test: every name here is a real file.
+bool linux_files::octo_cache::resolve(const char *, std::string &) { return false; }
 using P = void *;
 static std::string bytes = std::string("UnityFS\0", 8) + std::string(524288, 'x');
 static std::string loaded;
