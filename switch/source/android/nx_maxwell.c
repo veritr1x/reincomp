@@ -5,13 +5,15 @@
  */
 #ifdef NIER_MESA_SKINNING
 #include "nx_skinning.h"
+#include "nx_gm_builtin.h"
 #include "util.h"
 
+extern void nv50_ir_get_target_library(uint32_t chipset, const uint32_t **code, uint32_t *size);
 struct nv50_ir_prog_info;
 extern int __real_nv50_ir_generate_code(struct nv50_ir_prog_info *info);
 int __wrap_nv50_ir_generate_code(struct nv50_ir_prog_info *info);
 
-/* Prefix of nv50_ir_prog_info through bin.codeSize on AArch64. Use memcpy
+/* Prefix of nv50_ir_prog_info through bin.relocData on AArch64. Use memcpy
  * so the driver's private C struct doesn't have to be aliased. */
 typedef struct {
   uint16_t target;
@@ -20,9 +22,13 @@ typedef struct {
   uint32_t *code;
   uint32_t size;
   uint32_t instructions;
+  uint8_t source_rep, padding[7];
+  const void *source;
+  void *relocs;
 } ShaderPrefix;
 
-_Static_assert(offsetof(ShaderPrefix, code) == 24 && offsetof(ShaderPrefix, size) == 32,
+_Static_assert(offsetof(ShaderPrefix, code) == 24 && offsetof(ShaderPrefix, size) == 32 &&
+               offsetof(ShaderPrefix, relocs) == 56,
                "unexpected Mesa ABI");
 
 int __wrap_nv50_ir_generate_code(struct nv50_ir_prog_info *info) {
@@ -30,6 +36,15 @@ int __wrap_nv50_ir_generate_code(struct nv50_ir_prog_info *info) {
   if (rc || !info) return rc;
   ShaderPrefix hdr;
   memcpy(&hdr, info, sizeof(hdr));
+  if (hdr.target == 0x120 && hdr.type == 1 && hdr.relocs) {
+    const uint32_t *lib = NULL;
+    uint32_t bytes = 0;
+    nv50_ir_get_target_library(hdr.target, &lib, &bytes);
+    if (nx_gm_link_div_u32(&hdr.code, &hdr.size, hdr.relocs, lib, bytes)) {
+      memcpy(info, &hdr, sizeof(hdr));
+      debugPrintf("[gfx] linked Maxwell unsigned division helper\n");
+    }
+  }
   if (hdr.target == 0x120 && hdr.type == 5 && nx_gm_skinning(hdr.code, hdr.size)) {
     static int reported;
     if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
