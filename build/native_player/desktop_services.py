@@ -135,6 +135,22 @@ def main():
             return json.loads(android_archive.start(str(assets), str(archive_root), converters))
     if control := os.environ.get('REINCOMP_PLAYER_CONTROL'):
         install_player_restart(control)
+    def archive_ahead():
+        # Started before it is asked for, its first opening is as quick as the later ones. Building its index is
+        # the launcher's, and takes minutes: an Archive without one waits to be opened.
+        if json.loads(android_archive.index_status(str(assets), str(archive_root))).get('ready'):
+            session = archive()
+            # Its home page looks through the game's files for what it can show, and its list of films opens each.
+            for page in ('/', '/movies'):
+                call = HTTPRequest(session['url'] + page, headers={'Cookie': 'lunar_archive=' + session['token']})
+                with urlopen(call, timeout=120) as response:
+                    response.read()
+    try:
+        import bunker_warm
+    except ImportError:  # a Bunker from before it read ahead
+        pass
+    else:
+        bunker_warm.also(archive_ahead)
     original = android_runtime.create_app
     def app_with_archive(token, origin):
         nonlocal programs_url
