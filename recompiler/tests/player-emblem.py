@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
 from check_player import check_emblem, check_home, check_kit, check_windowed
+import prepare_player
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(200)) * 3
 
@@ -21,6 +22,11 @@ def player(dll, offset, size=len(PNG), digest=None):
         z.writestr("game/portable-emblem.json", json.dumps(
             {"offset": offset, "size": size, "sha256": digest or hashlib.sha256(PNG).hexdigest()}))
     return packed.getvalue()
+
+
+class PreparationTest(unittest.TestCase):
+    def test_the_files_it_reads_from_the_repository_exist(self):
+        self.assertEqual([name for name, path in prepare_player.NEEDS.items() if not path.is_file()], [])
 
 
 class EmblemTest(unittest.TestCase):

@@ -11,7 +11,11 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
-NATIVE = HERE.parents[1]/'player/native'
+ROOT = HERE.parents[1]
+NATIVE = ROOT/'player/native'
+# The scripts and the version this one reads from the rest of the repository.
+NEEDS = {'release': ROOT/'build/native_release.py', 'regions': ROOT/'build/game_regions.py',
+         'brand': NATIVE/'brand-player.py', 'version': ROOT/'launcher/VERSION'}
 
 
 def load(name, path):
@@ -22,9 +26,9 @@ def load(name, path):
 
 
 def prepare(args):
-    release = load('windows_release', NATIVE.parent/'native_release.py')
-    brand = load('windows_icon', NATIVE/'brand-player.py')
-    regions = load('game_regions', NATIVE.parent/'game_regions.py')
+    release = load('windows_release', NEEDS['release'])
+    brand = load('windows_icon', NEEDS['brand'])
+    regions = load('game_regions', NEEDS['regions'])
     regions.check_pair(args.apk)
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out) as tmp:
@@ -93,7 +97,7 @@ def prepare(args):
             copy = work/Path(path).name
             shutil.copyfile(members[path],copy)
             # The launcher also gets its version information; Unity's player keeps its own.
-            brand.embed(copy,placeholders,(NATIVE.parent.parent/'launcher/VERSION').read_text().strip())
+            brand.embed(copy,placeholders,NEEDS['version'].read_text().strip())
             image = copy.read_bytes()
             slots = []
             for width,marker in placeholders.items():
