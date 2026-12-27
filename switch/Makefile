@@ -161,9 +161,16 @@ LDFLAGS  += -Wl,--wrap=fsFsCleanDirectoryRecursively -Wl,--wrap=fsFsRenameDirect
 LDFLAGS  += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit -Wl,--wrap=raise
 
 # mesa GLES3 + EGL + nouveau (force the GLES path); libnx for window/HID/audio; zlib.
-LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
+ifneq ($(FFMPEG_PREFIX),)
+# The offline H.264/AAC build in tools/build_switch_ffmpeg.sh needs
+# neither libdav1d nor BZip2. Link exactly the requested FFmpeg archives.
+FFMPEG := $(addprefix $(FFMPEG_PREFIX)/lib/lib,avformat.a avcodec.a swscale.a swresample.a avutil.a)
+else
+FFMPEG := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2
+endif
+LIBS := $(FFMPEG) -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
 
-LIBDIRS := $(PORTLIBS) $(LIBNX)
+LIBDIRS := $(FFMPEG_PREFIX) $(PORTLIBS) $(LIBNX)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 export OUTPUT  := $(CURDIR)/$(TARGET)
@@ -197,6 +204,9 @@ DEPENDS := $(OFILES:.o=.d)
 NROFLAGS := --icon=$(APP_ICON) --nacp=$(OUTPUT).nacp
 all : $(OUTPUT).nro
 $(OUTPUT).nro : $(OUTPUT).elf $(OUTPUT).nacp
+ifneq ($(FFMPEG_PREFIX),)
+$(OUTPUT).elf: $(FFMPEG)
+endif
 $(OUTPUT).elf : $(OFILES)
 # main.c logs __DATE__/__TIME__ as the build stamp -- rebuild it whenever
 # any other object changes, so debug.log always identifies the exact build.
