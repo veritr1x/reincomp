@@ -69,8 +69,8 @@ the `from_apk.py` shard layout.
 
 ## 3. GuestRuntime.dll
 
-The x86-64 objects in the link need the x86-64 stack probe. Take it from
-llvm-mingw's own runtime; only this member, because the whole archive would
+The x86-64 objects in the link need the x86-64 stack probe. Take only this
+member from llvm-mingw's own runtime, because the whole archive would
 also answer for the ARM64EC code:
 
 ```powershell

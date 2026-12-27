@@ -19,7 +19,7 @@ python build/mod_pack.py ../my-project -o ../my-project.zip
 python build/mod_pack.py ../my-project.zip
 ```
 
-For a starting point for one of the built-in controls, run `python build/mod_examples.py ../my-controls`. The [generator](../build/mod_examples.py) produces one data-only ZIP per control on demand and checks each against the four importers. Extract the ZIP you want into a new project directory and give it a new ID, title, version and author.
+To get a starting point for one of the built-in controls, run `python build/mod_examples.py ../my-controls`. The [generator](../build/mod_examples.py) produces one data-only ZIP per control on demand and checks each against the four importers. Extract the ZIP you want into a new project directory and give it a new ID, title, version and author.
 
 Use `python build/mod_kit.py ../creator-tools` to produce the [offline authoring kit](../build/mod_kit.py). Its editor opens a blank workspace. Pack collections and installed mods stay separate from the kit.
 
@@ -164,7 +164,7 @@ To publish, append `--output /path/to/standalone/data`. The compiler creates mis
 
 ## Which pull request features are portable?
 
-- [Bunker #28](https://github.com/veritr1x/bunker/pull/28) supplies the motion model for inertial camera profiles. The [credited MIT source](../player/native/external-inertia.h) is compiled into the player. A pack can expose the camera settings under its entry. [The comparison test](../player/native/tests/inertia-camera.c) drives the adapter and the reference integrator with the same simulated paths. The tests compare position, angles, steering, obstruction and recovery across 30, 60, 144 and 240 Hz. This bounds the comparison to synthetic inputs. Actual fields can have different colliders and timing.
+- [Bunker #28](https://github.com/veritr1x/bunker/pull/28) supplies the motion model for inertial camera profiles. The [credited MIT source](../player/native/external-inertia.h) is compiled into the player. A pack can expose the camera settings under its entry. [The comparison test](../player/native/tests/inertia-camera.c) drives the adapter and the reference integrator with the same simulated paths. The tests compare position, angles, steering, obstruction and recovery across 30, 60, 144 and 240 Hz. This limits the comparison to synthetic inputs. Actual fields can have different colliders and timing.
 - [re[in]comp #26](https://github.com/veritr1x/reincomp/pull/26) and [Bunker #27](https://github.com/veritr1x/bunker/pull/27) cover remote play and standalone hosting. Operators can now load compatible gameplay ZIPs on the host. Connecting, choosing a network address and starting a server still belong to the launcher. It runs before a local game pack can be selected. Remote sessions do not import local clients' executable plugins.
 
 ### Language and font changes

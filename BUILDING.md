@@ -64,7 +64,7 @@ Setup is complete only after the DLL passes validation.
 The compiler shares up to 12 native workers across both libraries, or up to
 13 for the staged Global startup build, limited by logical processors and
 free memory. New Windows tool bundles include `staged-loader.o`. For the
-matching Global 3.7.1 APK and trace lists the offline package builds a
+matching Global 3.7.1 APK and trace lists, the offline package builds a
 startup DLL covering the title, the first prologue calls and callbacks that
 can run early during login. The launcher keeps the compiler installed, runs
 low-priority workers beside the player and stops them when it exits. They
@@ -169,19 +169,19 @@ SHA-256 in `build/webview2.py` together. Test the ZIP on a local drive.
 
 The native compiler uses lift, poll, coff and GNU ld built from the same
 sources as the browser tools, and the kit's own Node modules and Pyodide for
-the other steps, so every step makes the browser's bytes. The lifter keeps
-the browser lifter's trace order (`recompiler/native/trace-map.h`) and ld
-hashes symbol names in 32 bits as WebAssembly does. A stopped build resumes
-from the shards it finished. `build/portable_native.mjs --shards DIR` keeps
-the compiled shards in DIR instead of the work folder, so later builds with
-the same tools and kit inputs reuse them; `release/desktop.py` does this for
-releases (release/README.md).
+the other steps, so every step produces the same bytes as the browser. The
+lifter keeps the browser lifter's trace order (`recompiler/native/trace-map.h`)
+and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
+resumes from the shards it finished. `build/portable_native.mjs --shards DIR`
+keeps the compiled shards in DIR instead of the work folder, so later builds
+with the same tools and kit inputs reuse them; `release/desktop.py` does this
+for releases (release/README.md).
 
 Build the tools for Windows on Linux or macOS and copy them over. A Windows
 compiler that can use the LLVM release (MSVC or clang-cl) follows the
 Microsoft ABI, which evaluates a call's arguments from right to left, so its
-tools emit instructions in another order than the browser's (one game shard
-in forty differed). Put llvm-mingw's `bin`
+tools emit instructions in a different order from the browser's (one game
+shard in forty differed). Put llvm-mingw's `bin`
 first on PATH: its clang evaluates left to right and uses libc++, like the
 browser tools. ld is built with MinGW-w64 GCC from `binutils-2.46.0.tar.xz`
 (the kit's `sources/` copy). `--llvm-config` is any LLVM 18.1.8 for the
@@ -215,7 +215,7 @@ Global releases compile about 780 of the 4,700 shards a second time with
 hold nearly all the code the game spends its time in. The functions that move
 hair and cloth are compiled as a group of their own (`spring_group.entries`),
 and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
-`tune.mjs` when it runs. It needs how the whole game uses the registers
+`tune.mjs` when it runs. It needs to know how the whole game uses the registers
 (one pass over all shards) and how often each block of code runs
 (`recompiler/native/block-profile-global.json`: addresses and counts, no
 code). Both results stay in the shard cache, so a later build only links
@@ -467,8 +467,8 @@ and publishes `build-output/reincomp/reincomp.exe` when it succeeds.
    art or the matching sprites in the supplied game bundles.
 2. **Recompile both libraries** (`recompiler/lift_all.py`). Each library is
    lifted from its list of trace heads in `game/`, in shards of 128, with the
-   code patches of `game/patches.json` applied first. About 45 minutes on a
-   14-core machine: 4,749 shards.
+   code patches of `game/patches.json` applied first. This takes about 45
+   minutes on a 14-core machine: 4,749 shards.
 3. **Collect the pack** (`build/make_pack.py`): the objects, in link order.
 4. Compile the embedded Windows host and Unity adapters. Convert the original
    mobile textures for the desktop renderer.
@@ -477,7 +477,7 @@ and publishes `build-output/reincomp/reincomp.exe` when it succeeds.
 
 **The Bunker in the game.** For Ctrl+B to show the Bunker's pages, the folder
 needs a `pods` folder. The build downloads it, as the pods zip of the 0.1.1
-release. To make your own and pass it with `--pods <folder>`:
+release. You can also make your own and pass it with `--pods <folder>`:
 
 ```
 python build/make_pods.py --python <python-3.12-embed-amd64.zip> --bunker <Bunker checkout> --loader <WebView2Loader.dll> --out <folder>
@@ -745,7 +745,7 @@ the loading screen starts closing. Options for a timed run:
 
 - `-RenderTimingOnly` measures the render thread without starting PresentMon.
 - `-ThreadCpu` adds a ten-second breakdown of the main thread's managed
-  callbacks, nested callbacks subtracted. In the loaded 3D field it also
+  callbacks, with nested callbacks subtracted. In the loaded 3D field it also
   timestamps callbacks of at least 3 ms in a `.callbacks.tsv` file, and the
   bridge run saves the story continuation timings in `.story.tsv`. Both use
   the Windows performance counter clock, like the presentation trace.

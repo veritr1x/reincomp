@@ -153,7 +153,7 @@ Supply desktop UnityFS bundles built for the target player and its Unity version
 
 Replace the example digest. Use the first 64 characters of the converted bundle cache filename, before the CRC. Windows uses `data/desktop-bundles-v3` and its verified stream indexes. Linux uses `$XDG_CACHE_HOME/reincomp/linux-bundles-v2` or `~/.cache/reincomp/linux-bundles-v2`. With **Display → Texture compression** off (the launcher then starts the player with `REINCOMP_TEXTURES=rgba32`), converted textures stay uncompressed and the caches are `desktop-bundles-v2` and `linux-bundles-v1`. Preserve asset names, types and references expected by the caller. Replacements can supply art, models, audio and UI prefabs loaded through the desktop bundle path. Loose audio files belong to the story player. The cache and imported files stay intact.
 
-Android and iOS players, including the Mac running the iOS app, take `bundles.android` and `bundles.ios`. Each maps the game's own asset path, as its `list.bin` names it with `)` between parts (for example `ui)costume)ch008001)ch008001_full`), to a local `.bundle` file. Supply an unmasked UnityFS bundle built for that phone platform, with uncompressed or LZ4 blocks. The importer refuses a bundle built for the other platform. When you apply, the phone looks up the path in its own game files, masks the bundle as the game's files are, and lets the local server list it with its size, md5 and CRC. The game downloads it the next time it starts or returns to its title screen. Disabling the pack brings the original back the same way.
+Android and iOS players, including the Mac running the iOS app, take `bundles.android` and `bundles.ios`. Each maps the game's own asset path, as its `list.bin` names it with `)` between parts (for example `ui)costume)ch008001)ch008001_full`), to a local `.bundle` file. Supply an unmasked UnityFS bundle built for that phone platform, with uncompressed or LZ4 blocks. The importer refuses a bundle built for the other platform. When you apply, the phone looks up the path in its own game files, masks the bundle the same way as the game's files, and lets the local server list it with its size, md5 and CRC. The game downloads it the next time it starts or returns to its title screen. Disabling the pack brings the original back the same way.
 
 ```json
 {
@@ -164,7 +164,7 @@ Android and iOS players, including the Mac running the iOS app, take `bundles.an
 }
 ```
 
-A pack with any `bundles` entry needs one for each player that imports it, so list all four platforms for a pack that runs everywhere. The last enabled pack that replaces a path wins. Bundle replacements are not shared to other devices in multiplayer.
+A pack with any `bundles` entry needs one for each player that imports it, so list all four platforms for a pack that runs everywhere. The last enabled pack that replaces a path wins. Bundle replacements are not shared with other devices in multiplayer.
 
 ## Native plugins
 

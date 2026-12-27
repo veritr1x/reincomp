@@ -59,7 +59,7 @@ For example, use a 1920 × 1080 background and a 960 × 540 phone version. Both 
 | [Gameplay settings, challenge rewards, item conversions and TRAIL camera profiles](external-gameplay.md) | Updated local Windows, Linux, Android and iOS players with the matching manager, server and native modules |
 | Quest, event, character and other table edits | Players with matching game data, IDs and required assets |
 | Native plugins | Compatible Windows or Linux builds named by the pack |
-| [UnityFS bundle replacements](external-mods.md#replacing-unity-assets) | Each player the pack supplies bundles for: Windows and Linux take converted desktop bundles, Android and iOS take bundles built for that phone platform |
+| [UnityFS bundle replacements](external-mods.md#replacing-unity-assets) | Each player the pack supplies bundles for: Windows and Linux take converted desktop bundles, and Android and iOS take bundles built for that phone platform |
 | [Custom 3D field with its own logic](portable-fields.md) | Local players with the shared `field-v1` interface and compatible game data |
 
 By default each patch applies everywhere. Add `"platforms": ["android", "ios"]` to a patch to target only those players. Use the same identifiers for shared quests and progress. Keep platform differences limited to the records that need them.
@@ -96,7 +96,7 @@ Both mobile packages use Bunker's bundled mod manager and renderer.
 1. Use the Bunker revision in `bunker.lock.json` and run its `scripts/prepare.py`.
 2. Run `python build/prepare_mobile_mods.py /path/to/prepared/bunker` from re[in]comp to check the revision and shared features. The checker reruns Bunker's preparation step if the generated Archive or timeline is stale.
 3. Install Rust 1.86+ and Cargo. Use `rustup target add aarch64-linux-android` for Android, `rustup target add aarch64-apple-ios` for iPhones or `rustup target add aarch64-apple-ios-sim` for Apple Silicon simulators. On Android run the normal `android/tools/build_native.sh` and Gradle build. On iOS perform the integration before `ios/tools/build_python.py` and `ios/tools/build_framework.sh`, then build and sign with the Apple toolchain. Package the generated Python tree, templates and native renderer together.
-4. Test on each device with local play. Import your book, change an option, launch from Subquests, follow each branch and exit. Check a drag through the list does not activate a story. Disable and apply, verify the entry disappears, then remove the pack and reimport it to verify the saved option.
+4. Test on each device with local play. Import your book, change an option, launch from Subquests, follow each branch and exit. Check that a drag through the list does not activate a story. Disable and apply, verify the entry disappears, then remove the pack and reimport it to verify the saved option.
 
 The same build step installs the scene adapter, Python pack reader, server rules and native camera and gameplay modules. Rebuild the server, player and manager together. Replacing only the web UI leaves the game without its scene controller or gameplay hooks.
 

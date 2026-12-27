@@ -71,8 +71,8 @@ Page Up and Page Down to move through date ranges.
 With **Original calendar** running, open **Pod Programs → Content → Timeline**
 for the current loop. The red line marks game time. **Today** brings it back
 into view. The clock with a count filters to runs ending within seven days.
-Browsing the chart leaves game time unchanged. The category choices are
-remembered by Pod Programs.
+Browsing the chart leaves game time unchanged. Pod Programs remembers the
+category choices.
 
 ## Spending monthly Mama Medals
 
@@ -169,11 +169,11 @@ Xbox and PlayStation show different names for the same controller buttons. **Bas
 - Press R, Xbox X or PlayStation Square to toggle field auto-run when the Auto button is available.
 - Aim with the right stick or swipe the DualSense touchpad with one finger. By default the controller ring fades after one second and hides as soon as you use the mouse.
 - Press A, Cross or the DualSense touchpad to tap at the controller ring’s position. Esc, Mouse Back, B or Circle goes back. Space, Y or Triangle skips.
-- On Windows and Linux, the controller also acts straight on the screen the game shows, and each of these has a key. Bunker → Pod Programs → Controller shows them with pictures and holds the settings.
+- On Windows and Linux, the controller also acts directly on the screen the game shows, and each of these has a key. Bunker → Pod Programs → Controller shows them with pictures and holds the settings.
   - Field: Menu (PlayStation Create) or M opens and closes the game’s menu. B or Esc closes the menu from its first page. E or Enter uses the mark over something to examine, enter or talk to, and answers Yes where the game asks. A does the same once the ring has been still for a second.
   - Dialogs: with the ring still, A or Enter presses OK (or Close when that is the only button). B or Esc cancels or closes; with an item’s pop-up open, B or Esc closes only the pop-up.
-  - Menus: LB and RB (L1, R1) or Q and E move to the previous or next tab of the menu bar, and Menu or M opens Menu. The left stick and the D-pad scroll the list under the ring, up and down or sideways as the list runs; the mouse wheel and Page Up and Page Down scroll the list under the pointer, a sideways one too.
-  - Battle: LB and RB or Q and E choose a character, and the ring rests on the chosen one. X and Y (Square, Triangle) or 1 and 2 use that character’s weapon skills, RT (R2) or 3 the character skill, LT (L2) or 4 opens the companion skills. D-pad up or F switches Auto, D-pad right or G double speed, the right-stick click (R3) or T aims at the next enemy in the order of their panels from the top (after the last, the first again), and Menu or M opens the battle menu.
+  - Menus: LB and RB (L1, R1) or Q and E move to the previous or next tab of the menu bar, and Menu or M opens Menu. The left stick and the D-pad scroll the list under the ring, up and down or sideways as the list runs; the mouse wheel and Page Up and Page Down scroll the list under the pointer, including a sideways one.
+  - Battle: LB and RB or Q and E choose a character, and the ring rests on the chosen one. X and Y (Square, Triangle) or 1 and 2 use that character’s weapon skills, RT (R2) or 3 uses the character skill, and LT (L2) or 4 opens the companion skills. D-pad up or F switches Auto, D-pad right or G switches double speed, the right-stick click (R3) or T aims at the next enemy in the order of their panels from the top (after the last, the first again), and Menu or M opens the battle menu.
   - When several controllers are connected, move a stick or press a button on the one you want to use. On Linux, let the sticks return to centre after connecting a controller. The game and Bunker check the device's axes and buttons and ignore motion sensors. If a controller moves things on its own in the Bunker pane on Linux, attach `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP) to your report: it lists the controllers the pane took or skipped and what made each one active.
   - To play with the keyboard and mouse only, open **Bunker → Pod Programs → Controller → Settings**, turn **Gamepad input** off and save. This setting defaults to **On** and takes priority over **Background gamepad input**. **Test inputs** shows stick positions when the browser provides standard gamepad axes.
   - On Linux the Bunker window draws the ring. Mouse Back and the DualSense touchpad are available on Windows.
@@ -217,7 +217,7 @@ On a Steam Deck, a fresh desktop profile uses the display refresh rate and a 720
 
 For **120 FPS**, use an external display running at 120 Hz. Start at **640p** in **Bunker → Display**, with supersampling off and the GPU renderer enabled. Use a Steam frame limit that permits 120 FPS. At 120 Hz each frame has 8.33 ms. Test the same route twice after loading, then try **720p** if frame times stay consistent. A 120 FPS target can still miss deadlines in busy scenes.
 
-If movement feels uneven, try **Low** in the game's graphics settings, **540p** and half-size textures in **Bunker → Display**. On Linux and Windows, Low keeps your chosen frame rate. So does the game's power saving mode, which then only turns graphics effects off.
+If movement feels uneven, try **Low** in the game's graphics settings, and **540p** and half-size textures in **Bunker → Display**. On Linux and Windows, Low keeps your chosen frame rate. So does the game's power saving mode, which then only turns graphics effects off.
 
 Launching in Deck mode at **120 FPS** starts the managed heap at **416 MiB** to reduce collections during movement. This can use more memory. The game can still grow the heap. If you switched to 120 FPS during play, restart once for this memory setting to take effect. Frame queue settings stay under the control of the driver and compositor.
 
@@ -252,7 +252,7 @@ The receiving device keeps its own event calendar, speed and custom banners, eve
 To transfer external campaign checkpoints, use a ZIP backup from an updated player. Import the same pack and compatible story revision on the receiving device. The ZIP can carry checkpoint files for profiles in the save. Copying only `game.db` omits those files. Mod downloads and options stay on each device.
 Set the schedule under **Pod Programs → Content** on a fresh installation.
 
-For command-line backups, use the name of your EXE. In PowerShell, for example,
+For command-line backups, use the name of your EXE. For example, in PowerShell:
 
 ```powershell
 .\NierReincarnation.exe -export-save backup.zip

@@ -46,18 +46,18 @@ This release comes with [Bunker 2.13.0](https://github.com/veritr1x/bunker/relea
 - Affinity and weapon type change how fast enemies stagger: the target shows **WEAK** or **RESIST**.
 - A hit counter charges skills on every fifth hit in a row.
 - Companions attack less often while you are attacking.
-- Sounds for the dodge prompt, an assist and a break, longer pauses on strong hits and a harder camera kick on a break.
+- There are sounds for the dodge prompt, an assist and a break, longer pauses on strong hits and a harder camera kick on a break.
 - The second and third waves no longer stand on top of the party in quests whose waves lie far apart, such as main story quests ([#55](https://github.com/veritr1x/reincomp/issues/55)).
 
 ### Controls and menus
 
-- **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.
+- **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does the same on a controller.
 - **F11** shows and hides the frame rate overlay while you play.
 
 ### RecompLauncher
 
 - **Both editions in one installation.** Install adds NieR Re[in]carnation (Global) and NieR Re[in]carnation (Japanese, JP) to the Library, each with its own setup and saves. An existing Global installation keeps its files and saves.
-- Started from RecompLauncher, Bunker no longer checks for or offers a release: RecompLauncher installs them, and Options says so.
+- Started from RecompLauncher, Bunker no longer checks for or offers releases: RecompLauncher installs them, and Options says so.
 
 ## 1.11.0 (2026-12-25)
 
@@ -102,7 +102,7 @@ This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/relea
 
 ### Faster and smoother
 
-- The Windows game draws nearly twice as many frames. The Japanese edition only gets part of this for now.
+- The Windows game draws nearly twice as many frames. The Japanese edition gets only part of this for now.
 - Fights and new scenes freeze far less, because shaders are now prepared before the game starts. This takes half a minute or more the first time, and you can skip it ([#48](https://github.com/veritr1x/reincomp/issues/48)).
 - Connecting headphones or a USB hub no longer freezes the game for a moment on Windows.
 - The game no longer gets stuck on slow software rendering ([#49](https://github.com/veritr1x/reincomp/issues/49)).
@@ -206,8 +206,8 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 ### Bunker 2.8.1
 
 - **Unlimited packs.** A new mod in Pod Programs › Mods › Items & shops lets
-  you buy packs priced in money again and again, also ones you could buy only
-  once, and brings back packs that already sold out.
+  you buy packs priced in money again and again, including ones you could buy
+  only once, and brings back packs that already sold out.
 - **Update banner.** The overview's update banner is half the height, with
   one solid button; **Later** is its close button and **What's new** a link.
 - **Missions and fixes.** Character quest missions whose quest is already
@@ -278,7 +278,7 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 - The game starts from exFAT and FAT32 drives. It used to stay at 60% on the
   first loading screen there, because it could not create its folders.
 - Linux: the player no longer crashes at launch with a controller connected,
-  which was always the case on a Steam Deck.
+  which always happened on a Steam Deck.
 - RecompLauncher installs the Global build again: the Japanese archives have
   names of their own, so the launcher no longer picks one of them instead.
 - Updates no longer stop with "Release file failed verification" when a download
@@ -305,7 +305,7 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 
 ### Real-time battles
 
-- A wave's enemies open out instead of standing packed together, and later
+- A wave's enemies spread out instead of standing packed together, and later
   waves no longer appear right in front of the party. Between waves the
   camera follows the party to the next stage.
 
@@ -338,7 +338,7 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 
 - **Native gamepad.** The D-pad moves a focus between the game's own controls,
   A and B press them, Y skips Recollection stories, and the left stick walks
-  through the game's own movement.
+  using the game's own movement.
 - **Background input.** Windows and Linux can read a gamepad while the game
   is not focused, if you opt in from the controller settings. Phantom
   joystick input is ignored, and the active gamepad switches to the one you
@@ -573,12 +573,12 @@ Includes Bunker 1.17.2.
 ### Fixed
 
 - **Story characters: "The Moon V" leads on to the Black Scarecrow.** With Hina or Yuzuki replaced by a story character (9S in the report), the chapter stopped after the platform's ride: you could walk but not reach the fight. Bunker 1.17.2 serves the tower's sixteen scenes that caused it in a form any character can play. Seen with 9S in "The Moon V" on Linux; the other scenes were not played. Issue 25.
-- **Windows: AMD FSR on Radeon GPUs, a likely fix.** With FSR chosen, a Radeon RX 6600 crashed in AMD's OpenGL driver (`atio6axx.dll`) as the upscaler started, and the game then played without it. The game closed the handles of the textures and semaphores it shares between Vulkan and OpenGL right after handing them to OpenGL, which AMD's driver does not survive; it now keeps them until the upscaler is closed. Another project fixed the same crash on the same driver (26.11.2) this way. Not yet confirmed on a Radeon here. If FSR stayed off after a crash, this update tries it again.
+- **Windows: AMD FSR on Radeon GPUs, a likely fix.** With FSR chosen, a Radeon RX 6600 crashed in AMD's OpenGL driver (`atio6axx.dll`) as the upscaler started, and the game then played without it. The game closed the handles of the textures and semaphores it shares between Vulkan and OpenGL right after handing them to OpenGL, which crashes AMD's driver; it now keeps them until the upscaler is closed. Another project fixed the same crash on the same driver (26.11.2) this way. Not yet confirmed on a Radeon here. If FSR stayed off after a crash, this update tries it again.
 
 ### Changed
 
 - **Server ports is now Modify server, and easier to read.** Open it under ⋮ → Modify server. You choose **This computer** or **Another computer**; the host field shows only for another computer. **Check** tells you whether a Bunker server answers there before you save.
-- **Windows:** when an upscaler crashes the game at its start, the logs pin the call. `fsr31.log` says when AMD FSR is created, when the first Vulkan commands are submitted and which thread the setup runs on, and `runtime.log` lists the callers of the crash as DLL and offset. A Radeon RX 6600 on 0.7.1 crashed with FSR 3 in AMD's OpenGL driver (`atio6axx.dll`) after the last line of the setup, and the logs could not say whether FSR's creation had finished.
+- **Windows:** when an upscaler crashes the game at its start, the logs pinpoint the call. `fsr31.log` says when AMD FSR is created, when the first Vulkan commands are submitted and which thread the setup runs on, and `runtime.log` lists the callers of the crash as DLL and offset. A Radeon RX 6600 on 0.7.1 crashed with FSR 3 in AMD's OpenGL driver (`atio6axx.dll`) after the last line of the setup, and the logs could not say whether FSR's creation had finished.
 
 ## 0.7.1 (2026-12-11)
 
@@ -589,7 +589,7 @@ Includes Bunker 1.17.1.
 - **Free camera (Windows and Linux).** Fly the camera yourself in the story's 3D scenes and the 3D Viewer. Turn it on under Pod Programs > Mods > Camera. Then F6, the CAM button at the top left of the scene, or both sticks of a controller pressed together switch it on and off.
 - **Controls while flying:** W A S D move, E and Q rise and sink, hold the right mouse button to look, Shift is fast, the wheel changes the speed. On a controller: left stick moves, right stick looks, the triggers sink and rise, A is fast.
 - **Play on another computer's server.** Under Server ports, Server host takes the name or IP address of a computer that runs a Bunker server. The save, Pod Programs and the Archive then come from that computer, and this one needs no game files. Leave it empty to play on this computer. By neverether (pull request 26).
-- **Serve other devices.** Start with `-server` on Windows or `./Play.sh --server` on Linux and phones, tablets and other computers on your network can play this computer's save. There is no password and no encryption, so use it on your own network or a VPN.
+- **Serve other devices.** Start with `-server` on Windows or `./Play.sh --server` on Linux, and phones, tablets and other computers on your network can play this computer's save. There is no password and no encryption, so use it on your own network or a VPN.
 
 ### Changed
 
@@ -597,7 +597,7 @@ Includes Bunker 1.17.1.
 
 ### Fixed
 
-- **Windows:** the game no longer stops at its start with exit status 130 when another program's memory took the address the game needs. The game's memory is now reserved before Unity loads.
+- **Windows:** the game no longer stops at its start with exit status 130 when another program's memory takes the address the game needs. The game's memory is now reserved before Unity loads.
 - **Linux:** starting a cleared quest from the quest list no longer closes the game with "terminating with uncaught exception of type Il2CppExceptionWrapper".
 - **Windows:** when the game stops at its start, the launcher's message names `game/runtime.log`, which holds the player's own output.
 
@@ -657,7 +657,7 @@ Includes Bunker 1.16.1.
 
 ### Known issues
 
-- **Linux:** with Renderer: Software, the game can close when the world map is left quickly after switching chapters.
+- **Linux:** with Renderer: Software, the game can close when you leave the world map quickly after switching chapters.
 - **Linux:** closing the game while it waits for a new player's name does not end it. The save is kept.
 
 ## 0.6.4 (2026-12-05)
@@ -683,7 +683,7 @@ Includes Bunker 1.15.3.
 ## 0.6.3 (2026-12-05)
 
 - Windows and Linux include Bunker 1.15.1: a new player chooses the voice language (English or Japanese) before the name, on the game's own settings screen cut down to that choice. It applies at once, is asked once per device, and players who are not new never see it.
-- Windows: AMD FSR on Radeon GPUs. With FSR 3, FSR 4 or DLSS chosen, the game crashed at start on a Radeon RX 6600 and an RX 7800 XT. The game's Vulkan device now turns on the features AMD's FidelityFX uses when the GPU has them (subgroup size control among them), which is the likely cause; it is not yet confirmed on a Radeon. FSR 4 is offered to Radeon RX 7000 and 9000 series GPUs only, and older Radeons get FSR 3.1.
+- Windows: AMD FSR on Radeon GPUs. With FSR 3, FSR 4 or DLSS chosen, the game crashed at start on a Radeon RX 6600 and an RX 7800 XT. The game's Vulkan device now turns on the features AMD's FidelityFX uses when the GPU has them (subgroup size control among them). Leaving them off is the likely cause; this is not yet confirmed on a Radeon. FSR 4 is offered to Radeon RX 7000 and 9000 series GPUs only, and older Radeons get FSR 3.1.
 - Windows: NVIDIA DLSS only on NVIDIA GPUs. Pod Programs > Display offers it only when an NVIDIA GPU is installed, and with DLSS chosen on another GPU the game plays without an upscaler instead of switching to FSR.
 - Windows: if an upscaler crashed the game while starting, the next start plays without it; choosing another upscaler, or updating, tries again. fsr31.log names the upscaler asked for, the GPU and each step, so a report shows where it stopped.
 - Build: release/desktop.py build --native compiles the Windows EXE with native tools instead of the browser builder's WebAssembly ones, byte for byte the same EXE in about half the time. 0.6.3 was built this way. The browser build stays the default.
@@ -697,7 +697,7 @@ Includes Bunker 1.15.3.
 ## 0.6.1 (2026-12-03)
 
 - Windows and Linux include Bunker 1.14.1: a Lost Archive the game offers in the Cage can be claimed again, Pod Programs' Grant all missing and Upgrade all weapons leave Dark Memory weapons out unless their new box is ticked, and granted rows are marked in the theme's colours.
-- The game starts at the saved BGM, sound effect and voice volumes. They were applied before Unity's audio mixer took changes, so every start played at the standard levels while Settings showed the saved ones.
+- The game starts at the saved BGM, sound effect and voice volumes. They were applied before Unity's audio mixer accepted changes, so every start played at the standard levels while Settings showed the saved ones.
 - Windows: field characters no longer run fast for about a second after a load, a dialogue, alt-tab or the idle frame rate. The physics step now follows faster frames at once.
 - Windows: the launcher opens no terminal window beside the game. Started from a terminal, it writes there and no longer waits for Enter after a failure.
 - Pod Programs on Windows and Linux no longer adds an untranslated Archive link to its menu; the launcher and the in-game Bunker open the Archive, and the Content tab's timeline still links to it.
@@ -716,7 +716,7 @@ Includes Bunker 1.15.3.
 ## 0.5.4 (2026-12-01)
 
 - Linux field movement now runs at the same speed at 30 and 120 fps, including on the Cage stairs.
-- The Windows player can replace its running executable during a self-update. If another copy still holds the file open, closing it lets the update be retried.
+- The Windows player can replace its running executable during a self-update. If another copy still holds the file open, closing it lets you retry the update.
 - Summon banners settle into place at higher frame rates so the Summon buttons respond after a swipe. The field path controller also skips an unused diagnostic string.
 
 ## 0.5.3 (2026-12-01)
@@ -754,7 +754,7 @@ Includes Bunker 1.15.3.
 - Native Linux now has the **Bunker** in the game. Press Ctrl+B, Xbox View or PlayStation Options to open it over the game, as on Windows: Pod Programs, the Archive, and Options with **Stop Lunar Tear**, **Export logs**, themes, server ports and save import and export. Press it again or select **Back to the game** to return. A controller moves a cursor in the Bunker while it is open.
 - The game's own pages, such as **Notices**, now open on native Linux.
 - The Linux runtime carries its own window and web engine, so the launcher window needs no GTK, WebKit or Python packages from the system. It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 40); on older systems the game still starts from a terminal, without the Bunker window. The runtime download grows from 260 MB to 360 MB.
-- Bunker **Display** on native Linux sets the window mode, resolution, frame rate and texture detail, also while the game runs. With no saved settings the game now starts in a 1600 × 900 window at 144 fps, as on Windows. Idle frame rate and the shadow, reflection and bloom switches are not available on Linux yet.
+- Bunker **Display** on native Linux sets the window mode, resolution, frame rate and texture detail, even while the game runs. With no saved settings the game now starts in a 1600 × 900 window at 144 fps, as on Windows. Idle frame rate and the shadow, reflection and bloom switches are not available on Linux yet.
 - **Update and restart** updates a native Linux install in place when it was built with Bunker 1.12.28 or later: the new runtime is checked against the release before anything changes, and the save, resources and settings stay. Earlier Linux installs update by building again in the web builder.
 - The Content Patcher works on native Linux installs built with Bunker 1.12.28 or later, which keep the original master data.
 - Windows and Linux now run the same launcher. The Windows and Linux players carry Bunker 1.12.28, and the web builder builds Bunker 1.12.28 for every platform.
@@ -907,8 +907,8 @@ To build the fixed Windows player with your own game files, follow the [portable
 Ctrl+B in the game opens the Bunker (Pod Programs) in a pane over the game.
 The build downloads what serves its pages along with the rest, so a folder
 built from your APK has it without further steps. It needs the Microsoft Edge
-WebView2 Runtime, which Windows 11 has. Little of the Bunker is tested on a
-PC yet.
+WebView2 Runtime, which Windows 11 has. Little of the Bunker has been tested
+on a PC yet.
 
 ## 2026-11-18 (after 0.1.0)
 
@@ -935,7 +935,7 @@ PC yet.
 - The build downloads that folder too, as the pods zip of the 0.1.1 release
   pinned in `release.lock.json`; `--pods` takes your own instead. The zip was
   checked against the released 1.12.13 server: its pages are served, and Deck
-  Builder refuses a save nobody has played with a message.
+  Builder refuses, with a message, a save nobody has played.
 - The pinned server is Bunker 1.12.13, whose Deck Builder no longer restarts
   the server over and over on a save nobody has played yet.
 

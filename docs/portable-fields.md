@@ -29,7 +29,7 @@ Insert your own schedule, scenes, encounter, wave and any rental decks using [ta
 
 ## Write the field controller
 
-Include [program.h](../sdk/field/program.h) from one translation unit and finish it with `REINCOMP_FIELD(update)`, where `update` is your no-argument frame function. [frame.h](../sdk/field/frame.h) defines the binary interface. The builder compiles one WebAssembly v1 module for every platform. There is no JIT, filesystem, networking, native engine access, system clock or WASI import available to the program.
+Include [program.h](../sdk/field/program.h) from one translation unit and finish it with `REINCOMP_FIELD(update)`, where `update` is your no-argument frame function. [frame.h](../sdk/field/frame.h) defines the binary interface. The builder compiles one WebAssembly v1 module for every platform. The program has no JIT, filesystem, networking, native engine access, system clock or WASI import.
 
 - Each scene gets a new instance. On `input.first`, build the output layout. Load a world with `Scenery::load`, create actors with `actor` and compose a HUD with `box` and `label`. Use a parent of −1 for the canvas. Each parent must come before its children. Keep the world, actor identities and widget layout fixed for the scene. Hide and show elements as needed.
 - On later frames update the current layout in place. Set `output.camera` with an eye, target and field of view. Set named part transforms and joint poses. Use `tracks` to read a named rig's motion bank. Interpolate walking poses using distance travelled.
@@ -54,4 +54,4 @@ The player verifies only the shared Unity material and idle event map against th
 | Checkpoint | 4,096 bytes per profile and mod |
 | Installation | 32 active field packs |
 
-Run `python build/mod_pack.py path/to/pack.zip` after packaging. It uses all four importers in temporary folders. Import checks the format and bindings without executing the program. The interpreter validates the instructions before play and the player checks the frame output before rendering. Test a clean install, option changes, suspend, resume, first clear, **Try Again**, retirement and removal on a separate save. A successful import alone does not establish device compatibility.
+Run `python build/mod_pack.py path/to/pack.zip` after packaging. It uses all four importers in temporary folders. Import checks the format and bindings without executing the program. The interpreter validates the instructions before play and the player checks the frame output before rendering. Test a clean install, option changes, suspend, resume, first clear, **Try Again**, retirement and removal on a separate save. A successful import alone does not prove device compatibility.

@@ -52,9 +52,9 @@ in reincomp's `release.lock.json` before tagging. The release workflow packages
 the Windows player and native Linux runtime for RecompLauncher once the matching
 Pages build and native runtime are public. If either is published later, run
 **RecompLauncher packages** with the release tag. Each archive includes its
-platform's `recomplauncher.json`. With a JP pin the x64 archive, the one RecompLauncher
-installs, holds both editions: Global as before and what differs for the Japanese
-edition in `jp`, with the list of files setup copies from Global in `jp/setup/shared.json`. The packager takes its dependencies from
+platform's `recomplauncher.json`. With a JP pin, the x64 archive, the one RecompLauncher
+installs, holds both editions. Global is as before. What differs for the Japanese
+edition is in `jp`, and `jp/setup/shared.json` lists the files that setup copies from Global. The packager takes its dependencies from
 the pinned public releases and accepts local copies for testing.
 
 ## Checking a kit before publishing
@@ -80,7 +80,7 @@ On Windows, run the following command using Node.js 22 or later and Microsoft
 Edge. Use a new run directory under an existing parent. The test creates a
 fresh Edge profile, verifies empty browser storage, disables the HTTP cache,
 clicks Build, and verifies the downloaded EXE against the reference SHA-256.
-Timing and output details are saved in `result.json` in the run directory.
+The test saves timing and output details in `result.json` in the run directory.
 
 ```powershell
 node recompiler/web/tests/cold-build.cjs https://veritr1x.github.io/bunker/ <original.apk> <master.bin.e> <new-run-directory> <verified-exe-sha256>

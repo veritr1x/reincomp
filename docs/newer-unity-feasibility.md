@@ -59,7 +59,7 @@ Reading the table: rows bound by name or by game-image address carry over. Rows 
 
 - The translated game reaches the desktop engine through 1,830 named internal calls, out of 7,722 the 2019.4 Windows player registers. 496 of the 1,983 registered names are `_Injected` variants.
 - Calls bound by name: all of them. The table's address is only compared against what the player registered.
-- Calls bound by address or private layout: the 14 fast paths in row 7, plus the `SwapBuffers` import hook. These are optimisations and one output hook. None is load-bearing for correctness.
+- Calls bound by address or private layout: the 14 fast paths in row 7, plus the `SwapBuffers` import hook. These are optimisations and one output hook. None is needed for correctness.
 - So the address-bound surface is small. What breaks on a new engine is the argument ABI behind the names, not the binding mechanism.
 
 ### 2. il2cpp runtime API
@@ -89,7 +89,7 @@ Measured against Unity's public C# reference source, tags `2019.4.29f1` and `600
 ### 4. Serialized data
 
 - Player data files are 2019.4 files with the build target field changed (Android 13 to Windows 19 or Linux 24). They have no type trees, so only a player with identical class layouts can read them.
-- Bundles keep their type trees. Unity's guidance is that such bundles generally load in newer players but must be rebuilt where features changed substantially, and names shaders as the usual failure.
+- Bundles keep their type trees. Unity's guidance is that such bundles generally load in newer players but must be rebuilt where features changed substantially, and it names shaders as the usual failure.
 - Precompiled shader variants are the hard part. The game ships only compiled OpenGL ES 3 program text. Today's conversion edits the version line and relabels the program type. That works because the 2019.4 desktop player is launched on OpenGL Core.
 - A current player needs the newer shader blob layout and keyword model, which today's converter does not write. If it also has to run on Direct3D, every variant must be cross-compiled from GLSL to HLSL bytecode with matching reflection data. There is no shader source to rebuild from.
 

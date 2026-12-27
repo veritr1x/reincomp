@@ -77,7 +77,7 @@ created with `il2cpp_object_new` and `.ctor`. While the stick is held:
 `Direction = stick * radius_px` and `PanLevel = walk ? 1 : level(radius)`, where
 `radius_px` comes from `Adam.Framework.Core.Display.GetCentimetersToPixels`, so that run
 thresholds match touch at any DPI. Call `GestureOnBegin` on the first frame, `GestureOnRecognize`
-every frame, and `GestureOnEnd` on release. Climbing and camera-relative movement come for free.
+every frame, and `GestureOnEnd` on release. Climbing and camera-relative movement need no extra work.
 The on-screen slide pad stays hidden, which suits a controller. The cost: auto-run cancelling and
 `TransitionGesturePan` state machines no longer see the pan, so they would need their own calls.
 
@@ -90,7 +90,7 @@ delegate target, iterated through the key lists at 0x28 / 0x30). For recognise, 
 keeps auto run, the HUD and state transitions consistent. The cost is that the dictionary has to
 be walked by reflection.
 
-Recommendation: start with A to prove the feel, since it is three calls. Then decide from a
+Recommendation: start with A to check how it feels, since it is three calls. Then decide from a
 playtest whether auto-run cancelling or any `TransitionGesturePan` needs B.
 
 ## Probe results (2026-12-18)
@@ -193,11 +193,11 @@ battle while something covers them:
   `DarkSlider` as sliders), and `EventSystemGestureDetector`s smaller than 45% of the screen (most of
   the game's buttons, the field's Yes/No answers, list entries). Each must be frontmost at its centre
   (`desktop_skip::HitTest`, which also keeps out Bunker's own overlay). Left out: the HUD's icons that
-  have faded out (an `Image` with a sprite at colour alpha 0, as the field's camera button under a
+  have faded out (an `Image` with a sprite at colour alpha 0, such as the field's camera button under a
   question) and prompts whose `AccessIconAction._isVisible` is off.
-- **D-pad** moves to the nearest control that way (distance², sideways part ×4), preferring controls
+- **D-pad** moves to the nearest control in that direction (distance², sideways part ×4), preferring controls
   within 45° of the direction. Without that, left from the Mom menu's Menu went up to the header's
-  Notices button, 65 px left but 141 px higher. Outside the cone only when nothing is in it (the battle
+  Notices button, 65 px left but 141 px higher. It goes outside the cone only when nothing is in it (the battle
   menu's Quit, below and between its two upper buttons). At the end of a list it
   scrolls that list's own `ScrollRect` or `DarkScrollRect` (0 is the top of a `DarkScrollRect`) by
   about 4/5 of a view, and stays in the list until it is at its end. On a slider, left and right step it
@@ -215,7 +215,7 @@ battle while something covers them:
 - **When it runs.** Menu screens always. On the field: when the walk is paused or has no controller
   (the title); when the field's own drag area (the full-screen detector named `detector`) is not frontmost
   at 3 of 5 points (the Mom menu, pages, dialogs, or another full-screen catcher such as the News's
-  `tap_skip_area`); or while a field question (`VariableChoicesParameter`) stands idle (`StateType` 3). A battle
+  `tap_skip_area`); or while a field question (`VariableChoicesParameter`) stands idle (`StateType` 3). In a battle,
   only while a dialog is open (the dialog managers' `_dialogs`): the real-time battle menu does not stop
   `Time.timeScale` or set the game-flow pause.
 - `REINCOMP_PAD_FOCUS_TRACE=1` logs the candidates, focus moves, presses and scrolls to `pad-focus.log`.
@@ -281,8 +281,8 @@ Resolved on 2026-12-19:
 - **Background play.** With `background_gamepad=on` the pad worked behind other windows, but the game ran
   at about 3 fps there: Unity's `Application.runInBackground` was off, so the player ticked only on window
   messages and short presses fell between frames (7 of 10 arrived). The setting now also turns
-  `runInBackground` on (`native-frame-log.h`; off again restores the game's own value). Behind the Claude
-  app it ran at 60 fps (597 frames in 10 s), and 10 of 10 presses arrived.
+  `runInBackground` on (`native-frame-log.h`; off again restores the game's own value). Behind another
+  window it ran at 60 fps (597 frames in 10 s), and 10 of 10 presses arrived.
 - **Settings reader.** `controller.conf` was read through a single 4 KB buffer, and a custom pointer image is
   one line of about 70 KB, so any setting after it was lost. The reader now takes the whole file; a
   `background_gamepad=on` line at the end of a 72 KB file took effect.
@@ -317,7 +317,7 @@ iOS from one copy of the code:
   `movement-probe.log` and sample the actor's state for diagnostics.
 - Centering or disconnecting the stick ends a live pan once. Subsequent idle movement samples
   use the handle already cached by field focus. Only active movement needs the gesture data.
-- Gesture presses use pointer id 0 off Windows. On Android, A on a Gesture control (Missions' Close, its
+- Gesture presses use pointer id 0 outside Windows. On Android, A on a Gesture control (Missions' Close, its
   tabs, Receive) called `OnPointerDown`/`OnPointerUp` without error, but nothing happened while the
   pointer had a new `PointerEventData`'s id, -1 (the mouse). With id 0 (a finger) it works. The Windows
   player keeps -1, which its sweep tested. The Linux player reports touch support, so it uses 0 too
@@ -348,7 +348,7 @@ Tested:
 
 ## Reproducing the trace
 
-The helper scripts are in the session scratchpad, and they reuse `ArmImage` from
+The helper scripts are not in the repository. They reuse `ArmImage` from
 `player/native/generate_abi.py`:
 - `dump_types.py METADATA LIBIL2CPP REGEX [--fields]` prints classes with their fields, methods and ARM addresses.
 - `annotate.py` labels `llvm-objdump` output with method names.

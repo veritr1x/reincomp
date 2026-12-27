@@ -78,8 +78,8 @@ The native launcher currently uses the game's frame-rate setting.
 
 During play, Ctrl+B, Xbox View or PlayStation Options opens Bunker over
 the game; press it again to return. The Bunker window and its web engine
-(WebKitGTK) are part of the runtime, so no GTK, WebKit or Python packages
-are needed from the system. They need glibc 2.38 or newer and an X11 or
+(WebKitGTK) are part of the runtime, so you need no GTK, WebKit or Python
+packages from the system. They need glibc 2.38 or newer and an X11 or
 XWayland session; without them the game starts directly. Archive voice samples
 use the bundled GStreamer plugins with the desktop's PulseAudio client or ALSA.
 The launcher and in-game Bunker panel use shared memory to display WebKit frames.
@@ -128,7 +128,7 @@ OpenGL and X11 headers (`libgl-dev libx11-dev` on Ubuntu).
 metadata patch an update applies. `--window` is the folder
 `player/linux/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
 Build that folder from the same checkout every time. `webkit/SOURCE` records the
-code it was built from, and the packager stops when that is not this checkout's.
+code it was built from, and the packager stops when it does not match this checkout.
 `bunker_runtime.py` adds the same Bunker parts to an
 unpacked runtime, for testing a change to them.
 

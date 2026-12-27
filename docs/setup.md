@@ -81,7 +81,7 @@ Android and iOS use the [web builder](https://veritr1x.github.io/bunker/).
 ## RecompLauncher
 
 RecompLauncher's **Install** button downloads one installation with both editions.
-Each is a game of its own in the Library, with its own saves.
+Each is a separate game in the Library, with its own saves.
 
 | Game in RecompLauncher | Original 3.7.1 ARM64 APK | Original master data |
 | --- | --- | --- |
@@ -177,9 +177,9 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   every network this computer is on, at asset port 8080, without starting the
   game, shows this computer's name and address, and runs until it is closed.
   `-server=ADDRESS:PORT` (`--server ADDRESS:PORT`) opens it on one of this
-  computer's addresses or another port; either part can be left out. Starting the game on the same computer without the `-server`
-  flag will connect to the running server. [Bunker's server guide](https://github.com/veritr1x/bunker/blob/main/docs/REMOTE.md) covers
-  the phones and tablets. While it runs, this installation's game files and
+  computer's addresses or another port; either part can be left out. If you start the game on the same computer without the `-server`
+  flag, it connects to the running server. [Bunker's server guide](https://github.com/veritr1x/bunker/blob/main/docs/REMOTE.md) covers
+  phones and tablets. While it runs, this installation's game files and
   version stay as they are: stop the server before an import or an update.
 - **Serve from startup** — Add `-autostart` (`--autostart` on Linux) to that
   command, with the same address, port and server-name options, and run it once.
@@ -190,7 +190,7 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   - **Windows** — `"Nier Reincarnation.exe" -server -autostart`. The server
     starts each time you sign in to Windows, from your own startup programs,
     without administrator rights. `"Nier Reincarnation.exe" -autostart=off`
-    stops the server and ends that. Its logs are in `.bunker-player\data\host`
+    stops the server and ends the automatic start. Its logs are in `.bunker-player\data\host`
     (`.bunker-player-jp\data\host`). If the server cannot start when you sign
     in, it tries again a few times and then shows why.
   - **Linux** — `./Play.sh --server --autostart`. The first time, add
