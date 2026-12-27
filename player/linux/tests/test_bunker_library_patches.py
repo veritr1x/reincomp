@@ -27,16 +27,16 @@ class BunkerLibraryPatchesTest(unittest.TestCase):
     def setUpClass(cls):
         from build_game_assembly import BUNKER_MODULES, patch_bunker_library
         cls.original = Path(os.environ["REINCOMP_TEST_IL2CPP"]).read_bytes()
-        cls.mobile = Path(os.environ["REINCOMP_TEST_BUNKER"]) / "native"
         cls.modules = BUNKER_MODULES
         with tempfile.TemporaryDirectory() as work:
             cls.patched = patch_bunker_library(cls.original, os.environ["REINCOMP_TEST_BUNKER"], Path(work))
+            cls.sources = {module: (Path(work) / "bunker-native" / (module + ".c")).read_text() for module in BUNKER_MODULES}
 
     def word(self, image, rva):
         return struct.unpack_from("<I", image, rva)[0]
 
     def sites(self, module):
-        return [tuple(int(v, 16) for v in m) for m in TABLE.findall((self.mobile / (module + ".c")).read_text())]
+        return [tuple(int(v, 16) for v in m) for m in TABLE.findall(self.sources[module])]
 
     def test_every_module_word(self):
         counts = {}

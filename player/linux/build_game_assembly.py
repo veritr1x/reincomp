@@ -144,7 +144,8 @@ def patch_bunker_library(image, bunker, work, region="global"):
     build applies before its lift (native_release.py patch_runtime_library):
     player/native/bunker-library-patches.c with the pinned Bunker modules,
     compiled for this host. Fails on any original word that differs."""
-    mobile = Path(bunker) / "native"
+    mobile = work / "bunker-native"
+    subprocess.run([sys.executable, str(Path(bunker) / "scripts/flat_native.py"), str(mobile)], check=True)
     helper = work / "bunker-library-patches.so"
     subprocess.run(["gcc", "-std=c11", "-O2", "-shared", "-fPIC", "-I" + str(mobile),
                     *(["-DREINCOMP_JP"] if region == "jp" else []),

@@ -4,9 +4,10 @@
 # BUNKER is the pinned Bunker checkout (its controller_rules.c is part of the player).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-core=${1:?usage: run.sh BUNKER}/native
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+core=$out/bunker-native
+python3 "${1:?usage: run.sh BUNKER}/scripts/flat_native.py" "$core"
 python3 -B "$here/test_archive_movie.py"
 python3 -B "$here/test_local_compiler.py"
 python3 -B "$here/test_bunker_window.py"

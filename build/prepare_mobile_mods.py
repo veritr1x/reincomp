@@ -10,9 +10,9 @@ from native_release import (NATIVE, PAGES, add_mod_pages, controller_patch, prep
 
 
 def stage_mobile_movement(bunker):
-    """Android and iOS build the same movement code from Bunker's cpp directory."""
+    """Android and iOS build the same movement code from Bunker's native/input folder."""
     prepare_native_movement(bunker / "app", bunker / "translations/bunker/en.json")
-    cpp = bunker / "native"
+    cpp = bunker / "native/input"
     bridge = cpp / "pad-native-game.h"
     source = bridge.read_text(encoding="utf-8")
     if "using desktop_move::configure;" not in source:
@@ -41,8 +41,8 @@ def stage_mobile_archive(bunker):
 def prepare(bunker):
     verify_bunker(bunker)
     app = bunker / "app"
-    require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/mobile-pad.h",
-                   "native/in_game_filter.h", "app/external_mods/bundles.py")
+    require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
+                   "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
     if stage_mobile_archive(bunker):
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)
     stage_mobile_movement(bunker)

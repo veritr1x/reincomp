@@ -143,7 +143,8 @@ def archive_server_source(a, bunker, work, go):
 
 def patch_runtime_library(image, bunker, work, cxx, region='global'):
     """Apply Bunker's regional fixes to the input of the recompiler."""
-    mobile = bunker/'native'
+    mobile = work/'bunker-native'
+    run(sys.executable, bunker/'scripts/flat_native.py', mobile)
     helper = work/'bunker-library-patches.dll'
     cc = cxx.with_name(cxx.name.replace('g++','gcc'))
     run(cc, '-std=c11','-O2','-shared','-static','-I'+str(mobile),

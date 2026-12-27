@@ -27,7 +27,7 @@ class DesktopAssets(unittest.TestCase):
 
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            files = (Path("native/desktop-move.h"), Path("native/pad-native-game.h"),
+            files = (Path("native/input/desktop-move.h"), Path("native/input/pad-native-game.h"),
                      Path("app/android_controller.py"), Path("app/android_platforms.py"),
                      Path("translations/bunker/en.json"))
             for path in files:
@@ -35,7 +35,7 @@ class DesktopAssets(unittest.TestCase):
                 shutil.copyfile(Path(CHECKOUT) / path, root / path)
             for _ in range(2):
                 stage_mobile_movement(root)
-            cpp = root / "native"
+            cpp = root / "native/input"
             self.assertEqual((cpp / "desktop-move.h").read_bytes(),
                              (native_release.NATIVE / "desktop-move.h").read_bytes())
             self.assertIn("using desktop_move::configure;", (cpp / "pad-native-game.h").read_text())

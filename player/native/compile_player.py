@@ -117,7 +117,8 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
             source += f'\nextern "C" __declspec(dllexport) void {name}() {{ boundary("{name}"); }}\n'
     cpp = work/'runtime-adapter.generated.cpp'
     cpp.write_text(source)
-    mobile = bunker/'native'
+    mobile = work/'bunker-native'
+    run(sys.executable, bunker/'scripts/flat_native.py', mobile)
     modules = []
     stage_desktop(mobile, work)
     for name in ('title_now','badge_pace','arena_season','big_hunt_season','render_pace','flying_mom',

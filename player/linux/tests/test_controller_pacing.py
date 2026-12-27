@@ -182,7 +182,6 @@ def mock_scene(bunker):
 
 
 def main(bunker):
-    core = bunker / "native"
     world = mock_scene(bunker)
     instrument = world.replace("static int kinds;", CLOCK + "\nstatic int kinds;")
     instrument = instrument.replace("const char *name = m->pointer;", "++calls; const char *name = m->pointer;")
@@ -241,6 +240,8 @@ def main(bunker):
     instrument = instrument.replace("int main(void)", "int main(int argc, char **argv)")
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)
+        core = dest / "bunker-native"
+        subprocess.run([sys.executable, bunker / "scripts/flat_native.py", core], check=True)
         stage_desktop(core, dest)
         (dest / "test.c").write_text(instrument.replace("%s\nreturn 0;", BODY + "\nreturn 0;"))
         subprocess.run(["cc", "-std=gnu11", "-O2", "-Dclock_gettime=test_clock", "-I", core,
