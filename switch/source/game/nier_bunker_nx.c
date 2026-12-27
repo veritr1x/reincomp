@@ -12,6 +12,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <stdio.h>
+#include "config.h"
 #include "libc_shim.h"
 #include "nier_bunker_nx.h"
 #include "so_util.h"
@@ -82,8 +83,9 @@ const char *bunker_nx_apply(const char *folder, int fps, int size, int effects_o
 
 void nier_bunker_patches_apply(void) {
   debug_log_flush();
-  const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, 0, 0, 0);
-  debugPrintf("[bunker] game patches: %s\n", result && result[0] ? result : "applied");
+  const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, config.high_frame_rate ? 60 : 0, 0, 0);
+  debugPrintf("[bunker] game patches: %s (%s frames a second)\n", result && result[0] ? result : "applied",
+              config.high_frame_rate ? "60" : "30");
 }
 #else
 typedef int nier_bunker_nx_unused;

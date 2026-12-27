@@ -132,6 +132,11 @@ static const setting SETTINGS[] = {
     "# texture_transcode: 1 stores the game's ETC2 and ASTC textures as S3TC, which the GPU\n"
     "#   reads directly; 0 leaves them to mesa, which unpacks each one to 4-8x the memory (in\n"
     "#   NieR about 270 MB more in the first field). Loads take longer.\n" },
+  { "high_frame_rate", T_SWITCH, F(high_frame_rate),
+    "# high_frame_rate: 1 lets the game draw 60 frames a second, with the patches that keep\n"
+    "#   its timing right at that rate (walking pace, story text, lists); 0 = the game's own 30.\n"
+    "#   Needs the build with Bunker's patch set; frames the console cannot finish in time\n"
+    "#   simply come later.\n" },
   { "texture_cache", T_SWITCH, F(texture_cache),
     "# texture_cache: 1 keeps each converted ASTC texture on the SD card (texcache-v1.bin and\n"
     "#   .idx in this folder, up to 2 GB), so only the first load of a scene pays for the\n"
