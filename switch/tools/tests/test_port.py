@@ -89,6 +89,32 @@ class BrowserTests(unittest.TestCase):
         page.keyboard.insert_text.assert_called_once_with("星")
         context.close.assert_called_once()
 
+    def test_input_can_arrive_during_a_frame(self):
+        browser = MagicMock()
+        context = browser.new_context.return_value
+        page = context.new_page.return_value
+        page.screenshot.return_value = b"image"
+        peer, client = socket.socketpair()
+        with peer, client:
+            for sock in (peer, client):
+                sock.settimeout(1)
+            client.sendall(view.INPUT.pack(50, 50, 0, view.INPUT_ONLY | 1)
+                           + view.INPUT.pack(50, 50, 0, view.INPUT_ONLY)
+                           + view.INPUT.pack(50, 50, 0, 0)
+                           + view.INPUT.pack(0, 0, 0, 0x8000))
+            view.session(peer, browser, 38090, MagicMock())
+            self.assertEqual(view.read_exact(client, 9), view.SIZE.pack(5) + b"image")
+        page.mouse.down.assert_called_once()
+        page.mouse.up.assert_called_once()
+
+    def test_older_frames_are_dropped_but_acknowledged(self):
+        view_page = view.WebView(MagicMock(), 38090, MagicMock())
+        view_page.frame({"sessionId": 1, "data": "YQ=="})
+        view_page.frame({"sessionId": 2, "data": "Yg=="})
+        self.assertEqual(view_page.image, b"b")
+        self.assertEqual(view_page.acks, [1, 2])
+        view_page.cdp.send.assert_not_called()
+
     def test_bad_events_close_the_browser_context(self):
         for packet in (view.INPUT.pack(1280, 20, 0, 0), view.INPUT.pack(1, 1, -1441, 0),
                        view.INPUT.pack(20, 30, 0, 64) + struct.pack("!H", 513)):

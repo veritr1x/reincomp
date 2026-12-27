@@ -8,6 +8,7 @@ profile, downloads, or general address bar. Use a trusted network for a console.
 from __future__ import annotations
 
 import argparse
+import base64
 import hmac
 import ipaddress
 import secrets
@@ -24,9 +25,10 @@ INPUT = struct.Struct("!HHhH")
 SIZE = struct.Struct("!I")
 WIDTH, HEIGHT = 1280, 720
 MAX_IMAGE = 2 * 1024 * 1024
-MAGIC = b"NXUI1 "
+MAGIC = b"NXUI2 "
+LEGACY_MAGIC = b"NXUI1 "
+INPUT_ONLY = 0x100
 END = 0xFFFFFFFF
-LOCAL = END - 1
 OVERVIEW = "/bunker/switch-overview"
 SNAPSHOT = "/bunker/switch-snapshot"
 
@@ -42,7 +44,7 @@ class Overview:
     _revision: tuple | None = field(init=False, repr=False, default=None)
     _page: bytes = field(init=False, repr=False, default=b"")
 
-    def render(self) -> bytes:
+    def revision(self) -> tuple:
         paths = (
             self.data / "game.db", self.data / "game.db-wal", self.data / "calendar.json",
             self.tools / "patcher/active.json", self.assets / "translation/active.json", self.helper,
@@ -54,7 +56,14 @@ class Overview:
                 revision.append((info.st_mtime_ns, info.st_size))
             except FileNotFoundError:
                 revision.append(None)
-        if self._revision != tuple(revision):
+        return tuple(revision)
+
+    def stale(self) -> bool:
+        return self._revision != self.revision()
+
+    def render(self) -> bytes:
+        revision = self.revision()
+        if self._revision != revision:
             page = subprocess.check_output(
                 [str(self.helper), "launcher-home", str(self.data), str(self.assets), str(self.tools)],
                 timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -62,7 +71,7 @@ class Overview:
             if b"bunker-home" not in page or b"bunker-status" not in page:
                 raise ValueError("This archive-media build does not support Bunker Overview")
             self._page = page
-            self._revision = tuple(revision)
+            self._revision = revision
         return self._page
 
 
@@ -91,65 +100,86 @@ def route_allowed(url: str, port: int) -> bool:
         return False
 
 
-def session(peer: socket.socket, browser, port: int, overview: Overview) -> None:
-    origin = f"http://127.0.0.1:{port}"
-    home = origin + OVERVIEW
-    shell = Path(__file__).with_name("bunker_overview.html").read_bytes()
-    context = browser.new_context(
-        viewport={"width": WIDTH, "height": HEIGHT},
-        accept_downloads=False,
-        service_workers="block",
-    )
-    try:
-        closing = 0
-        return_home = False
+class WebView:
+    """Prepare Overview while the player is in the game, off the input path."""
 
-        def route(request):
-            nonlocal closing, return_home
-            url = request.request.url
-            if not route_allowed(url, port):
-                request.abort()
-                return
-            path = urlsplit(url).path
-            if url == home:
-                request.fulfill(content_type="text/html; charset=utf-8", body=shell)
-            elif url == origin + SNAPSHOT:
-                request.fulfill(content_type="text/html; charset=utf-8", body=overview.render())
-            elif path in ("/bunker/desktop-toggle", "/bunker/switch-settings"):
-                closing = LOCAL if path.endswith("switch-settings") else END
-                request.fulfill(status=204)
-            elif path == "/bunker/close":
-                # Match BunkerView on the desktop. Closing a program takes
-                # the player back to Overview. Return to Game closes the view.
-                return_home = True
-                request.fulfill(status=204)
-            else:
-                request.continue_()
+    def __init__(self, browser, port: int, overview: Overview):
+        self.port = port
+        self.overview = overview
+        self.origin = f"http://127.0.0.1:{port}"
+        self.home = self.origin + OVERVIEW
+        self.shell = Path(__file__).with_name("bunker_overview.html").read_bytes()
+        self.closing = self.return_home = False
+        self.context = browser.new_context(
+            viewport={"width": WIDTH, "height": HEIGHT},
+            accept_downloads=False,
+            service_workers="block",
+        )
+        try:
+            self.context.route("**/*", self.route)
+            self.page = self.context.new_page()
+            self.page.set_default_timeout(6000)
+            self.page.add_init_script("""document.addEventListener("click", event => {
+                const link = event.target.closest?.("a[target=_blank]");
+                if (link) link.target = "_self";
+            }, true);""")
+            self.cdp = self.context.new_cdp_session(self.page)
+            self.cdp.on("Page.screencastFrame", self.frame)
+            self.image = None
+            self.acks: list[int] = []
+            self.refresh()
+        except BaseException:
+            self.context.close()
+            raise
 
-        context.route("**/*", route)
-        page = context.new_page()
-        page.set_default_timeout(6000)
-        # Keep links in this one view. Bunker also links to its Archive.
-        page.add_init_script("""document.addEventListener("click", event => {
-            const link = event.target.closest?.("a[target=_blank]");
-            if (link) link.target = "_self";
-        }, true);""")
-        def open_home():
-            page.goto(home, wait_until="domcontentloaded", timeout=11000)
-            page.wait_for_selector("html[data-ready=true]", state="attached")
-            print("Opened Bunker Overview", flush=True)
+    def route(self, request):
+        url = request.request.url
+        if not route_allowed(url, self.port):
+            request.abort()
+            return
+        path = urlsplit(url).path
+        if url == self.home:
+            request.fulfill(content_type="text/html; charset=utf-8", body=self.shell)
+        elif url == self.origin + SNAPSHOT:
+            request.fulfill(content_type="text/html; charset=utf-8", body=self.overview.render())
+        elif path == "/bunker/desktop-toggle":
+            self.closing = True
+            request.fulfill(status=204)
+        elif path == "/bunker/close":
+            # Close in a program returns to Overview. Return to Game closes the view.
+            self.return_home = True
+            request.fulfill(status=204)
+        else:
+            request.continue_()
 
-        open_home()
+    def open_home(self):
+        self.page.goto(self.home, wait_until="domcontentloaded", timeout=11000)
+        self.page.wait_for_selector("html[data-ready=true]", state="attached")
+
+    def refresh(self):
+        self.open_home()
+        # Keep the first frame ready without running a screencast when hidden.
+        self.image = self.page.screenshot(type="jpeg", quality=87, timeout=5000, animations="disabled")
+
+    def frame(self, event):
+        # A late viewer needs only the newest composite, never a queue of old frames.
+        self.image = base64.b64decode(event["data"])
+        # Avoid making a nested synchronous request from a CDP callback.
+        # Closing the page while a callback is suspended strands its reply.
+        self.acks.append(event["sessionId"])
+
+    def run(self, peer: socket.socket):
+        page = self.page
         previous = None
         pressed = False
         position = None
+        first = True
         while True:
             x, y, wheel, flags = INPUT.unpack(read_exact(peer, INPUT.size))
             if flags & 0x8000:
                 return
-            if x >= WIDTH or y >= HEIGHT or abs(wheel) > 1440 or flags & ~127:
+            if x >= WIDTH or y >= HEIGHT or abs(wheel) > 1440 or flags & ~(127 | INPUT_ONLY):
                 raise ValueError("Invalid controller packet")
-            started = time.monotonic()
             if (x, y) != position:
                 page.mouse.move(x, y)
                 position = (x, y)
@@ -164,9 +194,9 @@ def session(peer: socket.socket, browser, port: int, overview: Overview) -> None
             for bit, key in ((2, "Escape"), (4, "Tab"), (8, "Shift+Tab"), (16, "Enter")):
                 if flags & bit:
                     page.keyboard.press(key)
-            if flags & 32 or return_home:
-                return_home = False
-                open_home()
+            if flags & 32 or self.return_home:
+                self.return_home = False
+                self.open_home()
             if flags & 64:
                 length, = struct.unpack("!H", read_exact(peer, 2))
                 if length > 512:
@@ -179,21 +209,41 @@ def session(peer: socket.socket, browser, port: int, overview: Overview) -> None
                         page.keyboard.insert_text(text)
                     else:
                         page.keyboard.press("Backspace")
-            if closing:
-                peer.sendall(SIZE.pack(closing))
+            if flags & INPUT_ONLY:
+                continue
+            # Dispatch compositor events even with a stationary pointer. Returning a
+            # zero-length reply lets the handheld send a new input immediately.
+            if not first:
+                page.wait_for_timeout(8)
+            pending, self.acks = self.acks, []
+            for session_id in pending:
+                self.cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
+            if self.closing:
+                peer.sendall(SIZE.pack(END))
                 return
-            image = page.screenshot(type="jpeg", quality=87, timeout=5000)
-            if len(image) > MAX_IMAGE:
+            image, self.image = self.image, None
+            if image and len(image) > MAX_IMAGE:
                 raise ValueError("View exceeds the loader's frame limit")
-            if image == previous:
+            if not image or image == previous:
                 peer.sendall(SIZE.pack(0))
             else:
                 peer.sendall(SIZE.pack(len(image)) + image)
                 previous = image
-            # The console draws the pointer locally. Avoid encoding at game frame rate.
-            time.sleep(max(0, 1 / 12 - (time.monotonic() - started)))
+            if first:
+                first = False
+                self.cdp.send("Page.startScreencast", {
+                    "format": "jpeg", "quality": 85, "maxWidth": WIDTH, "maxHeight": HEIGHT,
+                    "everyNthFrame": 1,
+                })
+
+
+def session(peer: socket.socket, browser, port: int, overview: Overview, prepared: WebView | None = None) -> None:
+    """One fresh context per opening. Never restore an unsaved form on reopen."""
+    view = prepared or WebView(browser, port, overview)
+    try:
+        view.run(peer)
     finally:
-        context.close()
+        view.context.close()
 
 
 def main() -> None:
@@ -224,6 +274,8 @@ def main() -> None:
         listener.bind((str(host), args.port))
         listener.listen(1)
         browser = driver.chromium.launch(headless=True)
+        listener.settimeout(0.6)
+        prepared = WebView(browser, args.pods, overview)
         settings = f"{host} {args.port} {secret}\n"
         temp = config.with_suffix(".tmp")
         temp.write_text(settings, encoding="ascii")
@@ -231,16 +283,34 @@ def main() -> None:
         print(f"Switch view ready on {host} port {args.port}", flush=True)
         try:
             while True:
-                peer, _ = listener.accept()
+                try:
+                    if prepared is None:
+                        prepared = WebView(browser, args.pods, overview)
+                    elif overview.stale():
+                        prepared.refresh()
+                except (Error, OSError, ValueError, subprocess.SubprocessError) as exc:
+                    print(f"Overview not ready ({type(exc).__name__})", flush=True)
+                    if prepared is not None:
+                        prepared.context.close()
+                        prepared = None
+                    time.sleep(0.5)
+                    continue
+                try:
+                    peer, _ = listener.accept()
+                except TimeoutError:
+                    continue
                 with peer:
                     try:
                         peer.settimeout(3)
                         peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        expected = MAGIC + secret.encode("ascii")
-                        if not hmac.compare_digest(read_exact(peer, len(expected)), expected):
+                        prefix = read_exact(peer, len(MAGIC))
+                        if prefix not in (MAGIC, LEGACY_MAGIC):
+                            continue
+                        if not hmac.compare_digest(read_exact(peer, len(secret)), secret.encode("ascii")):
                             continue
                         peer.settimeout(15)
-                        session(peer, browser, args.pods, overview)
+                        active, prepared = prepared, None
+                        session(peer, browser, args.pods, overview, active)
                     except (EOFError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
                         pass
                     except (Error, OSError, ValueError, subprocess.SubprocessError) as exc:

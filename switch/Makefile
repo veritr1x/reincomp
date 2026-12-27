@@ -86,6 +86,13 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 ifneq ($(shell python3 $(BUNKER)/scripts/flat_native.py $(BUNKER_CORE) || echo failed),)
 $(error could not copy the native files of BUNKER=$(BUNKER))
 endif
+# A fresh checkout has not run Bunker's prepare.py yet. Keep generated files
+# in this build tree so the Bunker source mount can remain read-only.
+ifeq ($(wildcard $(BUNKER_CORE)/filter_catalog.h),)
+ifneq ($(shell cd "$(BUNKER)" && python3 -B -c 'from pathlib import Path; from scripts.filter_catalog import generate; generate(Path("android/summon-search.json"), Path("$(BUNKER_CORE)/filter_catalog.h"))' || echo failed),)
+$(error could not generate Bunker's summon filter catalogue)
+endif
+endif
 endif
 CFLAGS   += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
 CXXFLAGS += -DNIER_BUNKER_PAD -I$(BUNKER_CORE)
@@ -202,7 +209,7 @@ bunker_display_patch.c: $(BUNKER_CORE)/display_patch.c $(TOPDIR)/source/game/nie
 	@grep -c 'if (!java || !game_process) return;' $< | grep -qx 1 || { echo "display_patch.c: open_bunker changed"; exit 1; }
 	@sed -e 's|\*(volatile uint32_t \*)address = value;|if (bunker_nx_poke(address, \&value, 4)) return -1;|' \
 	     -e 's|at\[0\] = 0x58000050u;.*|{ uint32_t w[4] = {0x58000050u, 0xd61f0200u, (uint32_t)(uintptr_t)target, (uint32_t)((uint64_t)(uintptr_t)target >> 32)}; if (bunker_nx_poke(at, w, 16)) return -1; }|' \
-	     -e 's|if (!java \|\| !game_process) return;|{ extern void nier_bunker_panel_open(void); nier_bunker_panel_open(); return; }|' \
+	     -e 's|if (!java \|\| !game_process) return;|{ extern void nier_bunker_open(void); nier_bunker_open(); return; }|' \
 	     -e '/at\[1\] = 0xd61f0200u;/d' -e '/volatile uint64_t \*)&at\[2\]/d' $< > $@
 	@cat $(TOPDIR)/source/game/nier_bunker_tail.inc >> $@
 endif

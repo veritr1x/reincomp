@@ -40,7 +40,7 @@ python switch/tools/bunker_view.py --sd $sd --archive-media $archiveMedia --data
 
 The default loopback ports are 38090 for Pod Programs, 38091 for Archive and 38092 for the view. Keep `bunker-view.txt` private. It contains a per-session credential. The transport is unencrypted. Use loopback for the emulator. The optional `--bind` accepts a specific IPv4 address on a trusted LAN. Console networking requires separate testing.
 
-Tap **Bunker** in the game header, press **+ and − together**, or use **Ctrl+B** with keyboard input enabled. Each opens **Overview**. Its Pod Programs and Archive links use the local Bunker server. Overview comes from the same helper as the desktop player. The game receives browser frames at up to 12 Hz. Game presentation and cursor drawing run separately. If the host is unavailable the local panel provides the native settings.
+Tap **Bunker** in the game header, press **+ and − together**, or use **Ctrl+B** with keyboard input enabled. Each opens **Overview**. Its Pod Programs and Archive links use the local Bunker server. Overview comes from the same helper as the desktop player. The relay prepares Overview in advance and sends Chromium's newest composited frame on demand. The game draws the cursor locally and forwards taps and scrolling even while an image is arriving. **Options** opens the web Mods page. A connection failure shows a brief message and returns input to the game.
 
 | Action | Control |
 | --- | --- |
@@ -49,8 +49,7 @@ Tap **Bunker** in the game header, press **+ and − together**, or use **Ctrl+B
 | Move focus and activate | L/R or D-pad left/right, then ZR |
 | Enter text in a focused field | X |
 | Back | B |
-| Return to Overview | − |
-| Show native settings | Y |
+| Return to Overview | − or Y |
 | Return to the game | + |
 
 ### Browser options

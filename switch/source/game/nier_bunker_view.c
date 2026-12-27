@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -24,10 +25,10 @@
 
 #define VIEW_CONFIG "sdmc:/switch/nier_nx/bunker-view.txt"
 enum { WIDTH = 1280, HEIGHT = 720, MAX_IMAGE = 2 * 1024 * 1024, QUEUE = 32 };
-enum { CLICK = 1, BACK = 2, NEXT = 4, PREV = 8, ENTER = 16, HOME = 32, TEXT = 64 };
+enum { CLICK = 1, BACK = 2, NEXT = 4, PREV = 8, ENTER = 16, HOME = 32, TEXT = 64, INPUT_ONLY = 256 };
 enum { TEXT_CAP = 513 };
 typedef struct { uint16_t x, y, wheel, flags; } Input;
-_Static_assert(sizeof(Input) == 8, "NXUI1 input size");
+_Static_assert(sizeof(Input) == 8, "NXUI2 input size");
 extern int screen_width, screen_height;
 
 /* The game thread owns the thread handle and starts a new worker only once
@@ -36,10 +37,12 @@ extern int screen_width, screen_height;
 static Thread worker;
 static int running;
 static atomic_int active, finished;
-static _Atomic(unsigned char *) pending;
+static _Atomic(unsigned char *) pending, spare;
+static atomic_uint revision;
+static atomic_uint_fast64_t opened;
 static atomic_uint cursor;
 static struct sockaddr_in server;
-static char hello[sizeof("NXUI1 ") + 32];
+static char hello[sizeof("NXUI2 ") + 32];
 static struct {
   Mutex lock;
   Input items[QUEUE], latest;
@@ -56,6 +59,8 @@ static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000
 static int connect_view(void) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return -1;
+  int yes = 1;
+  setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
   int flags = fcntl(fd, F_GETFL, 0);
   if (flags >= 0 && !fcntl(fd, F_SETFL, flags | O_NONBLOCK)) {
     if (!connect(fd, (struct sockaddr *)&server, sizeof server)) return fd;
@@ -79,10 +84,15 @@ static int connect_view(void) {
   return -1;
 }
 
+static int send_input(int fd, int request_frame);
+
 static int transfer(int fd, void *data, size_t size, int writing) {
   unsigned char *p = data;
   uint64_t end = now_ms() + 12000;
   while (size && active && now_ms() < end) {
+    /* A tap or scroll need not wait behind a full image. The send path does
+     * not recurse and the relay replies only to explicit frame requests. */
+    if (!writing && !send_input(fd, 0)) return 0;
     size_t len = size > NX_NET_MAX_IO ? NX_NET_MAX_IO : size;
     ssize_t n = writing ? send(fd, p, len, 0) : recv(fd, p, len, 0);
     if (n > 0) { p += n; size -= (size_t)n; }
@@ -93,53 +103,70 @@ static int transfer(int fd, void *data, size_t size, int writing) {
   return !size;
 }
 
-static Input next_input(char *text) {
+static int send_input(int fd, int request_frame) {
+  char text[TEXT_CAP];
   mutexLock(&input.lock);
+  if (!request_frame && input.head == input.tail && !input.wheel) {
+    mutexUnlock(&input.lock);
+    return 1;
+  }
   unsigned slot = input.head % QUEUE;
   Input event = input.head == input.tail ? input.latest : input.items[input.head++ % QUEUE];
   if (ntohs(event.flags) & TEXT) memcpy(text, input.text[slot], TEXT_CAP);
   event.wheel = htons((uint16_t)input.wheel);
   input.wheel = 0;
   mutexUnlock(&input.lock);
-  return event;
+  if (!request_frame) event.flags |= htons(INPUT_ONLY);
+  if (!transfer(fd, &event, sizeof event, 1)) return 0;
+  if (ntohs(event.flags) & TEXT) {
+    size_t n = strlen(text);
+    uint16_t length = htons((uint16_t)n);
+    if (!transfer(fd, &length, sizeof length, 1) || !transfer(fd, text, n, 1)) return 0;
+  }
+  return 1;
 }
 
 static void stream(void *unused) {
   (void)unused;
-  int fd = connect_view(), result = VIEW_LOCAL;
+  int fd = connect_view(), result = VIEW_FAILED;
   unsigned char *encoded = NULL;
   tjhandle decoder = NULL;
   if (fd >= 0 && transfer(fd, hello, sizeof hello - 1, 1)) {
     encoded = malloc(MAX_IMAGE);
     decoder = tjInitDecompress();
   }
+  uint64_t connected = now_ms(), start = connected;
+  unsigned frames = 0, responses = 0;
   int first = 1;
   while (active && decoder && encoded) {
-    char text[TEXT_CAP];
-    Input event = next_input(text);
     uint32_t size;
-    if (!transfer(fd, &event, sizeof event, 1)) break;
-    if (ntohs(event.flags) & TEXT) {
-      size_t n = strlen(text);
-      uint16_t length = htons((uint16_t)n);
-      if (!transfer(fd, &length, sizeof length, 1) || !transfer(fd, text, n, 1)) break;
-    }
-    if (!transfer(fd, &size, sizeof size, 0)) break;
+    if (!send_input(fd, 1) || !transfer(fd, &size, sizeof size, 0)) break;
+    responses++;
     size = ntohl(size);
     if (size == UINT32_MAX) { result = VIEW_CLOSED; break; }
-    if (size == UINT32_MAX - 1) { result = VIEW_LOCAL; break; }
     if (!size && !first) continue;
     if (!size || size > MAX_IMAGE || !transfer(fd, encoded, size, 0)) break;
+    uint64_t received = now_ms();
     int w, h, subsample, colorspace;
     if (tjDecompressHeader3(decoder, encoded, size, &w, &h, &subsample, &colorspace) ||
         w != WIDTH || h != HEIGHT) break;
-    unsigned char *rgba = malloc(WIDTH * HEIGHT * 4);
-    if (!rgba || tjDecompress2(decoder, encoded, size, rgba, WIDTH, 0, HEIGHT, TJPF_RGBA, TJFLAG_FASTDCT)) {
+    unsigned char *rgba = atomic_exchange(&spare, NULL);
+    if (!rgba) rgba = malloc(WIDTH * HEIGHT * 4);
+    if (!rgba || tjDecompress2(decoder, encoded, size, rgba, WIDTH, 0, HEIGHT, TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE)) {
       free(rgba);
       break;
     }
     free(atomic_exchange(&pending, rgba));
-    if (first) debugPrintf("[bunker] Overview connected (%dx%d)\n", w, h);
+    if (first) debugPrintf("[bunker] Overview connected (%dx%d) setup=%llu transfer=%llu decode=%llu ms\n",
+                           w, h, (unsigned long long)(connected - opened), (unsigned long long)(received - connected),
+                           (unsigned long long)(now_ms() - received));
+    ++frames;
+    if (now_ms() - start >= 5000) {
+      debugPrintf("[bunker] web frames=%u input polls=%u in %llu ms\n", frames, responses,
+                  (unsigned long long)(now_ms() - start));
+      start = now_ms();
+      frames = responses = 0;
+    }
     first = 0;
   }
   if (fd >= 0) close(fd);
@@ -149,7 +176,8 @@ static void stream(void *unused) {
 }
 
 int nier_view_open(void) {
-  if (running || !nx_net_is_up()) return 0;
+  if (running) return 1;
+  if (!nx_net_is_up()) return 0;
   FILE *file = fopen(VIEW_CONFIG, "rb");
   if (!file) return 0;
   char line[96], host[16], token[33], extra;
@@ -161,7 +189,7 @@ int nier_view_open(void) {
   server = (struct sockaddr_in){ .sin_len = sizeof server, .sin_family = AF_INET };
   if (!ok || inet_pton(AF_INET, host, &server.sin_addr) != 1) return 0;
   server.sin_port = htons((uint16_t)port);
-  snprintf(hello, sizeof hello, "NXUI1 %s", token);
+  snprintf(hello, sizeof hello, "NXUI2 %s", token);
   x = WIDTH / 2;
   y = HEIGHT / 2;
   cursor = (WIDTH / 2) | ((HEIGHT / 2) << 16);
@@ -172,8 +200,15 @@ int nier_view_open(void) {
   touching = 0;
   wait_release = wait_a = 1;
   tick = now_ms();
+  opened = tick;
+  ++revision;
   finished = 0;
-  if (R_FAILED(threadCreate(&worker, stream, NULL, NULL, 0x20000, 0x32, -2))) return 0;
+  /* Idle priority on the main core can starve behind Unity for hundreds
+   * of milliseconds. Use the same placement as the video decoder. */
+  u64 mask = 0;
+  if (R_FAILED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) mask = 0;
+  int core = (mask & (1ull << 1)) ? 1 : -2;
+  if (R_FAILED(threadCreate(&worker, stream, NULL, NULL, 0x20000, 0x2C, core))) return 0;
   active = 1;
   if (R_FAILED(threadStart(&worker))) {
     active = 0;
@@ -222,17 +257,16 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
     running = 0;
     free(atomic_exchange(&pending, NULL));
     if (!atomic_exchange(&active, 0)) return VIEW_OFF;
-    if (result == VIEW_LOCAL) debugPrintf("[bunker] opening local settings\n");
     return result;
   }
   if (!active) return VIEW_OFF;
   uint64_t down = held & ~previous;
   previous = held;
   if (!(held & HidNpadButton_A)) wait_a = 0;
-  if (down & (HidNpadButton_Plus | HidNpadButton_Y)) {
+  if ((down & HidNpadButton_Plus) && !(held & HidNpadButton_Minus)) {
     active = 0;
     debugPrintf("[bunker] view closed\n");
-    return (down & HidNpadButton_Y) ? VIEW_LOCAL : VIEW_CLOSED;
+    return VIEW_CLOSED;
   }
   uint64_t now = now_ms();
   float dt = fminf((float)(now - tick), 50.f);
@@ -246,7 +280,8 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   if (down & (HidNpadButton_R | HidNpadButton_Right)) flags |= NEXT;
   if (down & (HidNpadButton_L | HidNpadButton_Left)) flags |= PREV;
   if (down & HidNpadButton_ZR) flags |= ENTER;
-  if (down & HidNpadButton_Minus) flags |= HOME;
+  if ((down & (HidNpadButton_Minus | HidNpadButton_Y)) ||
+      ((down & HidNpadButton_Plus) && (held & HidNpadButton_Minus))) flags |= HOME;
   if (held & HidNpadButton_Up) scroll = 1;
   if (held & HidNpadButton_Down) scroll = -1;
   char text[TEXT_CAP];
@@ -309,12 +344,22 @@ static void upload(GLuint *tex, unsigned char *rgba) {
 
 int nier_view_draw(void) {
   static GLuint tex;
-  if (!active) {
+  static unsigned drawn;
+  unsigned current = revision;
+  if (!active || drawn != current) {
     if (tex) { glDeleteTextures(1, &tex); tex = 0; }
-    return 0;
+    free(atomic_exchange(&spare, NULL));
+    drawn = current;
+    if (!active) return 0;
   }
   unsigned char *rgba = atomic_exchange(&pending, NULL);
-  if (rgba) { upload(&tex, rgba); free(rgba); }
+  if (rgba) {
+    int first = !tex;
+    upload(&tex, rgba);
+    free(atomic_exchange(&spare, rgba));
+    if (first) debugPrintf("[bunker] first Overview frame in %llu ms\n",
+                           (unsigned long long)(now_ms() - opened));
+  }
   if (!tex) return 1;
   if (!rd_overlay_begin(screen_width, screen_height)) return 0;
   float w = (float)screen_width, h = (float)screen_height;

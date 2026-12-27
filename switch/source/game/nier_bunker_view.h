@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-enum { VIEW_OFF, VIEW_ACTIVE, VIEW_CLOSED, VIEW_LOCAL };
+enum { VIEW_OFF, VIEW_ACTIVE, VIEW_CLOSED, VIEW_FAILED };
 
 /* The first three run on the game thread. A nonzero input result consumes that
  * frame, including the button or touch that closes the view. */

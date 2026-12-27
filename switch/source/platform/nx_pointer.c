@@ -75,7 +75,7 @@ static void read_pad(void) {
     s_held |= s_test_buttons;
     for (int i = 0; i < 2; i++) { s_stick[i][0] = s_test_stick[i][0]; s_stick[i][1] = s_test_stick[i][1]; }
   }
-  uint64_t panel_buttons = s_held;
+  uint64_t web_buttons = s_held;
 #ifdef NIER_BUNKER_PATCHES
   /* Same shortcut as the desktop player. Use the keyboard device directly
    * so Plus and Minus retain their normal functions when used separately. */
@@ -84,9 +84,9 @@ static void read_pad(void) {
       ((keyboard.modifiers & HidKeyboardModifier_Control) ||
        hidKeyboardStateGetKey(&keyboard, HidKeyboardKey_LeftControl) ||
        hidKeyboardStateGetKey(&keyboard, HidKeyboardKey_RightControl)))
-    panel_buttons |= HidNpadButton_Plus | HidNpadButton_Minus;
+    web_buttons |= HidNpadButton_Plus | HidNpadButton_Minus;
 #endif
-  if (nier_bunker_panel_pad(panel_buttons, s_stick[0][0], s_stick[0][1], s_stick[1][1])) {
+  if (nier_bunker_input(web_buttons, s_stick[0][0], s_stick[0][1], s_stick[1][1])) {
     s_held = 0;
     memset(s_stick, 0, sizeof s_stick);
   }

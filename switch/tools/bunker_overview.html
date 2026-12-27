@@ -31,7 +31,7 @@ addEventListener('message', event => {
     document.documentElement.dataset.ready = 'true'
   } else if (programs.has(name)) location.href = programs.get(name)
   else if (name === 'close' || name === 'deploy') location.href = '/bunker/desktop-toggle'
-  else if (name === 'options') location.href = '/bunker/switch-settings'
+  else if (name === 'options') location.href = '/mods'
   else if (name === 'theme') {
     status.dark = !status.dark
     sessionStorage.setItem('nx-dark', status.dark ? '1' : '0')
