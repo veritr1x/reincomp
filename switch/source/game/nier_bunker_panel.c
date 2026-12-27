@@ -149,7 +149,7 @@ void nier_bunker_panel_draw(void) {
       const float px = 4.f * (float)screen_height / 720.f;
       const rd_rect bar = {0, 77*px, (float)screen_width, 26*px};
       rd_overlay_rects(&bar, 1, .07f, .07f, .06f, .95f);
-      text("OPENING POD PROGRAMS", 120*px, 83*px, px, .93f, .89f, .76f);
+      text("OPENING BUNKER", 120*px, 83*px, px, .93f, .89f, .76f);
       text("Y LOCAL SETTINGS   PLUS CLOSE", 116*px, 93*px, .75f*px, .8f, .8f, .75f);
       rd_overlay_end();
     }

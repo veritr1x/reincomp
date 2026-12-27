@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The document in the frame is the launcher's unmodified launcher-home output.
+     Like resource-setup.html, this host supplies status and handles named actions. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Bunker Overview</title>
+<style>
+html, body, iframe { width: 100%; height: 100%; border: 0; margin: 0; display: block }
+body { background: #d7d1bc }
+</style>
+<iframe id="overview" title="Bunker" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<script>
+const overview = document.getElementById('overview')
+const programs = new Map([['programs', '/'], ['archive', '/bunker/archive']])
+for (const name of ['users', 'items', 'story', 'patcher', 'missions', 'decks',
+                    'costumes', 'weapons', 'display', 'backups']) programs.set(name, '/' + name)
+const status = {
+  platform: 'Nintendo Switch', inGame: true, ready: true, busy: false, desktop: false,
+  canPlay: true, canClose: true, canChoose: false, canEdit: true, canArchive: true,
+  files: 'SD', server: 'Bunker', dark: sessionStorage.getItem('nx-dark') === '1'
+}
+function sync() {
+  overview.contentWindow.postMessage({type: 'bunker-status', status}, '*')
+}
+addEventListener('message', event => {
+  if (event.source !== overview.contentWindow || event.data?.type !== 'bunker-home') return
+  const name = event.data.action
+  if (name === 'ready') sync()
+  else if (name === 'painted') {
+    overview.focus()
+    document.documentElement.dataset.ready = 'true'
+  } else if (programs.has(name)) location.href = programs.get(name)
+  else if (name === 'close' || name === 'deploy') location.href = '/bunker/desktop-toggle'
+  else if (name === 'options') location.href = '/bunker/switch-settings'
+  else if (name === 'theme') {
+    status.dark = !status.dark
+    sessionStorage.setItem('nx-dark', status.dark ? '1' : '0')
+    sync()
+  } else if (name === 'server' || name === 'dismiss-notice') {
+    status.notice = name === 'server' ? 'The Switch uses the server configured on the SD card.' : ''
+    sync()
+  }
+})
+overview.src = '/bunker/switch-snapshot'
+</script>
+</html>

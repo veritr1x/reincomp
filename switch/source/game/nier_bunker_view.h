@@ -1,4 +1,4 @@
-/* Optional Pod Programs browser on the Bunker host. See tools/bunker_view.py. */
+/* Optional Overview, Pod Programs and Archive on the Bunker host. See tools/bunker_view.py. */
 #ifndef NIER_BUNKER_VIEW_H
 #define NIER_BUNKER_VIEW_H
 

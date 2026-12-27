@@ -127,6 +127,7 @@ static void stream(void *unused) {
     if (!transfer(fd, &size, sizeof size, 0)) break;
     size = ntohl(size);
     if (size == UINT32_MAX) { result = VIEW_CLOSED; break; }
+    if (size == UINT32_MAX - 1) { result = VIEW_LOCAL; break; }
     if (!size && !first) continue;
     if (!size || size > MAX_IMAGE || !transfer(fd, encoded, size, 0)) break;
     int w, h, subsample, colorspace;
@@ -138,7 +139,7 @@ static void stream(void *unused) {
       break;
     }
     free(atomic_exchange(&pending, rgba));
-    if (first) debugPrintf("[bunker] Pod Programs connected (%dx%d)\n", w, h);
+    if (first) debugPrintf("[bunker] Overview connected (%dx%d)\n", w, h);
     first = 0;
   }
   if (fd >= 0) close(fd);
@@ -180,7 +181,7 @@ int nier_view_open(void) {
     return 0;
   }
   running = 1;
-  debugPrintf("[bunker] opening Pod Programs\n");
+  debugPrintf("[bunker] opening Overview\n");
   return 1;
 }
 
@@ -221,7 +222,7 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
     running = 0;
     free(atomic_exchange(&pending, NULL));
     if (!atomic_exchange(&active, 0)) return VIEW_OFF;
-    if (result == VIEW_LOCAL) debugPrintf("[bunker] view unavailable, opening local settings\n");
+    if (result == VIEW_LOCAL) debugPrintf("[bunker] opening local settings\n");
     return result;
   }
   if (!active) return VIEW_OFF;
@@ -230,7 +231,7 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   if (!(held & HidNpadButton_A)) wait_a = 0;
   if (down & (HidNpadButton_Plus | HidNpadButton_Y)) {
     active = 0;
-    debugPrintf("[bunker] Pod Programs closed\n");
+    debugPrintf("[bunker] view closed\n");
     return (down & HidNpadButton_Y) ? VIEW_LOCAL : VIEW_CLOSED;
   }
   uint64_t now = now_ms();
