@@ -107,6 +107,17 @@ ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 # mesa's display/GPU waits, timed in source/platform/rd_gpuwait.c
 LDFLAGS  += -Wl,--wrap=nwindowDequeueBuffer -Wl,--wrap=nvFenceWait -Wl,--wrap=nwindowSetSwapInterval
+ifneq ($(EMU),)
+# The compute descriptor layout is private to this switch-mesa release.
+# Other versions and CPU_SKINNING=1 retain the ES 3.0 compatibility path.
+ifeq ($(CPU_SKINNING),)
+ifeq ($(shell grep -sxF 'Version: 20.1.0-rc3' $(DEVKITPRO)/portlibs/switch/lib/pkgconfig/egl.pc),Version: 20.1.0-rc3)
+CFLAGS   += -DNIER_MESA_SKINNING
+LDFLAGS  += -Wl,--wrap=nv50_ir_generate_code
+LDFLAGS  += -Wl,--wrap=nve4_launch_grid -Wl,--wrap=nouveau_scratch_get -Wl,--wrap=nouveau_pushbuf_space
+endif
+endif
+endif
 # debug_mem: failures of the allocations under mesa (and nvmap memory alive), source/android/rd_memwatch.c
 LDFLAGS  += -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free
 LDFLAGS  += -Wl,--wrap=posix_memalign -Wl,--wrap=aligned_alloc

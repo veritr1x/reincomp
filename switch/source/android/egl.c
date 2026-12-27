@@ -280,15 +280,13 @@ static GLenum timed_glClientWaitSync(GLsync s, GLbitfield f, GLuint64 timeout) {
 }
 static void timed_glFinish(void) { GL_TIMED(glFinish()); }
 
-#ifdef NIER_EMU
-/* nier_nx, emulator builds: the engine is told the context is OpenGL ES 3.0. With 3.1+ it uses
- * shaders that read and write buffers directly; Ryujinx's shader translator does not implement
- * those instructions ("Shader instruction Ld/St is not implemented") and what they draw is
- * missing. */
+#if defined(NIER_EMU) && !defined(NIER_MESA_SKINNING)
+/* Without the matching Mesa backend, avoid compute skinning on Ryujinx.
+ * Generic Maxwell LD/ST are unimplemented and would hide the characters. */
 static const unsigned char *(*real_glGetString)(unsigned name);
 static void (*real_glGetIntegerv)(unsigned pname, int *out);
 static const unsigned char *es30_glGetString(unsigned name) {
-  if (name == 0x1F02 /* GL_VERSION */) return (const unsigned char *)"OpenGL ES 3.0 Mesa";
+  if (name == GL_VERSION) return (const unsigned char *)"OpenGL ES 3.0 Mesa";
   return real_glGetString(name);
 }
 static void es30_glGetIntegerv(unsigned pname, int *out) {
@@ -324,7 +322,7 @@ static void banded_glReadPixels(int x, int y, int w, int h, unsigned format, uns
 
 void *egl_wrap_gl(const char *name, void *real) {
   if (real && !strcmp(name, "glReadPixels")) { real_glReadPixels = real; real = (void *)banded_glReadPixels; }
-#ifdef NIER_EMU
+#if defined(NIER_EMU) && !defined(NIER_MESA_SKINNING)
   if (real && !strcmp(name, "glGetString")) { real_glGetString = real; real = (void *)es30_glGetString; }
   if (real && !strcmp(name, "glGetIntegerv")) { real_glGetIntegerv = real; real = (void *)es30_glGetIntegerv; }
 #endif
