@@ -250,14 +250,14 @@ int nx_package_start(const char *program) {
   progress("Checking local game data...");
   debugPrintf("[package] %s\n", version);
   if (!locate_assets(program))
-    fail("Place the extracted revisions/0 folder beside this NRO.\n"
+    fail("Place the extracted revision/0 or revisions/0 folder beside this NRO.\n"
          "It must include list.bin, assetbundle and resources.");
   install();
   init_octo_version();
   progress("Indexing local assets...");
   int entries = nx_assets_init(assets);
   debugPrintf("[package] %d local asset entries\n", entries);
-  if (!entries) fail("Could not read revisions/0/list.bin. Check the extracted asset folder.");
+  if (!entries) fail("Could not read list.bin. Check the extracted asset folder beside this NRO.");
   if (!nx_net_init()) fail("The Switch socket service is unavailable.");
   int first = !exists(RD_GAME_HOME "/data/game.db", 0);
   if (!nxgo_start(RD_GAME_HOME, assets, RD_BUNKER_OFFSET)) fail("Could not start Bunker.");
