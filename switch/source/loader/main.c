@@ -546,6 +546,13 @@ static void run_main_loop(void) {
      * flood the compositor (an unthrottled present flood crashes vi). */
     next_frame_ns += RD_FRAME_NS;
     uint64_t now = rd_now_ns();
+#ifdef NIER_EMU
+    /* Leave pacing to EGL while frames are arriving. If the renderer
+     * stops swapping, retain the cap on nativeRender calls. */
+    uint64_t stamp = __atomic_load_n(&nx_pace_present, __ATOMIC_RELAXED);
+    if (nx_present_clock && stamp && (stamp >= now || now - stamp < 3 * RD_FRAME_NS))
+      next_frame_ns = now;
+#endif
     if (now < next_frame_ns) svcSleepThread(next_frame_ns - now);
     /* Keep the original cadence through small scheduling delays. After a
      * load or sustained overrun, never try to present a backlog of frames. */

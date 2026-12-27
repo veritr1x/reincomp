@@ -29,61 +29,173 @@ typedef struct {
   uint64_t reserved58[3];
   const uint8_t *bytes;
 } Props;
-typedef Value (*Lookup)(const Props *,const Props *,uint32_t);
+typedef Value (*Lookup)(const Props *, const Props *, uint32_t);
 static Lookup engine[2];
 static const uint8_t *volatile *missing;
 static const uint8_t *zero;
 
 static inline __attribute__((always_inline)) int index_for(const Props *p, const int k, uint32_t id) {
-  if(!p->length) return -1;
-  int i=p->ranges[k], end=p->ranges[k+1];
-  const uint32_t *q=p->keys;
+  if (!p->length) return -1;
+  int i = p->ranges[k], end = p->ranges[k + 1];
+  const uint32_t *q = p->keys;
   uint32x4_t test = vdupq_n_u32(id);
-  for(;i+16<=end;i+=16) {
-    uint32x4_t a=vceqq_u32(test,vld1q_u32(q+i)),b=vceqq_u32(test,vld1q_u32(q+i+4));
-    uint32x4_t c=vceqq_u32(test,vld1q_u32(q+i+8)),d=vceqq_u32(test,vld1q_u32(q+i+12));
-    uint64x2_t r=vreinterpretq_u64_u32(vorrq_u32(vorrq_u32(a,b),vorrq_u32(c,d)));
-    if(vgetq_lane_u64(r,0)|vgetq_lane_u64(r,1))break;
+  for (; i + 16 <= end; i += 16) {
+    uint32x4_t a = vceqq_u32(test, vld1q_u32(q + i)), b = vceqq_u32(test, vld1q_u32(q + i + 4));
+    uint32x4_t c = vceqq_u32(test, vld1q_u32(q + i + 8)), d = vceqq_u32(test, vld1q_u32(q + i + 12));
+    uint64x2_t r = vreinterpretq_u64_u32(vorrq_u32(vorrq_u32(a, b), vorrq_u32(c, d)));
+    if (vgetq_lane_u64(r, 0) | vgetq_lane_u64(r, 1)) break;
   }
-  for(;i<end;i++) if(q[i]==id)return i;
+  for (; i < end; i++)
+    if (q[i] == id) return i;
   return -1;
 }
-static inline __attribute__((always_inline)) Value query(const Props *a,const Props *b,uint32_t id,int kind) {
-  if (id >> 30) return engine[kind](a,b,id);
-  int i=index_for(a,kind+4,id);
-  unsigned from=0;
-  if(i<0){from=1;i=index_for(b,kind+4,id);}
+static inline __attribute__((always_inline)) Value query(const Props *a, const Props *b, uint32_t id,
+                                                         int kind) {
+  if (id >> 30) return engine[kind](a, b, id);
+  int i = index_for(a, kind + 4, id);
+  unsigned from = 0;
+  if (i < 0) {
+    from = 1;
+    i = index_for(b, kind + 4, id);
+  }
   Value val;
-  if (i<0) val=(Value){kind?*missing:zero,0xffffffff,1,4};
-  else{
-    const Props *p=from?b:a;
-    uint32_t e=p->entries[i], base=e&0xfffff;
-    val=(Value){p->bytes+base,base,(e>>20)&1023,from};
+  if (i < 0)
+    val = (Value){kind ? *missing : zero, 0xffffffff, 1, 4};
+  else {
+    const Props *p = from ? b : a;
+    uint32_t e = p->entries[i], base = e & 0xfffff;
+    val = (Value){p->bytes + base, base, (e >> 20) & 1023, from};
   }
   return val;
 }
-static Value query0(const Props *a,const Props *b,uint32_t id) {return query(a,b,id,0);}
-static Value query1(const Props *a,const Props *b,uint32_t id) {return query(a,b,id,1);}
+static Value query0(const Props *a, const Props *b, uint32_t id) { return query(a, b, id, 0); }
+static Value query1(const Props *a, const Props *b, uint32_t id) { return query(a, b, id, 1); }
+
+#ifdef NIER_EMU
+/* Unity packs scalar, vector and matrix arrays for the render thread.
+ * The common path has a reserved buffer and no tracking side table.
+ * Fuse lookup, header and payload into one pass. The published size
+ * changes only on success. If the buffer must grow or tracking is active,
+ * the engine writes the whole packet starting at the unchanged size. */
+#include <stddef.h>
+typedef struct {
+  uint32_t id, unused, count, reserved[2];
+} Parameter;
+typedef struct {
+  uint8_t *data;
+  size_t pad, size, capacity;
+} Packet;
+typedef struct {
+  const Props *a, *b;
+  void *track;
+  size_t base;
+} Sources;
+typedef void (*WritePacket)(Parameter **, unsigned, unsigned, unsigned, Packet *, const Sources *);
+static WritePacket original;
+static Lookup matrix;
+_Static_assert(sizeof(Parameter) == 20 && offsetof(Packet, size) == 16 &&
+                   offsetof(Packet, capacity) == 24 && offsetof(Sources, track) == 16,
+               "Unexpected shader parameter layout");
+static void write_packet(Parameter **params, unsigned scalars, unsigned vectors, unsigned matrices,
+                         Packet *dest, const Sources *src) {
+  if (src->track || scalars > 64 || vectors > 64 || matrices > 16 || !dest->data) goto fallback;
+  const size_t count = scalars + vectors + matrices;
+  const Parameter *key = *params;
+  const size_t room = dest->capacity >> 1, start = dest->size;
+  if (start > room || room - start < 4) goto fallback;
+  uint8_t *data = dest->data + start;
+  size_t budget = room - start;
+  uint8_t *dst = data;
+  for (size_t i = 0; i < count; i++) {
+    unsigned elements = key[i].count ? key[i].count : 1;
+    if (elements > 65535) goto fallback;
+    unsigned shift = i < scalars ? 2 : i < scalars + vectors ? 4 : 6;
+    size_t length = elements << shift;
+    if (budget < 8 + length) goto fallback;
+    budget -= 4 + length;
+    uint32_t id = key[i].id, header = (uint32_t)i | (elements << 16);
+    Value v;
+    if (i < scalars)
+      v = query(src->a, src->b, id, 0);
+    else if (i < scalars + vectors)
+      v = query(src->a, src->b, id, 1);
+    else
+      v = matrix(src->a, src->b, id);
+    memcpy(dst, &header, 4);
+    dst += 4;
+    unsigned avail = (uint16_t)v.count;
+    unsigned n = (avail < elements ? avail : elements) << shift;
+    if (n == 4)
+      memcpy(dst, v.data, 4);
+    else if (n == 16)
+      memcpy(dst, v.data, 16);
+    else if (n == 64)
+      memcpy(dst, v.data, 64);
+    else if (n)
+      memcpy(dst, v.data, n);
+    if (n < length) memset(dst + n, 0, length - n);
+    dst += length;
+  }
+  uint32_t term = 0xffff;
+  memcpy(dst, &term, 4);
+  dest->size = start + (size_t)(dst - data) + 4;
+  return;
+fallback:
+  original(params, scalars, vectors, matrices, dest, src);
+}
+static void nx_pack_setup(uintptr_t ub) {
+  const uint64_t pad = 0x11e7ce0, site[] = {0x5f1394, 0x5f13c4};
+  uint32_t code[4], branch[2];
+  original = (WritePacket)(ub + 0x5f1798);
+  matrix = (Lookup)(ub + 0x35cd88);
+  if (crc32(0, (void *)(ub + 0x5f1798), 0x40c) != 0x78bf16a3 ||
+      crc32(0, (void *)(ub + 0x5f44b8), 0x33c) != 0x7691ba0f ||
+      crc32(0, (void *)(ub + 0x35cd88), 476) != 0xa14b9f2f ||
+      crc32(0, (void *)(ub + 0x5f1310), 0xb8) != 0xf64058da)
+    return;
+  for (int i = 0; i < 4; i++)
+    if (((uint32_t *)(ub + pad))[i]) return;
+  rd_a64_abs_jump(code, (uintptr_t)write_packet);
+  for (int i = 0; i < 2; i++) {
+    branch[i] = rd_a64_bl(site[i], pad);
+    if (!branch[i] || *(uint32_t *)(ub + site[i]) != rd_a64_bl(site[i], 0x5f1798)) return;
+  }
+  if (so_patch_code((void *)(ub + pad), code, 16)) return;
+  for (int i = 0; i < 2; i++)
+    if (so_patch_code((void *)(ub + site[i]), branch + i, 4)) return;
+  debugPrintf("[gfx] shader parameter packing active\n");
+}
+#endif
 
 int rd_install_material_lookup(uintptr_t ub);
 int rd_install_material_lookup(uintptr_t ub) {
   rd_image image;
-  if (rd_image_from_module(&unity_mod,&image)||image.vaddr||image.nwords*4!=0x11e7c94 || unity_mod.load_size<=0x123db38) return 0;
-  uint64_t dest[2]={0x35c9d0,0x35cbac},calls[2]={0x5f44f4,0x5f4608};
-  uint32_t sig[2]={0xdea6a25f,0x524c384c};
-  uint64_t pad=0x11e7cc0;
-  uint32_t code[8],bl[2];
-  missing=(const uint8_t **)(ub+0x123db30);
-  zero=(const uint8_t *)(ub+0xecbdb0);
-  for(int i=0;i<8;i++)if(((uint32_t *)(ub+pad))[i])return 0;
-  for(int i=0;i<2;i++){
-    engine[i]=(Lookup)(ub+dest[i]);
-    if(crc32(0,(void*)engine[i],476)!=sig[i] || *(uint32_t*)(ub+calls[i])!=rd_a64_bl(calls[i],dest[i]))return 0;
-    bl[i]=rd_a64_bl(calls[i],pad+i*16);
-    rd_a64_abs_jump(code+i*4,(uintptr_t)(i?query1:query0));
-    if(!bl[i])return 0;
+  if (rd_image_from_module(&unity_mod, &image) || image.vaddr || image.nwords * 4 != 0x11e7c94 ||
+      unity_mod.load_size <= 0x123db38)
+    return 0;
+  uint64_t dest[2] = {0x35c9d0, 0x35cbac}, calls[2] = {0x5f44f4, 0x5f4608};
+  uint32_t sig[2] = {0xdea6a25f, 0x524c384c};
+  uint64_t pad = 0x11e7cc0;
+  uint32_t code[8], bl[2];
+  missing = (const uint8_t **)(ub + 0x123db30);
+  zero = (const uint8_t *)(ub + 0xecbdb0);
+  for (int i = 0; i < 8; i++)
+    if (((uint32_t *)(ub + pad))[i]) return 0;
+  for (int i = 0; i < 2; i++) {
+    engine[i] = (Lookup)(ub + dest[i]);
+    if (crc32(0, (void *)engine[i], 476) != sig[i] ||
+        *(uint32_t *)(ub + calls[i]) != rd_a64_bl(calls[i], dest[i]))
+      return 0;
+    bl[i] = rd_a64_bl(calls[i], pad + i * 16);
+    rd_a64_abs_jump(code + i * 4, (uintptr_t)(i ? query1 : query0));
+    if (!bl[i]) return 0;
   }
-  if(so_patch_code((void *)(ub+pad),code,sizeof code))return 0;
-  for(int i=0;i<2;i++) if(so_patch_code((void *)(ub+calls[i]),bl+i,4))return 0;
+#ifdef NIER_EMU
+  /* Fingerprint the original property calls before patching them below. */
+  nx_pack_setup(ub);
+#endif
+  if (so_patch_code((void *)(ub + pad), code, sizeof code)) return 0;
+  for (int i = 0; i < 2; i++)
+    if (so_patch_code((void *)(ub + calls[i]), bl + i, 4)) return 0;
   return 1;
 }

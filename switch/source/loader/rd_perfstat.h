@@ -32,6 +32,8 @@ extern volatile unsigned long long nx_stat_readlog_hit;
 extern volatile unsigned long long nx_stat_swap_ns, nx_stat_glwait_ns;
 #ifdef NIER_EMU
 extern unsigned nx_stat_presents;
+extern unsigned nx_present_clock;
+extern unsigned long long nx_pace_present;
 #endif
 /* Time mesa waits for a free window buffer / for GPU fences (platform/rd_gpuwait.c). */
 extern volatile unsigned long long nx_stat_dequeue_ns, nx_stat_fence_ns;

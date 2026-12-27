@@ -19,6 +19,9 @@
 #include <switch.h>
 
 #include "nier_probe.h"
+#include "config.h"
+#include "nier_padnative.h"
+#include "rd_il2cpp.h"
 #include "so_util.h"
 #include "util.h"
 
@@ -147,8 +150,51 @@ void nier_probe_hit(uintptr_t entry, uintptr_t x0, uintptr_t fp, uintptr_t lr) {
   mutexUnlock(&g_probe_lock);
 }
 
+/* Audit the selected 3.7.1 preset without writing any game settings. The
+ * flags follow frame rate and RenderTargetSize in the LevelConfig array,
+ * as in Bunker's native/render/render_effects.c. */
+static void report_preset(void) {
+  static int previous = -2;
+  if (!config.debug_log || !g_il2cpp.class_get_field_from_name ||
+      !g_il2cpp.class_get_method_from_name || !g_il2cpp.array_length) return;
+  const rd_il2cpp_api *api = &g_il2cpp;
+  void *cfg = rd_il2cpp_class(api, "Assembly-CSharp", "Dark.Component.PerformanceSetting", "Config");
+  void *ctx = rd_il2cpp_class(api, "Assembly-CSharp", "Dark.Kernel", "Context");
+  void *app = rd_il2cpp_class(api, "Assembly-CSharp", "Dark.Kernel", "ApplicationContext");
+  void *access = rd_il2cpp_class(api, "Assembly-CSharp", "Dark.Kernel", "ContextApi");
+  if (!cfg || !ctx || !app || !access) return;
+  void (*read_static)(void *, void *) = nier_il2cpp_symbol("il2cpp_field_static_get_value");
+  void *levels = api->class_get_field_from_name(cfg, "LevelConfigs");
+  void **active = api->class_get_method_from_name(access, "get_ActiveContext", 0);
+  uint32_t app_off, cfg_off, idx_off;
+  if (!read_static || !levels || !active || !*active ||
+      !rd_il2cpp_field_offset(api, ctx, "<Application>k__BackingField", &app_off) ||
+      !rd_il2cpp_field_offset(api, app, "<PerformanceConfig>k__BackingField", &cfg_off) ||
+      !rd_il2cpp_field_offset(api, cfg, "_currentLevel", &idx_off)) return;
+  uint8_t *context = ((uint8_t *(*)(void *))*active)(NULL);
+  uint8_t *application = context ? *(uint8_t **)(context + app_off) : NULL;
+  uint8_t *settings = application ? *(uint8_t **)(application + cfg_off) : NULL;
+  if (!settings) return;
+  int level = *(int32_t *)(settings + idx_off);
+  if (level == previous) return;
+  if (level == 5) {
+    debugPrintf("[gfx] power saving preset active\n");
+    previous = level;
+    return;
+  }
+  uint8_t *array = NULL;
+  read_static(levels, &array);
+  if (!array || level < 0 || (uint32_t)level >= api->array_length(array)) return;
+  const uint8_t *entry = array + 0x20 + level * 12;
+  debugPrintf("[gfx] preset=%d target=%d size=%d shadows=%d reflections=%d vignette=%d bloom=%d\n",
+              level, *(const int32_t *)entry, *(const int32_t *)(entry + 4),
+              entry[8], entry[9], entry[10], entry[11]);
+  previous = level;
+}
+
 /* Once a frame: probes marked '!' in probes.txt are armed again after a hit. */
 void nier_probes_frame(void) {
+  if (g_nier_frame == 600 || (g_nier_frame && !(g_nier_frame % 1200))) report_preset();
   if (!g_nprobes && !g_ncounted) return;
   static int checked;
   int dump = 0;

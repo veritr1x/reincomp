@@ -238,6 +238,16 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
 #ifdef NIER_EMU
   if (__atomic_exchange_n(&dump_requested, 0, __ATOMIC_RELAXED))
     nier_dump_frame(d, s, __atomic_load_n(&nx_stat_presents, __ATOMIC_RELAXED) + 1);
+  /* Anchor to the previous deadline so scheduling jitter doesn't
+   * accumulate. Rebase after a full missed frame or a loading pause. */
+  if (nx_present_clock) {
+    static uint64_t deadline;
+    uint64_t now = rd_now_ns();
+    deadline += RD_FRAME_NS;
+    if (now < deadline) svcSleepThread(deadline - now);
+    else if (now - deadline >= RD_FRAME_NS) deadline = now;
+    __atomic_store_n(&nx_pace_present, rd_now_ns(), __ATOMIC_RELAXED);
+  }
 #endif
   const uint64_t t0 = rd_now_ns();
   const EGLBoolean r = eglSwapBuffers(d, s);

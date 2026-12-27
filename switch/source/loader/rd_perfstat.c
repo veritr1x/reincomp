@@ -6,6 +6,8 @@ volatile unsigned long long nx_stat_read_bytes = 0, nx_stat_read_ns = 0;
 volatile unsigned long long nx_stat_swap_ns = 0, nx_stat_glwait_ns = 0;
 #ifdef NIER_EMU
 unsigned nx_stat_presents;
+unsigned nx_present_clock;
+unsigned long long nx_pace_present;
 #endif
 volatile unsigned long long nx_stat_dequeue_ns = 0, nx_stat_fence_ns = 0;
 volatile unsigned long long nx_stat_fopen = 0, nx_stat_fread = 0, nx_stat_fseek = 0, nx_stat_read = 0;

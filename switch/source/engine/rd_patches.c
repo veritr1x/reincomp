@@ -12,11 +12,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <switch.h>
+#include <zlib.h>
 #include "so_util.h"
 #include "rd_log.h"
 #include "util.h"          /* install_bionic_tls, BIONIC_TLS_SIZE, cpu_boost */
 #include "config.h"
 #include "rd_platform.h"
+#include "rd_perfstat.h"
 #include "rd_patches.h"
 #include "rd_perf.h"
 #include "rd_a64.h"
@@ -197,8 +199,31 @@ static int install_il2cpp_copy_once(uintptr_t ub) {
 }
 
 extern int rd_install_material_lookup(uintptr_t ub);
+#ifdef NIER_EMU
+extern int rd_install_mesh_stream(uintptr_t ub);
+
+/* The player normally sleeps and then spins until its Android deadline.
+ * In the 60 Hz emulator mode EGL already paces each presentation. Remove
+ * only the verified wait routine. Keep game time, sleeps and input intact. */
+static int install_present_clock(uintptr_t ub) {
+  rd_image image;
+  if (!config.high_frame_rate || rd_image_from_module(&unity_mod, &image) ||
+      image.vaddr || image.nwords * 4 != 0x11e7c94 || unity_mod.load_size <= 0x123db38)
+    return 0;
+  void *wait = (void *)(ub + 0x22bf64);
+  if (crc32(0, wait, 0x140) != 0xc806f94c) return 0;
+  const uint32_t ret = 0xd65f03c0;
+  if (so_patch_code(wait, &ret, sizeof ret)) return 0;
+  nx_present_clock = 1;
+  return 1;
+}
+#endif
 static const struct { const char *name; int (*install)(uintptr_t unity_base); } ENGINE_PATCHES[] = {
   { "Material property lookup", rd_install_material_lookup },
+#ifdef NIER_EMU
+  { "Mesh particle streams", rd_install_mesh_stream },
+  { "60 Hz presentation clock", install_present_clock },
+#endif
   { "Choreographer SDK gate", install_choreographer_sdk_gate },
 { "Blit type Never", install_blit_type_never },
   { "Unity splash off", install_splash_off },
