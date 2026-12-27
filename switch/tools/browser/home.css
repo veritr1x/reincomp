@@ -55,3 +55,7 @@ header [role=button]{padding:9px}
 [data-theme=dark] [role=button]{background:#403f37;color:#f2efd8;border-color:#59584c}
 [data-theme=dark] small {color:#d0cbb7}
 [data-theme=dark] [data-go=deploy]{background:#d9d5c2;color:#292923}
+[data-theme=dark] #story-label{background:#292923;color:#f2efd8}
+.hero .compass,.story .compass,.content .compass{position:absolute;top:4px;left:120px;width:136px;height:136px}
+.hero .compass{top:18px;left:96px;width:200px;height:200px}
+[data-theme=dark] header [role=button]{background:#403f37;color:#f2efd8}

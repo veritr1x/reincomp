@@ -7,6 +7,7 @@ affects just this invocation. No changes to GOROOT or Bunker are necessary.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,21 @@ ENTER = """MOVD R30, R16
     MOVD R16, R30"""
 ASM = ("runtime/sys_linux_arm64.s",
        "syscall/asm_linux_arm64.s", "internal/runtime/syscall/linux/asm_linux_arm64.s")
+
+
+def compass(markup: str) -> str:
+    """Inline Bunker's cross-SVG symbol references for the small renderer."""
+    def symbol(name: str) -> str:
+        match = re.search(r'<symbol id="' + name + r'"[^>]*>(.*?)</symbol>', markup, re.DOTALL)
+        if not match:
+            raise RuntimeError(f"Check Bunker's {name} symbol")
+        return match.group(1)
+
+    emblem = '<g transform="translate(100 110) scale(2)">' + symbol("emblem") + "</g>"
+    dial = re.sub(r'<use href="#emblem"[^>]*/>', lambda _: emblem, symbol("compass"))
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" '
+           'stroke="#898470" stroke-width="2.4" fill="none">' + symbol("orbit") + dial + '</svg>')
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.replace("currentColor", "#898470").encode()).decode()
 
 
 def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> Path:
@@ -71,12 +87,21 @@ def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> 
     ready = "prepareSwitchFields(*assets)\n\tgo runSwitchBrowser(*data, *assets)\n\t"
     (work / "main.go").write_text(main.replace(start, ready + start), encoding="utf-8")
     paths[str(cmd / "main.go")] = str(work / "main.go")
+    overview = Path.cwd() / "mobile/overview"
+    page = overview / "page.go"
+    text = page.read_text(encoding="utf-8")
+    if text.count("p.Art = images(") != 1:
+        raise RuntimeError("Check the new Overview image cache inputs")
+    (work / "page.go").write_text(text.replace("p.Art = images(", "p.Art = cachedImages("), encoding="utf-8")
+    paths[str(page)] = str(work / "page.go")
+    paths[str(overview / "switch_cache.go")] = str(src / "overview/cache.go")
     for source in src.glob("*.go"):
         if test_only or not source.name.endswith("_test.go"):
             paths[str(cmd / ("switch_" + source.name))] = str(source)
     web = work / "web.go"
     web.write_text("package main\nconst homeCSS = " +
                    json.dumps((src / "home.css").read_text(encoding="utf-8"), ensure_ascii=False) +
+                   "\nconst compassArt = " + json.dumps(compass((overview / "home.html").read_text(encoding="utf-8"))) +
                    "\nconst panelCSS = " +
                    json.dumps((src / "panel.css").read_text(encoding="utf-8"), ensure_ascii=False) +
                    "\nconst podHTML = " + json.dumps(programs.read_text(encoding="utf-8"), ensure_ascii=False) + "\n",

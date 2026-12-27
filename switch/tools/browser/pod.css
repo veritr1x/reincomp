@@ -7,3 +7,7 @@ header strong{font-size:26px;letter-spacing:2px}
 .tool-grid a{height:100px;display:block;padding:14px 16px;background:#e8e5d3;color:#36362e;border-left:5px solid #57574b;text-decoration:none;font-weight:bold;overflow:hidden}
 .tool-grid span{display:block;padding-top:5px;font-size:15px;line-height:18px;font-weight:normal;color:#535349}
 footer{position:absolute;left:37px;top:680px;border-top:1px solid #969280;width:1206px;padding-top:7px;font-size:15px}
+[data-theme=dark],[data-theme=dark] body{background:#292923;color:#e2deca}
+[data-theme=dark] header a{color:#e2deca}
+[data-theme=dark] .tool-grid a{background:#403f37;color:#f2efd8;border-color:#cbc7b3}
+[data-theme=dark] .tool-grid span{color:#d0cbb7}

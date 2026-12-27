@@ -17,3 +17,5 @@ footer a{background:#45453b; color:#f3efdf}
 [data-theme=dark] section>*{background:#403f37;color:#f2efd8}
 [data-theme=dark] section a{border-color:#cbc7b3}
 [data-theme=dark] small{color:#d0cbb7}
+[data-theme=dark] header a{background:#d9d5c2;color:#292923}
+[data-theme=dark] footer a{background:#565549}

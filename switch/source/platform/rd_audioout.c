@@ -104,6 +104,10 @@ void rd_audioout_close(void) {
   g_stop = 1;
   threadWaitForExit(&g_thread);
   threadClose(&g_thread);
+#ifdef NIER_EMU
+  debugPrintf("[exit] audio thread joined\n");
+  debug_log_flush();
+#endif
   audoutStopAudioOut();
   audoutExit();
   free_buffers();

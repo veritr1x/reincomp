@@ -11,6 +11,29 @@ from jinja2 import DictLoader, Environment, select_autoescape
 def render(bunker: Path) -> str:
     template = bunker / "overlays/python/web/templates/index.html"
     words = json.loads((bunker / "app/bunker_en.json").read_text(encoding="utf-8"))
+    # Reuse the upstream grid and link names. Some desktop actions require
+    # the local game server to be stopped. Describe what is available now.
+    for key, caption in {
+        "patcher": "Current event schedule",
+        "backups": "Local saves and backups",
+        "display": "Frame counter and effects",
+        "controller": "Button guide and cursor speed",
+        "language": "Regional edition",
+        "textures": "Installed game assets",
+        "gacha": "Current summons",
+        "mods": "Battle settings",
+        "gift": "Check your inbox",
+        "decks": "Active team and power",
+        "users": "Active player and collection",
+        "items": "Balances and materials",
+        "costumes": "Collection and levels",
+        "weapons": "Collection and levels",
+        "upgrades": "Companion levels",
+        "memoirs": "Collection and levels",
+        "story_jump": "Current chapter and quests",
+        "missions": "Daily and overall progress",
+    }.items():
+        words[f"pods.home.{key}_about"] = caption
     env = Environment(
         autoescape=select_autoescape(["html"]),
         loader=DictLoader({

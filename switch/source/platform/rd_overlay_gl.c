@@ -130,7 +130,8 @@ static void attrib_restore(GLuint i, const AttribState *a) {
 static struct {
   AttribState a0, a1;
   GLint vao, prog, buf, bs_rgb, bd_rgb, bs_a, bd_a;
-  GLboolean blend, depth, cull, scissor;
+  GLint draw, viewport[4], eq_rgb, eq_a;
+  GLboolean blend, depth, cull, scissor, stencil, mask[4];
 } s_saved;
 
 static const GLenum PRIM[] = {
@@ -156,15 +157,28 @@ int rd_overlay_begin(int screen_w, int screen_h) {
   glGetIntegerv(GL_BLEND_DST_RGB, &s_saved.bd_rgb);
   glGetIntegerv(GL_BLEND_SRC_ALPHA, &s_saved.bs_a);
   glGetIntegerv(GL_BLEND_DST_ALPHA, &s_saved.bd_a);
+  glGetIntegerv(GL_BLEND_EQUATION_RGB, &s_saved.eq_rgb);
+  glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &s_saved.eq_a);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s_saved.draw);
+  glGetIntegerv(GL_VIEWPORT, s_saved.viewport);
+  glGetBooleanv(GL_COLOR_WRITEMASK, s_saved.mask);
+  s_saved.stencil = glIsEnabled(GL_STENCIL_TEST);
   s_saved.blend   = glIsEnabled(GL_BLEND);
   s_saved.depth   = glIsEnabled(GL_DEPTH_TEST);
   s_saved.cull    = glIsEnabled(GL_CULL_FACE);
   s_saved.scissor = glIsEnabled(GL_SCISSOR_TEST);
 
+  /* Some field effects leave their render target or UI stencil bound at
+   * presentation. All overlays belong on the window's back buffer. */
+  if (s_saved.draw) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  glViewport(0, 0, screen_w, screen_h);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glDisable(GL_STENCIL_TEST);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glDisable(GL_SCISSOR_TEST);
   glEnable(GL_BLEND);
+  glBlendEquation(GL_FUNC_ADD);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);   /* honours PNG alpha */
 
   glUseProgram(s_prog);
@@ -181,12 +195,17 @@ void rd_overlay_end(void) {
   glBindVertexArray((GLuint)s_saved.vao);
   glBindBuffer(GL_ARRAY_BUFFER, (GLuint)s_saved.buf);
   glUseProgram((GLuint)s_saved.prog);
+  if (s_saved.draw) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)s_saved.draw);
+  glViewport(s_saved.viewport[0], s_saved.viewport[1], s_saved.viewport[2], s_saved.viewport[3]);
+  glColorMask(s_saved.mask[0], s_saved.mask[1], s_saved.mask[2], s_saved.mask[3]);
+  glBlendEquationSeparate((GLenum)s_saved.eq_rgb, (GLenum)s_saved.eq_a);
   glBlendFuncSeparate((GLenum)s_saved.bs_rgb, (GLenum)s_saved.bd_rgb,
                       (GLenum)s_saved.bs_a, (GLenum)s_saved.bd_a);
   if (!s_saved.blend) glDisable(GL_BLEND); else glEnable(GL_BLEND);
   if (s_saved.depth)   glEnable(GL_DEPTH_TEST);
   if (s_saved.cull)    glEnable(GL_CULL_FACE);
   if (s_saved.scissor) glEnable(GL_SCISSOR_TEST);
+  if (s_saved.stencil) glEnable(GL_STENCIL_TEST);
 }
 
 void rd_overlay_solid(int prim, const float *xy, int verts, float ox, float oy, float scale,
@@ -206,10 +225,12 @@ void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *u
   /* Texture units: read the ACTIVE unit first, then switch to unit 0 and read
    * ITS binding. (Reading GL_TEXTURE_BINDING_2D before switching gives you the
    * active unit's binding, and restoring that onto unit 0 corrupts unit 0.) */
-  GLint prev_active = 0, tex0 = 0;
+  GLint prev_active = 0, tex0 = 0, sampler = 0;
   glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
   glActiveTexture(GL_TEXTURE0);
   glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex0);
+  glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+  if (sampler) glBindSampler(0, 0);
 
   glEnableVertexAttribArray(0);
   glEnableVertexAttribArray(1);
@@ -225,6 +246,7 @@ void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *u
   glDrawArrays(PRIM[prim], 0, verts);
 
   glBindTexture(GL_TEXTURE_2D, (GLuint)tex0);          /* restore unit 0 */
+  if (sampler) glBindSampler(0, (GLuint)sampler);
   glActiveTexture((GLenum)prev_active);                /* then the active unit */
 }
 

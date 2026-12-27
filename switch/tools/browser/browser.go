@@ -38,18 +38,20 @@ type page struct {
 	controls []hitArea
 }
 type browser struct {
-	data, assets            string
-	session                 uint32
-	route                   string
-	home, programs, current *page
-	pressed                 bool
-	dark                    bool
-	stamp                   [5]int64
-	player                  profile
-	panels                  map[string]*page
-	focus                   int
-	stack                   []string
-	loading                 chan *browser
+	data, assets             string
+	session                  uint32
+	route                    string
+	home, programs, current  *page
+	otherHome, otherPrograms *page
+	source                   string
+	pressed                  bool
+	dark                     bool
+	stamp                    [5]int64
+	player                   profile
+	panels                   map[string]*page
+	focus                    int
+	stack                    []string
+	loading                  chan *browser
 }
 
 func exchange(op int, id uint32, data []byte) int {
@@ -96,7 +98,7 @@ func (b *browser) prepare() {
 			b.home = nil
 		}
 	}()
-	b.programs, _ = renderHTML(podHTML, true)
+	b.programs, _ = b.renderPrograms()
 	b.refresh()
 }
 func (b *browser) refresh() {
@@ -104,8 +106,10 @@ func (b *browser) refresh() {
 	if b.home != nil && stamp == b.stamp {
 		return
 	}
+	b.source = ""
 	if home, err := render(b.overview()); err == nil && len(home.controls) > 0 {
 		b.home = home
+		b.otherHome = nil
 		b.stamp = stamp
 		b.panels = nil
 	}
@@ -139,9 +143,14 @@ func (b *browser) acceptUpdate() {
 	}
 	ready := <-b.loading
 	b.loading = nil
-	if ready.home == nil || b.dark != ready.dark {
+	if ready.home == nil {
 		return
 	}
+	if b.dark != ready.dark {
+		b.refreshAsync()
+		return
+	}
+	b.source, b.otherHome = ready.source, nil
 	b.home, b.player, b.stamp = ready.home, ready.player, ready.stamp
 	b.panels = nil
 	if b.current != nil && b.route == "overview" {
@@ -180,7 +189,6 @@ func (b *browser) event(kind int, p []byte) {
 	if kind == 1 {
 		b.session = id
 		b.stack = nil
-		b.panels = nil
 		b.pressed = false
 		b.open("overview")
 		b.refreshAsync()
@@ -205,7 +213,10 @@ func (b *browser) event(kind int, p []byte) {
 }
 
 func (b *browser) overview() string {
-	source := mobile.LauncherHome(b.data, b.assets, b.data)
+	if b.source == "" {
+		b.source = mobile.LauncherHome(b.data, b.assets, b.data)
+	}
+	source := b.source
 	b.player = publicProfile(source)
 	start := strings.Index(source, "<style>")
 	end := strings.Index(source, "</style>")
@@ -216,9 +227,33 @@ func (b *browser) overview() string {
 	// The embedded renderer treats button children as plain text. Give them
 	// a semantic role so the nested portraits and progress bars lay out.
 	source = source[:start+7] + homeCSS + source[end:]
+	// An empty event schedule or a first launch has no installed banner.
+	// Keep Bunker's dial visible as the navigation illustration in that case.
+	for _, name := range []string{"Hero", "Story", "Banner"} {
+		if strings.Contains(source, `"`+name+`":"data:image/`) {
+			continue
+		}
+		key := `data-art="` + name + `"`
+		at := strings.Index(source, key)
+		if at < 0 {
+			continue
+		}
+		begin, end := strings.LastIndex(source[:at], "<img"), strings.Index(source[at:], ">")
+		if begin >= 0 && end >= 0 {
+			source = source[:begin] + `<img class="compass" alt="" src="` + compassArt + `">` + source[begin:]
+		}
+	}
 	source = strings.NewReplacer("<button", `<div role="button"`, "</button>", "</div>",
 		"Array.from(document.images)", "Array.from(document.images || [])").Replace(source)
 	return strings.Replace(source, "</body>", fmt.Sprintf(homeStatus, b.dark)+"</body>", 1)
+}
+
+func (b *browser) renderPrograms() (*page, error) {
+	source := podHTML
+	if b.dark {
+		source = strings.Replace(source, "<html ", `<html data-theme="dark" `, 1)
+	}
+	return renderHTML(source, true)
 }
 
 func render(source string) (*page, error) { return renderHTML(source, false) }
@@ -337,7 +372,8 @@ func (b *browser) open(route string) {
 	}
 	if route == "theme" {
 		b.dark = !b.dark
-		b.home = nil
+		b.home, b.otherHome = b.otherHome, b.home
+		b.programs, b.otherPrograms = b.otherPrograms, b.programs
 		b.panels = nil
 		route = "overview"
 	}
@@ -371,7 +407,7 @@ func (b *browser) open(route string) {
 		b.current = b.home
 	case "programs":
 		if b.programs == nil {
-			b.programs, err = renderHTML(podHTML, true)
+			b.programs, err = b.renderPrograms()
 		}
 		b.current = b.programs
 	default:

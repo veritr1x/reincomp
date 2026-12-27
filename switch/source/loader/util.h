@@ -21,6 +21,7 @@ int debugPrintf(char *text, ...);
 void cpu_boost(int on);
 /* Pushes buffered debug.log lines to the SD card (clock thread ~1/s, and at exit). */
 void debug_log_flush(void);
+void debug_log_close(void);
 
 
 /* Point TPIDR_EL0 at a zeroed per-thread block so the engine's stack-protector

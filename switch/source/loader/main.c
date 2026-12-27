@@ -654,7 +654,7 @@ int main(int argc, char *argv[]) {
   debug_log_flush();
   opensles_shutdown();
   debugPrintf("[exit] closing runtime\n");
-  debug_log_flush();   /* Buffered debug.log */
+  debug_log_close();
 #if defined(NIER_STANDALONE) && defined(NIER_EMU)
   /* A directly booted NRO has no homebrew loader to return control to.
    * Save data and the embedded server have already been closed above. */

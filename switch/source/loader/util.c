@@ -86,6 +86,15 @@ void debug_log_flush(void) {
 #endif
 }
 
+void debug_log_close(void) {
+#if DEBUG_LOG
+  mutexLock(&g_log_lock);
+  if (g_log_f) fclose(g_log_f);
+  g_log_f = NULL;
+  mutexUnlock(&g_log_lock);
+#endif
+}
+
 // Per-thread bionic TLS. The engine reads its stack canary from tpidr_el0+0x28;
 // every thread that runs engine code needs its OWN zeroed block here. A single
 // shared block races: one thread's TLS writes (including the guard slot) corrupt
