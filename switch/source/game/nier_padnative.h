@@ -1,5 +1,5 @@
 /* nier_padnative.h -- the controller acting on the game itself, with the code every other
- * player uses (build/native_player/pad-native.h and the game side behind it,
+ * player uses (player/native/pad-native.h and the game side behind it,
  * docs/gamepad-movement.md): on menu screens the D-pad moves a focus between the game's own
  * controls and A and B press them through their own handlers; on the field the movement stick
  * goes to the game's movement code, with no finger made. Built with Bunker's controller core

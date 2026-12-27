@@ -87,7 +87,7 @@ static int install_purchase_patches(uintptr_t base) {
   return 1;
 }
 
-/* Two speed patches of the Linux player (build/linux_player/linux-patches.json; addresses
+/* Two speed patches of the Linux player (player/linux/linux-patches.json; addresses
  * there are these RVAs plus the host's 0x80000000 load base). Each is applied only if its
  * site still holds the code of the pinned 3.7.1 global build, on its own.
  *  - Field navigation: FollowPathController.StartFollowPath skips the block that boxes the
@@ -127,7 +127,7 @@ static void install_speed_patches(uintptr_t base) {
   }
 }
 
-/* Cache dates, after the Windows player (build/native_player/cache-dates.h). Octo keeps the
+/* Cache dates, after the Windows player (player/native/cache-dates.h). Octo keeps the
  * date of last use of each downloaded file in an eight-byte .meta beside it, and reads or
  * rewrites thousands of them while the game starts: about 12,000 opens to read and 2,900 to
  * write in one start with 13,000 files, most of them inside two frames. Here every file

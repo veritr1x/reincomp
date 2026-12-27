@@ -7,7 +7,7 @@ WORK=${NIER_NX_WORK:-E:/reincomp-work/nier-nx}
 SD=$WORK/ryujinx-data/sdcard/switch/nier_nx
 T=$1; TAG=$2; shift 2
 [ -n "$DOCKER_CONFIG" ] || true
-# The whole repository is mounted: the loader also builds ../build/native_player's controller code.
+# The whole repository is mounted: the loader also builds ../player/native's controller code.
 ROOT=$(cd "$HERE/.." && pwd -W)
 # BUNKER_CHECKOUT: the pinned Bunker checkout (bunker.lock.json), for the controller's direct buttons.
 BUNKER_MOUNT=; BUNKER_ARG=

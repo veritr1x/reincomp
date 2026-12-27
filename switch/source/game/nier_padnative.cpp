@@ -151,7 +151,7 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     float x = in->x, y = in->y;
     bool scrolling = false;
 #ifdef NIER_BUNKER_PAD
-    // As the Linux player's rules (build/linux_player/play_controller.h).
+    // As the Linux player's rules (player/linux/play_controller.h).
     out->direct = 1;
     // The pop-up over an item has no Back of its own: B closes it, and is not also the game's Back.
     static bool popoverBack = false;

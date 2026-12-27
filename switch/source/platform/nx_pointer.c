@@ -528,7 +528,7 @@ static int do_mouse(void) {
 /* ----------------------------------------------------------------- update */
 
 /* ---- ring mode: the controller ring of the Windows and Linux players
- * (build/native_player/desktop-input.h, ControllerCursor) ------------------- */
+ * (player/native/desktop-input.h, ControllerCursor) ------------------- */
 #define NXP_RING_SHOWN_NS  800000000ull     /* solid for this long after aiming */
 #define NXP_RING_GONE_NS  1000000000ull     /* and gone by then */
 #define NXP_RING_SPEED    0.6f              /* screen heights a second at full tilt and default speed */
