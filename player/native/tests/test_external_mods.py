@@ -26,19 +26,21 @@ class Library(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.tools = Path(temp.name)/"pods"
         self.tools.mkdir()
-        runtime = types.SimpleNamespace(LIVE_SAFE=frozenset(),
-                                        write_json=lambda path, value: path.write_text(json.dumps(value)))
+        runtime = types.SimpleNamespace(write_json=lambda path, value: path.write_text(json.dumps(value)))
         config = types.SimpleNamespace(GAME_DB_PATH=self.tools.parent / "game.db", DATA_DIR=self.tools)
         overrides = patch.dict(sys.modules, pages_with(config), android_runtime=runtime)
         overrides.start()
         self.addCleanup(overrides.stop)
         app = FastAPI()
+        safe = []  # the pages the app lets through while the game runs
+        app.state.game_guard = types.SimpleNamespace(register_safe_paths=lambda *paths: safe.extend(paths))
         # Stand in for the Bunker checkout used when staging a desktop build.
         (self.tools/"base.html").write_text(
             '<main data-page="{{ active }}">{% block content %}{% endblock %}</main>')
         with patch.object(pages, "SHARED_TEMPLATES", self.tools):
             pages.install(app, self.tools)
-        self.assertNotIn(BASE+"/apply", runtime.LIVE_SAFE)
+        self.assertIn(BASE+"/import", safe)
+        self.assertNotIn(BASE+"/apply", safe)
         self.client = TestClient(app, headers={"origin": "http://testserver"})
 
     def pack(self, key="example", files=None, **changes):

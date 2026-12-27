@@ -102,8 +102,7 @@ class SharedPacks(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        runtime = types.SimpleNamespace(LIVE_SAFE=frozenset(),
-                                        write_json=lambda p, data: p.write_text(json.dumps(data)))
+        runtime = types.SimpleNamespace(write_json=lambda p, data: p.write_text(json.dumps(data)))
         config = types.SimpleNamespace(GAME_DB_PATH=self.root / "game.db", DATA_DIR=self.root)
         self.enterContext(patch.dict(sys.modules, pages_with(config), android_runtime=runtime))
         (self.root/"base.html").write_text("{% block content %}{% endblock %}")

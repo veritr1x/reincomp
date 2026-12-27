@@ -191,9 +191,21 @@
     "from": "native/external-program.h",
     "sha256": "aba3486e808833be210d1c3c4101f11e55aca1e8747d55e5c1ac1f89859c88a1"
   },
+  "player/native/external_mods/__init__.py": {
+    "from": "app/external_mods/__init__.py",
+    "sha256": "36b13860d76c9c6d1742ee24afcfdde24f5c2528375927d71889e92d3427fb10"
+  },
+  "player/native/external_mods/bundles.py": {
+    "from": "app/external_mods/bundles.py",
+    "sha256": "d638dc358e03fa6bf62a17d7892b01e4bc0b6dea502511aa370d7a406d944c19"
+  },
   "player/native/external_mods/effects.py": {
     "from": "app/external_mods/effects.py",
     "sha256": "854ad595b56c6fee7865b2bbc9225d7f8aba442527de8b03867c204e4f2b7f5c"
+  },
+  "player/native/external_mods/encounters.py": {
+    "from": "app/external_mods/encounters.py",
+    "sha256": "0ef938ae6efb4c3b1322654ecb54fdddb5f35267fc4900335794968d0caf766b"
   },
   "player/native/external_mods/field-assets.json": {
     "from": "app/external_mods/field-assets.json",
@@ -203,9 +215,53 @@
     "from": "app/external_mods/field-notices.txt",
     "sha256": "e599581e84f36d76e5d7aa83b623cfbebfd4b69a7c8a573dbf48cad0dc18689b"
   },
+  "player/native/external_mods/fields.py": {
+    "from": "app/external_mods/fields.py",
+    "sha256": "1e6b47dc2dd2420fe1458fe0a9bf861ef2ba5980a53ff77dd6357d7b4b4bfaa8"
+  },
+  "player/native/external_mods/formula.py": {
+    "from": "app/external_mods/formula.py",
+    "sha256": "a66e29cc1f4d582b16291b4f9ccb79cc5eb006176530547d0408c7ce59724e32"
+  },
+  "player/native/external_mods/game.py": {
+    "from": "app/external_mods/game.py",
+    "sha256": "1012985c2c97317e7348620bd95af9f20b1524c85134d2d1f1beb20272f85916"
+  },
   "player/native/external_mods/manager.html": {
     "from": "app/external_mods/manager.html",
     "sha256": "88f5cbca84379d0b183093cd3538f5bc9ef11dc502c2472bd1a050f17ef10582"
+  },
+  "player/native/external_mods/manifest.py": {
+    "from": "app/external_mods/manifest.py",
+    "sha256": "a3fdfa8244f06c675bfa0791cdfb945b7fb97effa1d746d3d5a1f9ef89e2337c"
+  },
+  "player/native/external_mods/pages.py": {
+    "from": "app/external_mods/pages.py",
+    "sha256": "396b2fccead7cc5918c3b667a708d473f925d6e8d4b47b48cb0f3b12d490d3e5"
+  },
+  "player/native/external_mods/scene_codec.py": {
+    "from": "app/external_mods/scene_codec.py",
+    "sha256": "cb690f50240dabae955702f18163f9e5638a3733a4029db65efe6ecd9219d2e2"
+  },
+  "player/native/external_mods/stages.py": {
+    "from": "app/external_mods/stages.py",
+    "sha256": "53caa597928b4f85bb0704cab663b47176f180818222a6e991891cdb4fbcc2fa"
+  },
+  "player/native/external_mods/stories.py": {
+    "from": "app/external_mods/stories.py",
+    "sha256": "79011f36d3d1e9b32e0a8298356b15545b397b10a0206b1238245198daddd099"
+  },
+  "player/native/external_mods/tables.py": {
+    "from": "app/external_mods/tables.py",
+    "sha256": "f71b6e2f90f6c4b0bda4a53d3f0814e204743fc5c8d745d538b396bd4d8c3cb5"
+  },
+  "player/native/external_mods/updates.py": {
+    "from": "app/external_mods/updates.py",
+    "sha256": "ed554365c64f69fad8dc125075e8c4caa808a748c0cb7af37f6b66a1b0fc2219"
+  },
+  "player/native/external_mods/workshop.py": {
+    "from": "app/external_mods/workshop.py",
+    "sha256": "6777639021bc981425dce3a1c1dd804c2da406f68ab25cb7cfcbd01f9b26f4a4"
   },
   "player/native/mobile-pad.h": {
     "from": "native/mobile-pad.h",

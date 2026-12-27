@@ -5,9 +5,11 @@ import zlib
 
 
 def pages_with(config):
-    """sys.modules entries that make `from lunar_base.web import config` give this one."""
+    """sys.modules entries that make `from lunar_base.web import config` give this one,
+    and stand in for Bunker's page texts, which the manager's page installs."""
     web = SimpleNamespace(config=config)
-    return {"lunar_base": SimpleNamespace(web=web), "lunar_base.web": web}
+    return {"lunar_base": SimpleNamespace(web=web), "lunar_base.web": web,
+            "bunker_text": SimpleNamespace(install=lambda templates: None)}
 
 
 def manifest(name="test", **features):

@@ -1,4 +1,5 @@
 """Routes inside the authenticated, serialized local Pod Programs app only."""
+
 from zipfile import BadZipFile
 
 from fastapi import HTTPException, Request, UploadFile
@@ -7,7 +8,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic.v1 import StrictBool, StrictStr
 
 from . import ROOT, activate, catalog, install_pack, remove_pack, updates
-from .manifest import Id, MOBILE, Model, PLATFORM, PLATFORMS, Scalar
+from .manifest import MOBILE, PLATFORM, PLATFORMS, Id, Model, Scalar
 
 SHARED_TEMPLATES = ROOT.parent / "lunar_base" / "web" / "templates"
 
@@ -27,12 +28,13 @@ class Version(Model):
 
 
 def local(request):
+    """Reject cross-origin requests to the External Mods manager endpoints."""
     if request.headers.get("origin") != str(request.base_url).rstrip("/"):
         raise HTTPException(403, "Open External Mods inside Pod Programs.")
 
 
 def install(app, tools, platform=PLATFORM):
-    import android_runtime
+    """Register the External Mods pages and their request guards on the app."""
     if getattr(app.state, "served", False):
         return
     if platform not in PLATFORMS:
@@ -41,10 +43,13 @@ def install(app, tools, platform=PLATFORM):
     safe = {"/external-mods/import", "/external-mods/restore"}
     if platform in MOBILE:
         safe.add("/external-mods/remove")
-    android_runtime.LIVE_SAFE = android_runtime.LIVE_SAFE.union(safe)
-    # Resolve base.html and its includes from the same installation as the other
-    # Pod Programs. android_runtime installs the language helpers on each env.
+    guard = getattr(app.state, "game_guard", None)
+    if guard is not None:
+        guard.register_safe_paths(*safe)
     templates = Jinja2Templates(directory=[str(ROOT), str(SHARED_TEMPLATES)])
+    import bunker_text  # noqa: PLC0415 - the mod tools load this module without the app
+
+    bunker_text.install(templates)
     # Match the manifest order on both first render and Refresh.
     templates.env.policies["json.dumps_kwargs"] = {"sort_keys": False}
 
@@ -52,9 +57,14 @@ def install(app, tools, platform=PLATFORM):
 
     @app.get("/external-mods")
     def manager(request: Request):
-        return templates.TemplateResponse(request, "manager.html", {
-            "active": "external-mods", "data": catalog(tools, platform),
-        })
+        return templates.TemplateResponse(
+            request,
+            "manager.html",
+            {
+                "active": "external-mods",
+                "data": catalog(tools, platform),
+            },
+        )
 
     @app.get("/external-mods/library")
     def refresh():
@@ -66,7 +76,7 @@ def install(app, tools, platform=PLATFORM):
             local(request)
         try:
             return {"id": install_pack(tools, file.file, platform, review=review)}
-        except updates.Review as exc:
+        except updates.ReviewError as exc:
             return exc.info
         except (BadZipFile, OSError, ValueError, RuntimeError, RecursionError) as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -82,13 +92,13 @@ def install(app, tools, platform=PLATFORM):
         return {"id": item.id}
 
     if platform in MOBILE:
+
         @app.post("/external-mods/remove")
         def remove(request: Request, row: dict):
             local(request)
             try:
                 selection = Selection.parse_obj(row)
-                remove_pack(tools, selection.id, selection.digest, platform,
-                            prior=request.query_params.get("prior", ""))
+                remove_pack(tools, selection.id, selection.digest, platform, prior=request.query_params.get("prior", ""))
             except (OSError, ValueError, RuntimeError) as exc:
                 raise HTTPException(400, str(exc)) from exc
             return {"removed": selection.id}
