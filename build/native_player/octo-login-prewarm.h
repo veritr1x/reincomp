@@ -23,6 +23,12 @@ constexpr size_t maxEntries = 4096;
 constexpr size_t readBytes = 16 * 1024;
 constexpr int readers = 6;
 constexpr wchar_t hintFile[] = L"octo-login-reads-v1.tsv";
+// Octo names its cache folder by the application: 301 is Global, 201 Japanese.
+#ifdef REINCOMP_JP
+constexpr wchar_t App[] = L"201";
+#else
+constexpr wchar_t App[] = L"301";
+#endif
 
 struct Handle {
     HANDLE value;
@@ -153,7 +159,7 @@ inline void prepare(Session &session) {
     DWORD got = 0;
     if (!ReadFile(input.value,contents.data(),static_cast<DWORD>(contents.size()),&got,nullptr) || got != contents.size()) return;
     std::istringstream rows(contents);
-    auto octo = data / L"storage/files/octo/v1/301";
+    auto octo = data / L"storage/files/octo/v1" / App;
     auto desktop = data / texture_cache::windowsDirectory();
     std::string line;
     while (session.files.size() < maxEntries*3 && std::getline(rows,line)) {
@@ -226,7 +232,7 @@ inline void observe(const fs::path &source,const fs::path &converted) noexcept {
         auto dir = source.parent_path();
         Entry entry{dir.filename().u8string(),source.filename().u8string(),converted.filename().u8string()};
         if (!entry.valid() || dir.parent_path().filename() != entry.directory.substr(entry.directory.size()-1) ||
-            dir.parent_path().parent_path().filename() != L"301") return;
+            dir.parent_path().parent_path().filename() != App) return;
         auto line = entry.line();
         if (current->seen.insert(line).second) current->observed.push_back(std::move(line));
     } catch (const std::exception &) { /* A hint cannot fail the bundle request. */ }

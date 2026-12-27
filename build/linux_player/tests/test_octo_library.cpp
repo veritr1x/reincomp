@@ -2,6 +2,12 @@
 // The Linux player shows the imported library in Octo's cache folders and
 // reads a payload the cache lacks from the library file (octo_library.h):
 // no link or copy, so the library can be on any filesystem.
+// The cache folder Octo names by its application, as the player is built: -DREINCOMP_JP tests the Japanese one.
+#ifdef REINCOMP_JP
+#define APP "201"
+#else
+#define APP "301"
+#endif
 #include "../octo_library.h"
 #include <algorithm>
 #include <cassert>
@@ -16,7 +22,7 @@ int main() {
     const auto octo = data / "unity/octo"; // Unity's persistent data, apart from the launcher's
     const auto original = revision / "resources/media.bin";
     const std::string id = "523031", digest = "5d41402abc4b2a76b9719d911017c592"; // hello
-    const auto app = octo / "v1/301", object = app / "1" / id, dest = object / digest;
+    const auto app = octo / "v1/" APP, object = app / "1" / id, dest = object / digest;
     fs::create_directories(original.parent_path());
     fs::create_directories(app); // Octo makes this folder itself
     std::ofstream(original) << "hello";
@@ -43,7 +49,7 @@ int main() {
     assert((names(object) == std::vector<std::string>{".meta", digest}) && !real);
     assert(names(app / "2" / "523132").empty()); // listed in the index, absent from the library
     assert(!cache.list((app / "3").c_str(), entries, real) && !cache.list((octo / "d").c_str(), entries, real));
-    assert(!cache.list((data / "elsewhere/octo/v1/301").c_str(), entries, real));
+    assert(!cache.list((data / "elsewhere/octo/v1/" APP).c_str(), entries, real));
     assert(cache.stat((app / "1").c_str(), st) && S_ISDIR(st.st_mode));
     assert(cache.stat((object.string() + "/").c_str(), st) && S_ISDIR(st.st_mode));
     assert(cache.stat((object / ".meta").c_str(), st) && S_ISREG(st.st_mode) && st.st_size == 8);

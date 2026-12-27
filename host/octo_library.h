@@ -34,6 +34,12 @@ class OctoLibrary {
   };
   // A name below <cache>/v1/301: 0 that folder, 1 a shard, 2 an object, 3 a file in one.
   struct Name { int depth = -1; std::string shard, id, file; };
+  // Octo names the folder by its application: 301 is Global, 201 Japanese.
+#ifdef REINCOMP_JP
+  static constexpr const char *App = "201";
+#else
+  static constexpr const char *App = "301";
+#endif
   using Stamp = std::pair<uint64_t, uint64_t>;  // size and last write time
   std::filesystem::path data_, library_, app_, base_, android_, meta_;
   std::unordered_multimap<std::string, Record> records_;
@@ -230,7 +236,7 @@ public:
       data_ = std::filesystem::canonical(data, error);
       if (error) return;
       library_ = library;
-      app_ = data_ / "storage" / "files" / "octo" / "v1" / "301";
+      app_ = data_ / "storage" / "files" / "octo" / "v1" / App;
       meta_ = data_ / "octo-library-meta.bin";
     }
   }

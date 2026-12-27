@@ -1,3 +1,9 @@
+// The cache folder Octo names by its application, as the player is built: -DREINCOMP_JP tests the Japanese one.
+#ifdef REINCOMP_JP
+#define APP "201"
+#else
+#define APP "301"
+#endif
 #include "../../host/octo_cache_file.h"
 #include "../../host/octo_library.h"
 #include <cassert>
@@ -12,7 +18,7 @@ int main(int argc, char **argv) {
   const auto octo = data / "storage/files/octo";
   const auto original = revision / "resources/media.bin";
   const std::string id = "523031", digest = "5d41402abc4b2a76b9719d911017c592"; // hello
-  const auto dest = octo / "v1/301/1" / id / digest, scratch = octo / "d" / id;
+  const auto dest = octo / "v1/" APP "/1" / id / digest, scratch = octo / "d" / id;
   fs::create_directories(original.parent_path());
   fs::create_directories(dest.parent_path());
   std::ofstream(data / "octo-library-v1.tsv", std::ios::binary)
@@ -63,7 +69,7 @@ int main(int argc, char **argv) {
   // The cache folders show the library, and a payload the cache lacks is read from it, on any volume.
   using Provided = bunker::windows::OctoLibrary::Provided;
   using Entries = std::vector<std::pair<std::string, bool>>;
-  const auto app = fs::path(octo).make_preferred() / "v1" / "301", object = app / "1" / id, listed = object / digest;
+  const auto app = fs::path(octo).make_preferred() / "v1" / APP, object = app / "1" / id, listed = object / digest;
   fs::remove_all(app);
   fs::create_directories(app); // Octo makes this folder itself
   std::ofstream(data / "octo-library-v1.tsv", std::ios::binary | std::ios::app)

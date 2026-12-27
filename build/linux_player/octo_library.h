@@ -152,8 +152,14 @@ class OctoLibrary {
 
     // A name below <cache>/v1/301: 0 that folder, 1 a shard, 2 an object, 3 a file in one.
     struct Name { int depth = -1; std::string shard, id, file; };
+    // Octo names the folder by its application: 301 is Global, 201 Japanese.
+#ifdef REINCOMP_JP
+    static constexpr const char *App = "/v1/201";
+#else
+    static constexpr const char *App = "/v1/301";
+#endif
     bool parse(const char *path, Name &name) {
-        constexpr std::string_view marker = "/v1/301";
+        constexpr std::string_view marker = App;
         if (data_.empty() || !path) return false;
         std::string_view text(path);
         while (text.size() > 1 && text.back() == '/') text.remove_suffix(1);
@@ -319,7 +325,7 @@ public:
             const bool file = name.depth == 3;
             name.depth = file ? 2 : 1;
             if (!known(name)) return false;
-            auto folder = std::filesystem::path(root_) / "v1/301" / name.shard;
+            auto folder = std::filesystem::path(root_) / std::string_view(App).substr(1) / name.shard;
             if (file) folder /= name.id;
             std::error_code error;
             std::filesystem::create_directories(folder, error);

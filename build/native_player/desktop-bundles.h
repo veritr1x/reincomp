@@ -59,7 +59,7 @@ static bool sameBundleFile(const VerifiedBundle &a,const VerifiedBundle &b){
 static void rememberBundle(const OctoFile &source,const std::filesystem::path &destination){
     if(source.id.empty() || destination.empty())return;
     auto entry=source.identity;
-    if(!readBundleIdentity(source.path,entry) || !sameBundleFile(source.identity,entry))return;
+    if(!readBundleIdentity(libraryFile(source.path),entry) || !sameBundleFile(source.identity,entry))return;
     entry.destination=destination;
     const auto mask=std::filesystem::path(entry.mask).u8string();
     if(mask.find_first_of("\t\r\n")!=std::string::npos)return;
@@ -96,12 +96,12 @@ static std::filesystem::path verifiedBundle(P stream,P klass,int64_t length,Octo
     const auto digest=std::filesystem::path(name).filename().wstring();
     if(digest.size()!=32 || digest.find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)return {};
     int64_t header;std::memcpy(&header,static_cast<const char *>(stream)+headerSlot,sizeof(header));
-    // The file whose identity is remembered: the cache file, or the library
+    candidate.path=storagePath(name);
+    auto &current=candidate.identity;
+    // The identity remembered is that of the cache file, or of the library
     // file standing in for it, so a converted bundle is still found without
     // reading the whole stream again.
-    candidate.path=libraryFile(storagePath(name));
-    auto &current=candidate.identity;
-    if(!readBundleIdentity(candidate.path,current) || current.size!=uint64_t(length))return {};
+    if(!readBundleIdentity(libraryFile(candidate.path),current) || current.size!=uint64_t(length))return {};
     current.header=uint64_t((std::min)(length,header));
     current.mask=pathText(reference(stream,maskSlot));
     candidate.id=digest;
