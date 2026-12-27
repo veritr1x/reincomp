@@ -225,9 +225,11 @@ static long futex_impl(volatile int32_t *uaddr, int op, int val, const struct ti
 /* newlib has no <sys/uio.h>; the kernel iovec layout is just {ptr, len}. */
 struct nx_iovec { void *iov_base; size_t iov_len; };
 
-/* Validate that [addr, addr+len) is mapped and readable via svcQueryMemory, so a
+/* Validate that [addr, addr+len) is mapped and readable, so a
  * self process_vm_readv can copy safely instead of risking a fault. */
 static int nx_addr_readable(uintptr_t addr, size_t len) {
+  if (len > UINTPTR_MAX - addr) return 0;
+  if (so_image_readable(addr, len)) return 1;
   uintptr_t a = addr, end = addr + len;
   while (a < end) {
     MemoryInfo mi; u32 pi;

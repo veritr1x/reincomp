@@ -39,6 +39,7 @@ typedef struct so_module {
   // needed for dl_iterate_phdr / exception unwinding
   Elf64_Phdr phdr[SO_MAX_SEGMENTS * 2];
   int phnum;
+  int finalized;
 
   // temporary file image
   void *so_base;
@@ -64,6 +65,8 @@ int so_relocate(so_module *mod);
 int so_resolve(so_module *mod, DynLibFunction *funcs, int num_funcs, int taint_missing_imports);
 /* Maps the module as code memory (RX segments first, the rest RW); fatal on failure. */
 void so_finalize(so_module *mod);
+/* True only for a range fully inside a permanent, readable image. */
+int so_image_readable(uintptr_t address, size_t size);
 /* Flushes the D-cache and invalidates the I-cache over the module's mapped range. */
 void so_flush_caches(so_module *mod);
 /* Frees the temporary file image (after so_finalize). */

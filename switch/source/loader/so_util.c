@@ -157,6 +157,19 @@ void so_finalize(so_module *mod) {
   const uintptr_t delta = (uintptr_t)mod->load_virtbase - (uintptr_t)mod->load_base;
   if (mod->syms)      mod->syms      = (Elf64_Sym *)((uintptr_t)mod->syms + delta);
   if (mod->dynstrtab) mod->dynstrtab = (char *)((uintptr_t)mod->dynstrtab + delta);
+  mod->finalized = 1;
+}
+
+int so_image_readable(uintptr_t address, size_t size) {
+  /* All images are loaded at startup, before any game threads are created.
+   * Finalization maps every page, including gaps, as RX or RW. Only this
+   * virtual mapping remains readable. The backing pages have been donated. */
+  for (const so_module *m = so_list; m; m = m->next) {
+    if (!m->finalized || size > m->load_size) continue;
+    uintptr_t base = (uintptr_t)m->load_virtbase;
+    if (address >= base && address - base <= m->load_size - size) return 1;
+  }
+  return 0;
 }
 
 int so_load(so_module *mod, const char *filename, void *base, size_t max_size) {
