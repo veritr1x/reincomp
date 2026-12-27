@@ -39,6 +39,8 @@ COMPILED = (
     "player/native/tests/test_shader_build.py",
 )
 ONLY_COMPILED = COMPILED[2:]
+# Windows only: it compiles against the Windows OpenGL headers.
+WINDOWS = ("player/native/tests/test_shader_build.py",)
 # Modules a test may need that a plain Python does not have.
 OPTIONAL = ("UnityPy", "playwright", "fastapi", "jinja2", "httpx", "multipart", "msgpack", "pydantic", "lz4", "PIL", "numpy")
 # Only as the last line: the file itself could not be loaded. A failing test that mentions it still fails.
@@ -64,6 +66,8 @@ def plan(words, compiler):
             left[path] = NEEDS[path]
         elif path in LINUX and sys.platform != "linux":
             left[path] = "Linux"
+        elif path in WINDOWS and sys.platform != "win32":
+            left[path] = "Windows"
         elif compiler:
             if path in COMPILED:
                 runs.append((path, ["--compiler", compiler]))
