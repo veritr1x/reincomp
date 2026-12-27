@@ -18,6 +18,13 @@ namespace {
 
 constexpr unsigned kStartFrame = 90;    // the game's code is loaded well before this many frames
 constexpr unsigned kScreenEvery = 10;   // frames between looks at which screen shows
+// What the controller code costs with nothing pressed, measured in the emulator on the field: Bunker's
+// looks at the screen (twelve a second, each walking the scene) 4.5-5.5 ms a frame, and the field's
+// focus question (ten times a second it tests five points of the screen for a menu over the walk)
+// 2.4 ms a frame, of a frame of about 33 ms. A file named no-pad-rest in the game folder asks both
+// every frame as before, to compare.
+constexpr uint64_t kRestMs = 500;       // nothing held or pushed for this long: Bunker is not asked what shows
+constexpr uint64_t kRestFocusMs = 400;  // at rest on the field, the focus is asked this often
 
 using pad_native_game::P;
 
@@ -65,7 +72,7 @@ void *coreSymbol(const char *name) { return nier_il2cpp_symbol(name); }
 
 void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     *out = NierPadOut{};
-    static bool ready = false;
+    static bool ready = false, restOff = false;
     if (!ready) {
         if (port_frame_count() < kStartFrame || !nier_il2cpp_symbol("il2cpp_domain_get")) return;
         pad_native_game::start(nier_il2cpp_symbol);
@@ -78,13 +85,37 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
 #else
         debugPrintf((char *)"[pad] native controller on\n");
 #endif
+        if (FILE *off = std::fopen("sdmc:/switch/nier_nx/no-pad-rest", "rb")) {   // to compare
+            std::fclose(off);
+            restOff = true;
+            debugPrintf((char *)"[pad] asked every frame (no-pad-rest)\n");
+        }
         ready = true;
     }
     static int screen = pad_native::Field;
     int now = screen;
+    // At rest: nothing held, pushed or touched for kRestMs.
+    static uint64_t activeAt = 0;
+    const uint64_t ms = pad_native_game::GetTickCount64();
+    if (!activeAt || in->buttons || in->x != 0 || in->y != 0 || in->finger || in->aiming) activeAt = ms;
+    const bool atRest = !restOff && ms - activeAt >= kRestMs;
 #ifdef NIER_BUNKER_PAD
-    PadState state{};
-    bunker_pad_state(&state);
+    // Bunker looks at the screen only while it is asked what shows, and for two seconds after. With the
+    // controller at rest it is not asked, outside a battle (where the ring follows the selected character);
+    // the first frame something is held again it looks at once, at everything, before the answer is used.
+    static PadState state{};
+    static bool resting = false;
+    const bool rest = atRest && screen != pad_native::Battle;
+    bool looked = false;
+    if (!rest) {
+        bunker_pad_state(&state);
+        if (resting) {
+            bunker_pad_frame(nullptr, 0);
+            bunker_pad_state(&state);
+            looked = true;
+        }
+    }
+    resting = rest;
     now = state.screen;
 #else
     static unsigned looked = 0;
@@ -108,7 +139,14 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     i.ringX = in->ring_x; i.ringY = in->ring_y;
     unsigned buttons = i.buttons;
     pad_native::Output o;
-    router.focus(game, i, buttons, o);
+    // On the field the focus question finds a menu or question that paused the walk, and keeps what it
+    // knows of the controls there fresh. At rest it is asked less often; a press ends the rest, and the
+    // frames after one are asked each, as a move may wait for a look that takes several.
+    static uint64_t focusAt = 0;
+    if (screen != pad_native::Field || !atRest || ms >= focusAt) {
+        focusAt = ms + kRestFocusMs;
+        router.focus(game, i, buttons, o);
+    }
     if (o.park) { out->park = 1; out->park_x = o.parkX; out->park_y = o.parkY; }
     float x = in->x, y = in->y;
     bool scrolling = false;
@@ -177,6 +215,6 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     out->stick_taken = o.stickTaken || scrolling;
     out->screen = screen;
 #ifdef NIER_BUNKER_PAD
-    bunker_pad_frame(nullptr, 0);
+    if (!looked) bunker_pad_frame(nullptr, 0);   // else what was asked for this frame is done the next
 #endif
 }
