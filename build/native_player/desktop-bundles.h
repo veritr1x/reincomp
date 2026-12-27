@@ -2,6 +2,7 @@ template<class T> static T bundleApi(const char *name){
     return reinterpret_cast<T>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),name));
 }
 static std::filesystem::path storagePath(const std::wstring &name);
+static std::filesystem::path libraryFile(std::filesystem::path path);
 struct VerifiedBundle {
     std::filesystem::path destination;
     uint64_t fileId=0,size=0,lastWrite=0,header=0;
@@ -95,7 +96,10 @@ static std::filesystem::path verifiedBundle(P stream,P klass,int64_t length,Octo
     const auto digest=std::filesystem::path(name).filename().wstring();
     if(digest.size()!=32 || digest.find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)return {};
     int64_t header;std::memcpy(&header,static_cast<const char *>(stream)+headerSlot,sizeof(header));
-    candidate.path=storagePath(name);
+    // The file whose identity is remembered: the cache file, or the library
+    // file standing in for it, so a converted bundle is still found without
+    // reading the whole stream again.
+    candidate.path=libraryFile(storagePath(name));
     auto &current=candidate.identity;
     if(!readBundleIdentity(candidate.path,current) || current.size!=uint64_t(length))return {};
     current.header=uint64_t((std::min)(length,header));

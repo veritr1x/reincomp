@@ -1383,6 +1383,14 @@ int FileSystem::Mprotect(addr_t address, uint64_t length, int protection) {
   }
   return 0;
 }
+std::filesystem::path FileSystem::OctoCacheFile(const std::filesystem::path &host){
+  if(GetFileAttributesW(host.c_str())!=INVALID_FILE_ATTRIBUTES)return host;
+  std::error_code error;
+  const auto name=fs::weakly_canonical(host,error);
+  fs::path file;
+  if(!error&&impl_->octo_library.provide(name,file,true)==OctoLibrary::Provided::Library)return file;
+  return host;
+}
 std::optional<FileSystem::MappingInfo> FileSystem::MappingRegion(addr_t address,uint64_t length,bool writable)const{
   if(!length||length>UINT64_MAX-address)return {};
   std::lock_guard lock(impl_->mutex);auto found=impl_->mappings.upper_bound(address);

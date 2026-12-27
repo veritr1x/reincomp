@@ -58,6 +58,9 @@ class FileSystem {
   void MountFile(const std::string &guest, const std::filesystem::path &host, bool writable = false);
   void MountDirectory(const std::string &guest, const std::filesystem::path &host, bool writable = false);
   void SetWorkingDirectory(const std::string &guest);
+  // For host code that opens a file of Octo's cache itself: the file as it
+  // is, or the checked library file the imported library stands in with.
+  std::filesystem::path OctoCacheFile(const std::filesystem::path &host);
   addr_t Marker(const std::string &name) const;
   void Install(recomp::Runtime &runtime,DescriptorImportInterceptor interceptor={});
   addr_t ErrnoAddress();

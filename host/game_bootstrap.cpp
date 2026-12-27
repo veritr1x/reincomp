@@ -775,14 +775,15 @@ int main(int argc,char **argv){
 #else
     const bool movie_sound=GameSound() || !mute_audio;
 #endif
-    bunker::windows::avpro_video::Service avpro_video(java,[storage,movie_assets,movie_storage](const std::string &guest)->std::optional<fs::path>{
+    bunker::windows::avpro_video::Service avpro_video(java,[storage,movie_assets,movie_storage,&files](const std::string &guest)->std::optional<fs::path>{
       const bool packaged = guest.compare(0,movie_assets.size(),movie_assets)==0;
       if(!packaged && guest.compare(0,movie_storage.size(),movie_storage)!=0)return std::nullopt;
       const auto tail = guest.substr(packaged ? movie_assets.size() : movie_storage.size());
       const auto relative = fs::u8path(tail);
       if(relative.empty() || relative.has_root_path() || tail.find_first_of("\\:")!=std::string::npos)return std::nullopt;
       for(const auto &part:relative)if(part=="..")return std::nullopt;
-      return (packaged ? storage.parent_path()/"apk-assets" : storage)/relative;
+      // A downloaded movie may be one the imported library stands in for.
+      return packaged ? storage.parent_path()/"apk-assets"/relative : files.OctoCacheFile(storage/relative);
     },movie_sound);
     stage="asset-pack wrapper setup";AndroidAssetPackWrapper asset_packs(java,{runtime_apk_sha256,code_catalog,true});
     stage="native providers setup";
