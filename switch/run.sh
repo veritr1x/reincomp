@@ -3,7 +3,7 @@
 # it there for a fixed time. usage: run.sh <seconds> <tag> [make args]
 # Game files, the emulator and logs live outside the repository, in $NIER_NX_WORK.
 HERE=$(cd "$(dirname "$0")" && pwd -W)
-WORK=${NIER_NX_WORK:-E:/reincomp-work/nier-nx}
+WORK=${NIER_NX_WORK:?set NIER_NX_WORK to the folder with the game files and the emulator}
 SD=$WORK/ryujinx-data/sdcard/switch/nier_nx
 T=$1; TAG=$2; shift 2
 [ -n "$DOCKER_CONFIG" ] || true
