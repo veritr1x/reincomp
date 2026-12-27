@@ -24,7 +24,7 @@ from UnityPy.streams import EndianBinaryReader
 
 # Only the layouts verified on the installed release. Other scenes can use
 # skinned parts, interactable renderers and entirely different hierarchies.
-SCENES = ("tw001004", "tw001008")
+SCENES = ("tw001004", "tw001008", "tw002001")
 LIMIT = 65535
 
 
@@ -147,6 +147,48 @@ class Scene:
         self.plan = {}
         self.parts = {}
         self.source = {}
+        self.probe_boxes = None
+
+    def reflection_region(self, box):
+        """Select a Simple reflection probe by importance and intersection.
+
+        For these world-space batches all probe transforms are translations.
+        Reject ties and recheck the final combined bounds before merging.
+        https://docs.unity3d.com/Manual/UsingReflectionProbes.html
+        """
+        if self.probe_boxes is None:
+            ids = {game_id(t): n for n, t in self.transforms.items()}
+            self.probe_boxes = []
+            for p in table(self.file, "ReflectionProbe").values():
+                at = ids[game_id(p)]
+                centre = p["m_BoxOffset"].copy()
+                while at:
+                    parent = self.transforms[at]
+                    check(tuple(parent["m_LocalRotation"].values()) == (0, 0, 0, 1) and
+                          tuple(parent["m_LocalScale"].values()) == (1, 1, 1), "probe transform")
+                    for axis in "xyz":
+                        centre[axis] += parent["m_LocalPosition"][axis]
+                    at = local(parent["m_Father"])
+                check(p["m_Enabled"] and not p["m_BoxProjection"], "unexpected probe")
+                self.probe_boxes.append((centre, p["m_BoxSize"], p["m_Importance"]))
+        hits = []
+        for code, (centre, size, priority) in enumerate(self.probe_boxes, 1):
+            volume = 1.0
+            for axis in "xyz":
+                a, b = box["m_Center"][axis], box["m_Extent"][axis]
+                c, d = centre[axis], size[axis] * 0.5
+                span = min(a+b, c+d) - max(a-b, c-d)
+                if span < 0:
+                    break
+                volume *= max(0.0, span)
+            else:
+                hits.append((priority, volume, code))
+        if not hits:
+            return (0,)
+        hits.sort(reverse=True)
+        if len(hits) > 1 and hits[0][0] == hits[1][0] and hits[1][1] >= hits[0][1] * 0.998:
+            return None
+        return (hits[0][2],)
 
     def group_key(self, key):
         r = self.renderers[key]
@@ -157,28 +199,35 @@ class Scene:
         if not parent:
             return ("unique", key)
         container = self.games[game_id(parent)]
+        tower = (self.file.name == "BuildPlayer-tw002001" and
+                 container["m_Name"] in ("occluder_gp", "occludee_only"))
         # Keep level groups separate. Only the bare combine-bake spatial
         # containers under one common root may share a draw across parents.
         if (container["m_Name"].startswith("combine-bake-") and container["m_IsActive"]
                 and len(container["m_Component"]) == 1 and game_id(parent) not in self.protected
                 and local(transform["m_Father"]) not in self.protected):
             root = local(parent["m_Father"])
-        elif container["m_Name"] in ("shadowoff", "shadowon"):
+        elif tower or container["m_Name"] in ("shadowoff", "shadowon"):
             root = local(transform["m_Father"])
         else:
             return ("unique", key)
         fid, _ = self.filters[game_id(r)]
         material = r["m_Materials"][0] if len(r["m_Materials"]) == 1 else None
-        if (not g["m_Name"].startswith("combine--") or
+        region = ()
+        if tower and r["m_ReflectionProbeUsage"] == 3 and not r["m_ProbeAnchor"]["m_PathID"]:
+            region = self.reflection_region(self.parts[key][1]['localAABB'])
+        elif r["m_ReflectionProbeUsage"]:
+            return ("unique", key)
+        if (region is None or not (tower or g["m_Name"].startswith("combine--")) or
                 transform["m_Children"] or not g["m_IsActive"] or not r["m_Enabled"] or
                 set(components) != {components[0], fid, key} or
                 not self.protected.isdisjoint([game_id(r), *components]) or
-                r["m_LightProbeUsage"] or r["m_ReflectionProbeUsage"] or
+                r["m_LightProbeUsage"] or
                 r["m_AdditionalVertexStreams"]["m_PathID"] or r["m_StaticBatchRoot"]["m_PathID"] or
                 not material or material["m_FileID"] != 1 or material["m_PathID"] not in self.materials or
                 self.materials[material["m_PathID"]]["m_CustomRenderQueue"] > 2500):
             return ("unique", key)
-        return ("batch", root, g["m_Layer"], renderer_settings(r), tuple(sorted(self.appearances[key])))
+        return ("batch", root, g["m_Layer"], renderer_settings(r), tuple(sorted(self.appearances[key])), region)
 
     def collect(self):
         owners = {}
@@ -255,6 +304,12 @@ class Scene:
                     check(mid is not None, "packed scene exceeds original mesh count")
                     v, indices, meta = bytearray(), bytearray(), []
                     continue
+                if group[0] == "batch" and group[-1]:
+                    while cursor - start > 1:
+                        bounds = union([self.parts[k][1]["localAABB"] for k in keys[start:cursor]])
+                        if self.reflection_region(bounds) == group[-1]:
+                            break
+                        cursor -= 1
                 batch = keys[start:cursor]
                 leader = batch[0]
                 parts = [self.parts[k][1] for k in batch]
@@ -375,6 +430,28 @@ def generate(assets, name, unmask, cache, keep_pvs):
     return f"{ident} {before:08x} {len(data)} {after:08x}\n"
 
 
+def verify_switch(assets, name, unmask, cache):
+    """Read-only comparison of the Go writer with the desktop reference."""
+    rel = f"3d/background/unique/{name}/{name}.assetbundle"
+    raw = (assets / rel).read_bytes()
+    ident = hashlib.md5(raw, usedforsecurity=False).hexdigest()
+    original = unmask(raw, rel)
+    bundle = UnityPy.load(original).file
+    before = unity_crc(bundle, original)
+    reference = Scene(bundle)
+    reference.build(name == "tw002001")
+    data = (cache / (ident + ".unity3d")).read_bytes()
+    built = UnityPy.load(data).file
+    check(scene_files(built)[0].reader.bytes == reference.shared.reader.bytes, "shared file changed")
+    reference.verify(built)
+    after = unity_crc(built, data)
+    row = f"{ident} {before:08x} {len(data)} {after:08x}"
+    check(any(p.read_text(encoding="ascii").strip() == row for p in cache.glob(ident + ".*v1")),
+          "receipt mismatch")
+    check(row in (cache / "index-v1.txt").read_text(encoding="ascii").splitlines(), "missing entry")
+    print(f"{name} verified {len(reference.parts)} draws in {len(reference.plan)} batches")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
@@ -382,6 +459,8 @@ def main():
     parser.add_argument("--sd", type=Path, required=True)
     parser.add_argument("--scene", choices=SCENES, action="append", help="repeat for multiple scenes")
     parser.add_argument("--keep-pvs", action="store_true", help="retain baked visibility for unmerged draws")
+    parser.add_argument("--verify-switch", action="store_true",
+                        help="compare the NRO's automatic cache to source meshes without writing")
     args = parser.parse_args()
     scripts = args.bunker / "scripts"
     if not (scripts / "export_asset_images.py").is_file():
@@ -390,6 +469,10 @@ def main():
     from export_asset_images import unmask
 
     cache = args.sd / "field-cache"
+    if args.verify_switch:
+        for name in dict.fromkeys(args.scene or SCENES):
+            verify_switch(args.assets, name, unmask, cache / "automatic")
+        return 0
     cache.mkdir(parents=True, exist_ok=True)
     index = cache / "index-v1.txt"
     rows = {}

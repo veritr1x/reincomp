@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -43,7 +45,11 @@ type browser struct {
 	pressed                 bool
 	dark                    bool
 	stamp                   [5]int64
-	warm                    bool
+	player                  profile
+	panels                  map[string]*page
+	focus                   int
+	stack                   []string
+	loading                 chan *browser
 }
 
 func exchange(op int, id uint32, data []byte) int {
@@ -87,10 +93,10 @@ func (b *browser) revision() (stamp [5]int64) {
 func (b *browser) prepare() {
 	defer func() {
 		if recover() != nil {
-			b.warm = false
+			b.home = nil
 		}
 	}()
-	b.programs, _ = render(podHTML)
+	b.programs, _ = renderHTML(podHTML, true)
 	b.refresh()
 }
 func (b *browser) refresh() {
@@ -101,9 +107,49 @@ func (b *browser) refresh() {
 	if home, err := render(b.overview()); err == nil && len(home.controls) > 0 {
 		b.home = home
 		b.stamp = stamp
-		b.warm = true
+		b.panels = nil
 	}
 }
+
+// A warm page is immediately interactive. A save may have changed during
+// play. Repaint it off the event loop, even if the panel closes or is
+// opened again while Bunker is preparing the local artwork.
+func (b *browser) refreshAsync() {
+	if b.loading != nil || (b.home != nil && b.revision() == b.stamp) {
+		return
+	}
+	updates := make(chan *browser, 1)
+	b.loading = updates
+	snapshot := &browser{data: b.data, assets: b.assets, dark: b.dark}
+	go func() {
+		defer func() {
+			if recover() != nil {
+				snapshot.home = nil
+			}
+			updates <- snapshot
+			exchange(7, 0, nil)
+		}()
+		snapshot.refresh()
+	}()
+}
+
+func (b *browser) acceptUpdate() {
+	if b.loading == nil {
+		return
+	}
+	ready := <-b.loading
+	b.loading = nil
+	if ready.home == nil || b.dark != ready.dark {
+		return
+	}
+	b.home, b.player, b.stamp = ready.home, ready.player, ready.stamp
+	b.panels = nil
+	if b.current != nil && b.route == "overview" {
+		b.current = b.home
+		exchange(1, b.session, b.home.frame)
+	}
+}
+
 func (b *browser) end(failed bool) {
 	if failed {
 		exchange(3, b.session, nil)
@@ -113,7 +159,7 @@ func (b *browser) end(failed bool) {
 	b.current = nil
 	b.pressed = false
 	if !failed {
-		b.refresh()
+		b.refreshAsync()
 	}
 }
 func (b *browser) event(kind int, p []byte) {
@@ -123,14 +169,21 @@ func (b *browser) event(kind int, p []byte) {
 		}
 	}()
 	id := binary.LittleEndian.Uint32(p)
+	if kind == 5 {
+		b.acceptUpdate()
+		return
+	}
 	if kind == 4 {
 		showGamePage(id, p[12:])
 		return
 	}
 	if kind == 1 {
 		b.session = id
+		b.stack = nil
+		b.panels = nil
 		b.pressed = false
 		b.open("overview")
+		b.refreshAsync()
 		return
 	}
 	if b.session != id {
@@ -138,7 +191,7 @@ func (b *browser) event(kind int, p []byte) {
 	}
 	if kind == 3 {
 		b.current = nil
-		b.refresh()
+		b.refreshAsync()
 		return
 	}
 	if b.current == nil {
@@ -148,28 +201,12 @@ func (b *browser) event(kind int, p []byte) {
 	pressed := flags&1 != 0
 	down := pressed && !b.pressed
 	b.pressed = pressed
-	switch {
-	case flags&32 != 0:
-		b.open("overview")
-	case flags&2 != 0:
-		if b.route == "overview" {
-			b.end(false)
-		} else {
-			b.open("overview")
-		}
-	case down:
-		pt := image.Pt(int(binary.BigEndian.Uint16(p[4:])), int(binary.BigEndian.Uint16(p[6:])))
-		for _, c := range b.current.controls {
-			if pt.In(c.bounds) {
-				b.open(c.action)
-				break
-			}
-		}
-	}
+	b.input(flags, image.Pt(int(binary.BigEndian.Uint16(p[4:])), int(binary.BigEndian.Uint16(p[6:]))), down)
 }
 
 func (b *browser) overview() string {
 	source := mobile.LauncherHome(b.data, b.assets, b.data)
+	b.player = publicProfile(source)
 	start := strings.Index(source, "<style>")
 	end := strings.Index(source, "</style>")
 	if start < 0 || end < start {
@@ -230,7 +267,67 @@ func renderHTML(source string, static bool) (*page, error) {
 		}
 		p.controls = append(p.controls, hitArea{image.Rect(int(r.X), int(r.Y), int(r.X+r.W), int(r.Y+r.H)), action})
 	}
+	sort.Slice(p.controls, func(i, j int) bool {
+		a, c := p.controls[i].bounds.Min, p.controls[j].bounds.Min
+		if a.Y != c.Y {
+			return a.Y < c.Y
+		}
+		if a.X != c.X {
+			return a.X < c.X
+		}
+		return p.controls[i].action < p.controls[j].action
+	})
 	return p, nil
+}
+
+func (b *browser) input(flags uint16, pt image.Point, down bool) {
+	if flags&32 != 0 {
+		b.open("overview")
+		return
+	}
+	if flags&2 != 0 {
+		if b.route == "overview" {
+			b.end(false)
+			return
+		}
+		route := "overview"
+		if n := len(b.stack); n > 0 {
+			route = b.stack[n-1]
+			b.stack = b.stack[:n-1]
+		}
+		b.route = ""
+		b.open(route)
+		return
+	}
+	controls := b.current.controls
+	if flags&12 != 0 && len(controls) > 0 {
+		next := 1
+		if flags&8 != 0 {
+			next = -1
+			if b.focus < 0 {
+				b.focus = 0
+			}
+		}
+		b.focus = (b.focus + len(controls) + next) % len(controls)
+		box := controls[b.focus].bounds
+		centre := box.Min.Add(box.Max).Div(2)
+		var coord [4]byte
+		binary.LittleEndian.PutUint16(coord[:], uint16(centre.X))
+		binary.LittleEndian.PutUint16(coord[2:], uint16(centre.Y))
+		exchange(6, b.session, coord[:])
+		return
+	}
+	if down || flags&16 != 0 {
+		for _, c := range controls {
+			if pt.In(c.bounds) {
+				b.open(c.action)
+				return
+			}
+		}
+		if flags&16 != 0 && b.focus >= 0 && b.focus < len(controls) {
+			b.open(controls[b.focus].action)
+		}
+	}
 }
 
 func (b *browser) open(route string) {
@@ -241,7 +338,29 @@ func (b *browser) open(route string) {
 	if route == "theme" {
 		b.dark = !b.dark
 		b.home = nil
+		b.panels = nil
 		route = "overview"
+	}
+	if route == "options" {
+		route = "mods"
+	}
+	change := uint32(0)
+	if name, ok := strings.CutPrefix(route, "toggle/"); ok {
+		id, err := strconv.Atoi(name)
+		if err != nil || id < 1 || id > 16 || id&(id-1) != 0 {
+			return
+		}
+		change = uint32(id)
+		route = b.route
+		delete(b.panels, route)
+	}
+	if route == "overview" {
+		b.stack = nil
+	} else if b.route != "" && b.route != route {
+		if len(b.stack) > 15 {
+			b.stack = b.stack[1:]
+		}
+		b.stack = append(b.stack, b.route)
 	}
 	var err error
 	switch route {
@@ -250,13 +369,30 @@ func (b *browser) open(route string) {
 			b.home, err = render(b.overview())
 		}
 		b.current = b.home
-	default:
+	case "programs":
 		if b.programs == nil {
-			b.programs, err = render(podHTML)
+			b.programs, err = renderHTML(podHTML, true)
 		}
 		b.current = b.programs
-		route = "programs"
+	default:
+		b.current = b.panels[route]
+		if b.current == nil {
+			flags := b.gameSetting(change)
+			panel := b.program(route, flags)
+			if panel == nil {
+				b.open("programs")
+				return
+			}
+			b.current, err = renderHTML(panel.html(b.dark), true)
+			if b.panels == nil || len(b.panels) >= 5 {
+				b.panels = make(map[string]*page)
+			}
+			if err == nil {
+				b.panels[route] = b.current
+			}
+		}
 	}
+	b.focus = -1
 	b.route = route
 	if err != nil || b.current == nil || exchange(1, b.session, b.current.frame) < 0 {
 		b.end(true)

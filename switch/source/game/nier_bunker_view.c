@@ -63,12 +63,43 @@ static int touching, wait_release, wait_a;
 static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000; }
 
 #ifdef NIER_STANDALONE
+#include "battle_mods.h"
+#include "config.h"
+
+/* The game thread is the only writer of Bunker's gameplay preferences.
+ * The embedded web worker may request a change, never call Unity. */
+enum { MOD_SURVIVE = 1, MOD_HIT = 2, MOD_SKILLS = 4, SHOW_FPS = 8, FAST_CURSOR = 16, MOD_FLAGS = 7 };
+static atomic_uint settings, commands, jump_to;
+static atomic_int show_fps = -1;
+static int fast_cursor;
+
+int nier_view_show_fps(int initial) {
+  int choice = show_fps;
+  return choice < 0 ? initial : choice;
+}
+
+static void web_settings(void) {
+  unsigned toggle = atomic_exchange(&commands, 0);
+  BattleMods mods = battle_mods_get();
+  if (toggle & MOD_FLAGS) {
+    if (toggle & MOD_SURVIVE) mods.no_death = !mods.no_death;
+    if (toggle & MOD_HIT) mods.one_hit = !mods.one_hit;
+    if (toggle & MOD_SKILLS) mods.zero_cooldown = !mods.zero_cooldown;
+    battle_mods_set(mods);
+  }
+  if (toggle & SHOW_FPS) show_fps = !nier_view_show_fps(config.debug_fps_counter);
+  if (toggle & FAST_CURSOR) fast_cursor = !fast_cursor;
+  settings = (mods.no_death ? MOD_SURVIVE : 0) | (mods.one_hit ? MOD_HIT : 0) |
+             (mods.zero_cooldown ? MOD_SKILLS : 0) | (fast_cursor ? FAST_CURSOR : 0) |
+             (nier_view_show_fps(config.debug_fps_counter) ? SHOW_FPS : 0);
+}
+
 /* Private call from Bunker's web worker. No network, JPEG conversion, or
  * pointers kept into the Go heap. Each response belongs to one opening of
  * the panel. An old page cannot replace a new one after a close/reopen. */
 static CondVar browser_ready;
 static unsigned opening;
-static int closing;
+static int closing, refreshed;
 static char request_path[512];
 static unsigned request_id;
 typedef struct {
@@ -90,8 +121,13 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     if (!buffer || length < 12 + TEXT_CAP) return -22;
     unsigned char *dst = buffer;
     mutexLock(&input.lock);
-    while (!request_id && !opening && !closing && input.head == input.tail && !input.wheel)
+    while (!request_id && !opening && !closing && !refreshed && input.head == input.tail && !input.wheel)
       condvarWait(&browser_ready, &input.lock);
+    if (refreshed) {
+      refreshed = 0;
+      mutexUnlock(&input.lock);
+      return 5;
+    }
     if (request_id) {
       memcpy(dst, &request_id, sizeof request_id);
       memcpy(dst + 12, request_path, sizeof request_path);
@@ -136,6 +172,29 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
       free(atomic_exchange(&game_frame, frame));
     }
     nier_page_loaded(session, frame != NULL);
+    return 0;
+  }
+  if (op == 7) {
+    mutexLock(&input.lock);
+    refreshed = 1;
+    condvarWakeOne(&browser_ready);
+    mutexUnlock(&input.lock);
+    return 0;
+  }
+  if (op == 5 || op == 6) {
+    if (length != 4 || !buffer || !active || session != revision) return -22;
+    uint32_t value;
+    memcpy(&value, buffer, sizeof value);
+    if (op == 5) {
+      if (value & ~(MOD_FLAGS | SHOW_FPS | FAST_CURSOR)) return -22;
+      mutexLock(&input.lock);
+      if (value && active && session == revision) atomic_fetch_xor(&commands, value);
+      unsigned result = settings ^ commands;
+      mutexUnlock(&input.lock);
+      return (long)result;
+    }
+    if ((value & 65535u) >= WIDTH || (value >> 16) >= HEIGHT) return -22;
+    jump_to = value;
     return 0;
   }
   if (op != 2 && op != 3) return -22;
@@ -299,6 +358,8 @@ int nier_view_open(void) {
   ++revision;
   finished = 0;
 #ifdef NIER_STANDALONE
+  web_settings();
+  jump_to = 0;
   active = 1;
   opening = revision;
   closing = 0;
@@ -356,6 +417,16 @@ static float clamp(float v, int limit) { return fminf(fmaxf(v, 0.f), (float)(lim
 
 int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   if (!running) return VIEW_OFF;
+#ifdef NIER_STANDALONE
+  mutexLock(&input.lock);
+  web_settings();
+  mutexUnlock(&input.lock);
+  unsigned jump = atomic_exchange(&jump_to, 0);
+  if (jump && !touching) {
+    x = (float)(jump & 65535u);
+    y = (float)(jump >> 16);
+  }
+#endif
   int result = finished;
   if (result) {
 #ifndef NIER_STANDALONE
@@ -391,6 +462,9 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   uint64_t now = now_ms();
   float dt = fminf((float)(now - tick), 50.f);
   tick = now;
+#ifdef NIER_STANDALONE
+  if (fast_cursor) dt *= 1.6f;
+#endif
   if (!touching) {
     x = clamp(x + axis(dx) * dt, WIDTH);
     y = clamp(y - axis(dy) * dt, HEIGHT);

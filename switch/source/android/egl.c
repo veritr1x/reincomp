@@ -15,6 +15,7 @@
 #include <GLES3/gl3.h>
 #endif
 #include "nier_bunker_nx.h"
+#include "nier_bunker_view.h"
 #include "nx_pointer.h"
 #include "rd_fps.h"
 #include "rd_platform.h"
@@ -232,7 +233,11 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
     rd_memwatch_probe_once();   /* what an ETC2 texture costs */
     rd_gldebug_install();       /* GL errors named by the call that raised them */
   }
+#ifdef NIER_STANDALONE
+  if (nier_view_show_fps(config.debug_fps_counter)) fps_overlay_draw();
+#else
   if (config.debug_fps_counter) fps_overlay_draw();
+#endif
   nxp_draw();   /* on-screen cursor overlay; saves/restores all GL state */
   rd_menu_draw();   /* menu navigation focus frame */
   nier_bunker_draw();   /* Bunker web UI */

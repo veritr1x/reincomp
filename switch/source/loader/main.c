@@ -655,7 +655,13 @@ int main(int argc, char *argv[]) {
   opensles_shutdown();
   debugPrintf("[exit] closing runtime\n");
   debug_log_flush();   /* Buffered debug.log */
+#if defined(NIER_STANDALONE) && defined(NIER_EMU)
+  /* A directly booted NRO has no homebrew loader to return control to.
+   * Save data and the embedded server have already been closed above. */
+  svcExitProcess();
+#else
   extern void NX_NORETURN __libnx_exit(int rc);
   __libnx_exit(0);
+#endif
   return 0;
 }

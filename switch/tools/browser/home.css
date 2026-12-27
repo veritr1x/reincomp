@@ -7,7 +7,7 @@ header{top:8px;height:56px;border-bottom:1px solid #918d7f}
 .brand{font-size:28px;letter-spacing:5px;top:10px;font-weight:bold}
 [role=button]{font:18px sans-serif;text-align:left;color:#33322d;background:#e6e2d0;overflow:hidden}
 header [role=button]{width:120px;height:42px;top:4px;text-align:center;background:#cac6b4}
-#system{left:680px}[data-go=display]{left:810px}[data-go=options]{left:940px}[data-go=theme]{left:1070px;width:50px}[data-go=close]{left:1130px;width:60px}
+#system{left:680px}[data-go=display]{left:810px}[data-go=options]{left:940px}header [data-go=theme]{left:1070px;width:50px}header [data-go=close]{left:1130px;width:60px}
 main{top:86px;height:572px}aside{left:0;top:0;width:394px;height:570px}
 .hero{left:0;top:0;width:394px;height:284px;background:#a39f8b}
 .hero img{position:absolute;width:394px;height:284px;object-fit:cover;top:0;left:0;}

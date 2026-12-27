@@ -13,6 +13,7 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll);
 int nier_view_touch(int down, float x, float y);
 #ifdef NIER_STANDALONE
 long nier_view_exchange(int op, unsigned session, void *buffer, long length);
+int nier_view_show_fps(int initial);
 #endif
 /* GL thread. Returns 1 while waiting for the first frame. */
 int nier_view_draw(void);

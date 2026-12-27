@@ -9,7 +9,11 @@
 #include "rd_il2cpp.h"
 #include "util.h"
 
+#ifdef NIER_STANDALONE
+#define CACHE_DIR RD_GAME_HOME_DIR "/field-cache/automatic/"
+#else
 #define CACHE_DIR RD_GAME_HOME_DIR "/field-cache/"
+#endif
 #define MAX_FIELDS 512
 typedef struct {
   char id[33];
@@ -81,6 +85,14 @@ const rd_icall_override *nier_field_cache_icalls(void) {
   static int checked;
   if (!checked) {
     checked = 1;
+#ifdef NIER_EMU
+    FILE *original = fopen("sdmc:" RD_GAME_HOME_DIR "/original-fields", "rb");
+    if (original) {
+      fclose(original);
+      debugPrintf("[field] using original scenes for comparison\n");
+      return NULL;
+    }
+#endif
     FILE *file = fopen("sdmc:" CACHE_DIR "index-v1.txt", "rb");
     if (file) {
       char line[128];

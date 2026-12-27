@@ -28,7 +28,7 @@ ASM = ("runtime/sys_linux_arm64.s",
        "syscall/asm_linux_arm64.s", "internal/runtime/syscall/linux/asm_linux_arm64.s")
 
 
-def overlay(root: Path, work: Path, programs: Path) -> Path:
+def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> Path:
     paths = {}
 
     def put(source: Path, text: str) -> None:
@@ -55,6 +55,8 @@ def overlay(root: Path, work: Path, programs: Path) -> Path:
         if n != 1:
             raise RuntimeError(f"Go runtime changed: check {key}")
     put(alloc, text)
+    if test_only:
+        paths.clear()  # Host tests must run with their native Go runtime.
     # Include the on-device web view in the server binary so it can render
     # the same Overview as Bunker's mobile and desktop launchers.
     src = Path(__file__).resolve().with_name("browser")
@@ -65,15 +67,18 @@ def overlay(root: Path, work: Path, programs: Path) -> Path:
     start = "fmt.Println(mobile.Ports())"
     if main.count(start) != 1:
         raise RuntimeError("Check the Bunker startup sequence")
-    (work / "main.go").write_text(main.replace(start, "go runSwitchBrowser(*data, *assets)\n\t"+start),
-                                  encoding="utf-8")
+    # Publish the optional mesh cache before Unity registers its file loader.
+    ready = "prepareSwitchFields(*assets)\n\tgo runSwitchBrowser(*data, *assets)\n\t"
+    (work / "main.go").write_text(main.replace(start, ready + start), encoding="utf-8")
     paths[str(cmd / "main.go")] = str(work / "main.go")
     for source in src.glob("*.go"):
-        if not source.name.endswith("_test.go"):
+        if test_only or not source.name.endswith("_test.go"):
             paths[str(cmd / ("switch_" + source.name))] = str(source)
     web = work / "web.go"
     web.write_text("package main\nconst homeCSS = " +
                    json.dumps((src / "home.css").read_text(encoding="utf-8"), ensure_ascii=False) +
+                   "\nconst panelCSS = " +
+                   json.dumps((src / "panel.css").read_text(encoding="utf-8"), ensure_ascii=False) +
                    "\nconst podHTML = " + json.dumps(programs.read_text(encoding="utf-8"), ensure_ascii=False) + "\n",
                    encoding="utf-8")
     paths[str(cmd / "switch_web.go")] = str(web)
@@ -105,23 +110,31 @@ def validate(image: bytes) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("output", type=Path)
+    ap.add_argument("output", type=Path, nargs="?")
+    ap.add_argument("--test-only", action="store_true", help="run the browser tests on the build host")
     ap.add_argument("--version", required=True)
     ap.add_argument("--programs", type=Path, required=True, help="HTML produced by prepare_browser.py")
     args = ap.parse_args()
+    if not args.output and not args.test_only:
+        ap.error("specify the output ELF or --test-only")
     root = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
     if not (root / "VERSION").read_text().startswith("go1.27."):
         ap.error("This adapter requires Go 1.27.5")
     env = dict(os.environ, GOOS="linux", GOARCH="arm64", CGO_ENABLED="0")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        config = overlay(root, work, args.programs)
+        config = overlay(root, work, args.programs, args.test_only)
         mod = work / "switch.mod"
         mod.write_text(Path("go.mod").read_text(encoding="utf-8").replace("go 1.25.8", "go 1.27.5") +
                        "\nrequire github.com/go-webengine/engine v0.55.13\n", encoding="utf-8")
         mod.with_suffix(".sum").write_text(Path("go.sum").read_text(encoding="utf-8") +
                                             Path(__file__).with_name("browser").joinpath("switch.sum").read_text(encoding="utf-8"),
                                             encoding="utf-8")
+        if args.test_only:
+            subprocess.run(["go", "test", "-v", "-buildvcs=false", "-tags=webengine_nonet",
+                            "-mod=mod", "-modfile", str(mod), "-overlay", str(config),
+                            "./cmd/bunker-server"], check=True)
+            return
         flags = "-s -w -X lunar-tear/server/internal/bunkerversion.Version=" + args.version
         subprocess.run(["go", "build", "-buildvcs=false", "-buildmode=pie", "-trimpath",
                         "-mod=mod", "-modfile", str(mod), "-tags=webengine_nonet",

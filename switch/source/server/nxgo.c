@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <switch/services/csrng.h>
 
 extern const unsigned char nxgo_image[], nxgo_image_end[];
 static so_module module;
@@ -35,6 +36,36 @@ void nxgo_log(const char *fmt, ...) {
 }
 
 void nxgo_console(int fd, const char *text, size_t length) {
+#ifdef NIER_EMU
+  /* Keep diagnostics limited to the registered method and a coarse result.
+   * Neither the request nor the response (including error details) is safe
+   * to put in the player log. */
+  if (fd == 2 && length > 6 && length <= 4096) {
+    char line[4097];
+    memcpy(line, text, length);
+    line[length] = 0;
+    const char *mark = strstr(line, "<<< /");
+    if (mark) {
+      const char *method = mark + 4;
+      size_t n = strspn(method, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./");
+      if (n && n < 142 && method[n] == ' ') {
+        const char *res = method + n + 1;
+        const char *category = !strncmp(res, "OK", 2) ? "OK" : "failed";
+        static const char *known[] = {
+          "UNIQUE constraint failed: sessions.session_key", "insert session:", "create session:",
+          "database is locked", "constraint failed", "no such table", "disk I/O error",
+          "read-only", "readonly", "unavailable", "file not found",
+          "DeadlineExceeded", "deadline exceeded", "Canceled", "context canceled",
+          "NotFound", "Internal", "PermissionDenied", "Unavailable", "Unauthenticated",
+          "InvalidArgument", "FailedPrecondition", "Unimplemented"
+        };
+        for (unsigned i = 0; i < sizeof known / sizeof *known; ++i)
+          if (strstr(res, known[i])) { category = known[i]; break; }
+        debugPrintf("[rpc] %.*s %s\n", (int)n, method, category);
+      }
+    }
+  }
+#endif
   /* Report runtime failures without echoing application data or requests. */
   if (fd == 2 && length && length < 192) {
     char message[192];
@@ -52,6 +83,10 @@ void nxgo_console(int fd, const char *text, size_t length) {
     char msg[180];
     memcpy(msg, text, length);
     msg[length] = 0;
+    if (!strcmp(msg, "Switch field cache: preparing\n"))
+      nxgo_log("preparing static field geometry");
+    if (!strcmp(msg, "Switch field cache: original scene retained\n"))
+      nxgo_log("using original field geometry");
     if (strstr(msg, "\"accounts\":") && strstr(msg, "\"game\":") && strstr(msg, "\"assets\":")) {
       state = 1;
       nxgo_log("Bunker ready");
@@ -168,7 +203,14 @@ int nxgo_start(const char *root, const char *assets, int offset) {
   unsigned char *bootstrap = memalign(16, 0x40000);
   if (!bootstrap) return 0;
   unsigned char *seed = bootstrap + 0x3ff00;
-  randomGet(seed, 16);
+  /* Go's getrandom and AT_RANDOM must use the system entropy service
+   * directly, including for repeat boots in the same emulator profile. */
+  if (R_FAILED(csrngInitialize())) { free(bootstrap); return 0; }
+  if (R_FAILED(csrngGetRandomBytes(seed, 16))) {
+    csrngExit();
+    free(bootstrap);
+    return 0;
+  }
   /* Go's _rt0_arm64_linux reads argc, argv, envp and auxv from SP. */
   const uintptr_t args[] = {
 #ifdef NXGO_TRACE
@@ -342,10 +384,10 @@ long nxgo_call(long a, long b, long c, long d, long e, long f, int number, NxGoT
     case 233: /* madvise: Go expects DONTNEED to zero pages. */
       if (c == 4 && b > 0) memset((void *)a, 0, b);
       return 0;
-    case 278:
+    case 278: /* getrandom */
       if (b < 0) return -22;
-      randomGet((void *)a, b);
-      return b;
+      if (!b) return 0;
+      return R_SUCCEEDED(csrngGetRandomBytes((void *)a, (size_t)b)) ? b : -5;
     default: break;
   }
   if ((number >= 19 && number <= 22) || (number >= 198 && number <= 212) ||
