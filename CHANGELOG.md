@@ -372,8 +372,8 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 - **Monthly Mama Medals.** Spend medals from July 2021 through December 2022
   in all 18 exchanges under **Everything open**. **Original calendar** opens
   each exchange while its medals are valid. Mama Points keep their own shop.
-- **Fresh builds.** Overview shows the same **Everything open** banner and
-  counts as applying the preset by hand. On an existing installation, choose
+- **Fresh builds.** Overview shows the same **Everything open** banner, and a fresh build counts as
+  having the preset applied by hand. On an existing installation, choose
   **Content → Everything open → Apply everything** once to refresh the shops.
 - **Hard enemies.** In **Pod Programs → Mods → Challenges**, choose a multiplier
   and enable **Include Subjugation bosses** to use it in Subjugation. This
@@ -572,7 +572,7 @@ Includes Bunker 1.17.2.
 
 ### Fixed
 
-- **Story characters: "The Moon V" leads on to the Black Scarecrow.** With Hina or Yuzuki replaced by a story character (9S in the report), the chapter stopped after the platform's ride: you could walk but not reach the fight. Bunker 1.17.2 serves the tower's sixteen scenes that caused it in a form any character can play. Seen with 9S in "The Moon V" on Linux; the other scenes were not played. Issue 25.
+- **Story characters: "The Moon V" leads on to the Black Scarecrow.** With Hina or Yuzuki replaced by a story character (9S in the report), the chapter stopped after the platform's ride: you could walk but not reach the fight. Bunker 1.17.2 serves the tower's sixteen scenes that caused it in a form any character can play. This was seen with 9S in "The Moon V" on Linux; the other scenes were not played. Issue 25.
 - **Windows: AMD FSR on Radeon GPUs, a likely fix.** With FSR chosen, a Radeon RX 6600 crashed in AMD's OpenGL driver (`atio6axx.dll`) as the upscaler started, and the game then played without it. The game closed the handles of the textures and semaphores it shares between Vulkan and OpenGL right after handing them to OpenGL, which crashes AMD's driver; it now keeps them until the upscaler is closed. Another project fixed the same crash on the same driver (26.11.2) this way. Not yet confirmed on a Radeon here. If FSR stayed off after a crash, this update tries it again.
 
 ### Changed

@@ -212,7 +212,7 @@ battle while something covers them:
   only after a down); some pages (Summons, the Menu screen) ignore the Android back key. With a dialog over
   the page the arrow is covered, and Bunker's back closes the dialog. On Windows and Linux **Esc** does the same: the
   game side presses the arrow when the host's Back closed no pop-up, and the game then hears no Back.
-- **When it runs.** Menu screens always. On the field: when the walk is paused or has no controller
+- **When it runs.** On menu screens, always. On the field: when the walk is paused or has no controller
   (the title); when the field's own drag area (the full-screen detector named `detector`) is not frontmost
   at 3 of 5 points (the Mom menu, pages, dialogs, or another full-screen catcher such as the News's
   `tap_skip_area`); or while a field question (`VariableChoicesParameter`) stands idle (`StateType` 3). In a battle,
