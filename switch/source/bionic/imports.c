@@ -32,6 +32,7 @@
 #include "rd_log.h"
 
 #include "util.h"
+#include "rd_statcache.h"
 #include "libc_shim.h"
 #include "shim_fs.h"         /* pread of the game archives */
 #include "opensles.h"
@@ -70,8 +71,8 @@ static int tcsetattr_stub(int fd, int opt, const void *t) { (void)fd; (void)opt;
 
 // POSIX file ops that devkitA64 newlib/libnx may not provide -- implement or
 // stub them locally so the link never depends on their presence.
-static int access_impl(const char *path, int mode) {
-  (void)mode; struct stat st; return stat(path, &st) == 0 ? 0 : -1;
+int access_impl(const char *path, int mode) {
+  (void)mode; struct stat st; return rd_statcache_stat(path, &st) == 0 ? 0 : -1;
 }
 static int chmod_stub(const char *path, int mode) { (void)path; (void)mode; return 0; }
 static int truncate_stub(const char *path, long len) { (void)path; (void)len; return 0; }

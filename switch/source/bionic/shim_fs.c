@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <dirent.h>
 
+#include "rd_statcache.h"
 #include "nier_server.h"
 #include "nx_net.h"
 #include "rd_platform.h"
@@ -346,7 +347,7 @@ int stat_fake(const char *path, struct bionic_stat *st) {
   path = nx_fonts_resolve(path);   /* Switch system fonts as /system/fonts */
   char _rbuf[512];
   path = asset_redirect(path, _rbuf, sizeof _rbuf);
-  struct stat real; int r = stat(path, &real);
+  struct stat real; int r = rd_statcache_stat(path, &real);
   if (r != 0) {
     char alt[320];
     if (basename_fallback(path, alt, sizeof(alt))) r = stat(alt, &real);

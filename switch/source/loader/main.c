@@ -25,6 +25,7 @@
 #include "config.h"
 #include "rd_il2cpp.h"
 #include "rd_platform.h"
+#include "rd_statcache.h"
 #include "rd_patches.h"
 #include "nier_bunker_nx.h"
 #include "rd_sleek.h"
@@ -467,6 +468,7 @@ static void run_main_loop(void) {
     rd_offline_frame();                                    /* online features hidden */
     rd_render_frame();                                     /* min_draw_distance, ge_antialiasing */
     rd_sleek_frame();                                      /* ge_bloom, ge_vignette */
+    rd_statcache_tick(0);                                  /* the download cache's stat index */
 
     {
       const uint64_t _ns = rd_now_ns() - t0;

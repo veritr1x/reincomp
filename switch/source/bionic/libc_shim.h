@@ -150,6 +150,7 @@ int   closedir_fake(void *dirp);
 int stat_fake(const char *path, struct bionic_stat *st);
 int fstat_fake(int fd, struct bionic_stat *st);
 int lstat_fake(const char *path, struct bionic_stat *st);
+int access_impl(const char *path, int mode);   /* access(): 0 where the path exists */
 char *realpath_fake(const char *path, char *resolved);
 int strerror_r_fake(int err, char *buf, size_t len);
 int statvfs_fake(const char *path, void *buf);

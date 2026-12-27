@@ -106,6 +106,10 @@ LDFLAGS  += -Wl,--wrap=posix_memalign -Wl,--wrap=aligned_alloc
 LDFLAGS  += -Wl,--wrap=memalign -Wl,--wrap=nvMapCreate -Wl,--wrap=nvAddressSpaceMap -Wl,--wrap=nvMapClose
 # debug_load: what reaches the SD card, counted in source/platform/rd_sdstat.c
 LDFLAGS  += -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileRead
+# what changes the SD card, for the download cache's remembered stat() answers (source/platform/rd_statcache.c)
+LDFLAGS  += -Wl,--wrap=fsFileClose -Wl,--wrap=fsFsCreateFile -Wl,--wrap=fsFsDeleteFile -Wl,--wrap=fsFsRenameFile
+LDFLAGS  += -Wl,--wrap=fsFsDeleteDirectory -Wl,--wrap=fsFsDeleteDirectoryRecursively
+LDFLAGS  += -Wl,--wrap=fsFsCleanDirectoryRecursively -Wl,--wrap=fsFsRenameDirectory
 # the calls that end the process without an error screen, logged in source/loader/rd_exitlog.c
 LDFLAGS  += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit -Wl,--wrap=raise
 

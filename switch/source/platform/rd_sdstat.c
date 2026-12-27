@@ -7,6 +7,7 @@
 #include <switch.h>
 #include "rd_platform.h"
 #include "rd_perfstat.h"
+#include "rd_statcache.h"
 
 Result __real_fsFsOpenFile(FsFileSystem *fs, const char *path, u32 mode, FsFile *out);
 Result __wrap_fsFsOpenFile(FsFileSystem *fs, const char *path, u32 mode, FsFile *out);
@@ -18,6 +19,7 @@ Result __wrap_fsFsOpenFile(FsFileSystem *fs, const char *path, u32 mode, FsFile 
   const Result rc = __real_fsFsOpenFile(fs, path, mode, out);
   __atomic_add_fetch(&nx_stat_sd_open_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);
   __atomic_add_fetch(&nx_stat_sd_open, 1, __ATOMIC_RELAXED);
+  if (R_SUCCEEDED(rc)) rd_statcache_opened(path, mode, out);
   return rc;
 }
 

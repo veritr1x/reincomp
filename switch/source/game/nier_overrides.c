@@ -12,6 +12,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include "libc_shim.h"
 #include "nier_overrides.h"
 #include "so_util.h"
 #include "util.h"
@@ -93,7 +95,8 @@ static int install_purchase_patches(uintptr_t base) {
  *  - Liveness walk: when the engine works out which assets are still used
  *    (UnloadUnusedAssets), each object's reference bitmap is walked by its set bits (CLZ)
  *    instead of testing all 62; same order, the visitor call at its original address.
- * A file named no-speed-patches in the game folder leaves both out, to compare. */
+ * A file named no-speed-patches in the game folder leaves both out, and the cache dates
+ * below, to compare. */
 static const uint32_t FOLLOW_WAS[] = { 0xf0021089u }, FOLLOW_NOW[] = { 0x1400004fu };
 static const uint32_t LIVENESS_WAS[] = {
   0x320017f6u, 0x927ff908u, 0xf9400515u, 0x320003f7u, 0x9ad622e8u, 0xea15011fu, 0x54000080u,
@@ -105,6 +108,7 @@ static const uint32_t LIVENESS_NOW[] = {
 };
 _Static_assert(sizeof LIVENESS_WAS == sizeof LIVENESS_NOW, "the liveness patch keeps its length");
 
+static void install_cache_dates(uintptr_t base);
 static void install_speed_patches(uintptr_t base) {
   static const struct { uint32_t rva; const uint32_t *was, *now; size_t bytes; const char *name; } sites[] = {
     { 0x30cfe74, FOLLOW_WAS, FOLLOW_NOW, sizeof FOLLOW_WAS, "field navigation" },
@@ -112,6 +116,7 @@ static void install_speed_patches(uintptr_t base) {
   };
   FILE *off = fopen("sdmc:/switch/nier_nx/no-speed-patches", "rb");
   if (off) { fclose(off); debugPrintf("[patch] speed patches left out (no-speed-patches)\n"); return; }
+  install_cache_dates(base);
   for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++) {
     void *at = (void *)(base + sites[i].rva);
     if (memcmp(at, sites[i].was, sites[i].bytes) != 0)
@@ -120,6 +125,72 @@ static void install_speed_patches(uintptr_t base) {
       debugPrintf("[patch] %s: could not be written\n", sites[i].name);
     else debugPrintf("[patch] %s: applied\n", sites[i].name);
   }
+}
+
+/* Cache dates, after the Windows player (build/native_player/cache-dates.h). Octo keeps the
+ * date of last use of each downloaded file in an eight-byte .meta beside it, and reads or
+ * rewrites thousands of them while the game starts: about 12,000 opens to read and 2,900 to
+ * write in one start with 13,000 files, most of them inside two frames. Here every file
+ * counts as used now: no date is read, and only a file with no .meta yet gets one. The dates
+ * decide what goes first when the cache is full; that becomes what this session has not
+ * used, since Octo moves a used file to the end of its list.
+ *  - Storage.UpdateMeta(path, force) and Storage.UpdateDate(path) only set the date (+0x18).
+ *  - The queued Storage.WriteMeta(path), a closure with the storage at +0x10 and the path at
+ *    +0x18, writes only where there is no .meta. */
+#define RVA_UPDATE_META   0x3d9d9b8
+#define RVA_UPDATE_DATE   0x3d9bf1c
+#define RVA_WRITE_QUEUED  0x3d9e0b4
+#define RVA_WRITE_META    0x3d9ddb8
+static uintptr_t g_dates_base;
+
+static void cache_date_now(void *storage) {
+  /* A DateTime of local kind: 100 ns ticks since year 1, with the top bit set. The game's own
+   * DateTime.Now is not called: its class may not be set up yet when the first date is wanted. */
+  struct timespec now;
+  clock_gettime(CLOCK_REALTIME, &now);
+  const uint64_t ticks = ((uint64_t)now.tv_sec + UINT64_C(62135596800)) * UINT64_C(10000000) + (uint64_t)now.tv_nsec / 100;
+  *(uint64_t *)((char *)storage + 0x18) = ticks | UINT64_C(1) << 63;
+}
+/* A C# string has its length at +0x10 and UTF-16 text at +0x14. */
+static int cache_meta_written(const void *path) {
+  char name[512];
+  if (!path) return 0;
+  const int32_t length = *(const int32_t *)((const char *)path + 0x10);
+  const uint16_t *text = (const uint16_t *)((const char *)path + 0x14);
+  if (length <= 0 || (size_t)length >= sizeof name) return 0;
+  for (int32_t i = 0; i < length; i++) {
+    if (!text[i] || text[i] > 0x7e) return 0;
+    name[i] = (char)text[i];
+  }
+  name[length] = 0;
+  return access_impl(name, 0) == 0;
+}
+static void cache_write_queued(void *closure) {
+  void *storage = *(void **)((char *)closure + 0x10), *path = *(void **)((char *)closure + 0x18);
+  if (storage && !cache_meta_written(path))
+    ((void (*)(void *, void *))(g_dates_base + RVA_WRITE_META))(storage, path);
+}
+static void install_cache_dates(uintptr_t base) {
+  static const struct { uint32_t rva, first; void *to; } sites[] = {
+    { RVA_UPDATE_META, 0xa9bc5ff8u, (void *)&cache_date_now },
+    { RVA_UPDATE_DATE, 0xf81d0ff5u, (void *)&cache_date_now },
+    { RVA_WRITE_QUEUED, 0xf9400808u, (void *)&cache_write_queued },
+  };
+  /* UpdateDate's own call for the date, and the head of WriteMeta, say this is the pinned build. */
+  int pinned = *(const uint32_t *)(base + RVA_UPDATE_DATE + 0x60) == 0x94071facu &&
+               *(const uint32_t *)(base + RVA_WRITE_META) == 0xf81c0ff7u;
+  for (unsigned i = 0; pinned && i < sizeof sites / sizeof *sites; i++)
+    pinned = *(const uint32_t *)(base + sites[i].rva) == sites[i].first;
+  if (!pinned) { debugPrintf("[patch] cache dates: not the pinned code; left as it is\n"); return; }
+  g_dates_base = base;
+  int ok = 1;
+  for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++) {
+    uint32_t jump[4] = { 0x58000050u /* ldr x16, #8 */, 0xd61f0200u /* br x16 */, 0, 0 };
+    const uint64_t fn = (uint64_t)(uintptr_t)sites[i].to;
+    __builtin_memcpy(&jump[2], &fn, sizeof fn);
+    ok &= so_patch_code((void *)(base + sites[i].rva), jump, sizeof jump) == 0;
+  }
+  debugPrintf("[patch] cache dates: %s\n", ok ? "applied" : "could not be written");
 }
 
 static int install_sdk_stand_ins(uintptr_t base) {
