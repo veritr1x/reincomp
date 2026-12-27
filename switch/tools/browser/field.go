@@ -345,36 +345,42 @@ func (p fieldPlan) prepare(folder, root string) (err error) {
 		return errField
 	}
 	path := filepath.Join(folder, p.key)
+	// A plan update can produce a scene of exactly the same byte length.
+	// Invalidate the old receipt before the object changes, even if we are
+	// restarting a previously installed build after a failed update.
+	if err := os.Remove(path + ".v2"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := publishField(path+".unity3d", header, shared, scene); err != nil {
 		return err
 	}
-	line := fmt.Sprintf("%s %08x %d %08x\n", p.key, p.source, size, crc)
-	return publishField(path+p.receipt(), []byte(line))
+	return publishField(path+".v2", p.record(int64(size), crc))
 }
 
-// Never reuse a batch plan from a different build.
-func (p fieldPlan) receipt() string {
-	if p.version == 0 {
-		return ".v1"
-	}
-	return fmt.Sprintf(".%08x.v1", p.version)
+func (p fieldPlan) record(size int64, crc uint32) []byte {
+	return []byte(fmt.Sprintf("%08x %s %08x %d %08x\n", p.version, p.key, p.source, size, crc))
 }
 
-func (p fieldPlan) ready(folder string) bool {
+// Each cached object has one receipt, independent of the generation.
+// Return only a validated, canonical row for the runtime's v1 index.
+func (p fieldPlan) indexRow(folder string) []byte {
 	path := filepath.Join(folder, p.key)
 	file, err := os.Stat(path + ".unity3d")
-	if err != nil {
-		return false
+	if err != nil || !file.Mode().IsRegular() {
+		return nil
 	}
-	record, err := os.ReadFile(path + p.receipt())
+	record, err := os.ReadFile(path + ".v2")
 	if err != nil {
-		return false
+		return nil
 	}
 	var name string
-	var crc, source uint32
+	var version, crc, source uint32
 	var size int64
-	n, _ := fmt.Sscanf(string(record), "%s %x %d %x", &name, &source, &size, &crc)
-	return n == 4 && name == p.key && source == p.source && crc != 0 && size == file.Size()
+	n, _ := fmt.Sscanf(string(record), "%x %s %x %d %x", &version, &name, &source, &size, &crc)
+	if n != 5 || crc == 0 || !bytes.Equal(record, p.record(file.Size(), crc)) {
+		return nil
+	}
+	return record[9:]
 }
 
 func prepareSwitchFields(assets string) {
@@ -385,7 +391,8 @@ func prepareSwitchFields(assets string) {
 	root := filepath.Join(assets, "assets/revisions/0/assetbundle")
 	var index []byte
 	for _, p := range fieldPlans {
-		if !p.ready(folder) {
+		row := p.indexRow(folder)
+		if row == nil {
 			fmt.Println("Switch field cache: preparing")
 			err := p.prepare(folder, root)
 			runtime.GC()
@@ -393,10 +400,9 @@ func prepareSwitchFields(assets string) {
 				fmt.Println("Switch field cache: original scene retained")
 				continue
 			}
+			row = p.indexRow(folder)
 		}
-		if row, err := os.ReadFile(filepath.Join(folder, p.key+p.receipt())); err == nil {
-			index = append(index, row...)
-		}
+		index = append(index, row...)
 	}
 	path := filepath.Join(folder, "index-v1.txt")
 	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(index, current) {

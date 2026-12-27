@@ -26,27 +26,42 @@ func TestSceneHeader(t *testing.T) {
 }
 
 func TestFieldPublication(t *testing.T) {
-	p := fieldPlan{key: "test", source: 100}
+	p := fieldPlan{key: "test", source: 100, version: 12}
 	dir := t.TempDir()
 	data := []byte("test geometry")
 	index := []byte(fmt.Sprintf("test %08x %d %08x\n", p.source, len(data), crc32.ChecksumIEEE(data)))
 	path := filepath.Join(dir, p.key)
-	if err := publishField(path+".v1", index); err != nil {
+	receipt := p.record(int64(len(data)), crc32.ChecksumIEEE(data))
+	if err := publishField(path+".v2", receipt); err != nil {
 		t.Fatal(err)
 	}
-	if p.ready(dir) {
+	if p.indexRow(dir) != nil {
 		t.Fatal("accepted a receipt with no object")
 	}
 	if err := publishField(path+".unity3d", data[:3], data[3:]); err != nil {
 		t.Fatal(err)
 	}
-	if !p.ready(dir) {
+	if !bytes.Equal(p.indexRow(dir), index) {
 		t.Fatal("complete entry rejected")
+	}
+	old := p
+	old.version--
+	if old.indexRow(dir) != nil {
+		t.Fatal("accepted the same size from another build")
+	}
+	if err := publishField(path+".v2", receipt, index); err != nil {
+		t.Fatal(err)
+	}
+	if p.indexRow(dir) != nil {
+		t.Fatal("accepted an extra row")
+	}
+	if err := publishField(path+".v2", receipt); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Truncate(path+".unity3d", 1); err != nil {
 		t.Fatal(err)
 	}
-	if p.ready(dir) {
+	if p.indexRow(dir) != nil {
 		t.Fatal("accepted a torn write")
 	}
 }
