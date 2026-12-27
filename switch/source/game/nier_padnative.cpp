@@ -60,33 +60,6 @@ struct Press {
     bool operator()(bool held) { const bool now = held && !was; was = held; return now; }
 };
 void *coreSymbol(const char *name) { return nier_il2cpp_symbol(name); }
-
-// The game's auto-run, reached without its button. After a quest the game leaves the field's buttons out of
-// sight until a finger or the stick brings them back, and the core presses the AUTO button only where a
-// finger could; with the controller alone X then found nothing to press. These are what that button's own
-// tap calls (AutoRunButtonAction.OnTapAutoRunButton): IsAutoPlaying, then Enable or DisableAutoActorPlayer.
-using pad_native_game::invoke;
-P staticCall(const char *ns, const char *cls, const char *name) {
-    P type = pad_native_game::desktop_skip::type(ns, cls);
-    P method = type ? pad_native_game::il2cpp_class_get_method_from_name(type, name, 0) : nullptr;
-    P raised = nullptr;
-    P result = method ? P(invoke("il2cpp_runtime_invoke", method, P(nullptr), P(nullptr), &raised)) : nullptr;
-    return raised ? nullptr : result;
-}
-bool autoRunning() {
-    P boxed = staticCall("Dark", "KernelGameplay", "IsAutoPlaying");
-    const auto *value = boxed ? reinterpret_cast<const uint8_t *>(invoke("il2cpp_object_unbox", boxed)) : nullptr;
-    return value && *value;
-}
-// The AUTO button's own condition for being usable at all (UpdateMasterEnable): the scene's status is 1.
-bool autoRunAllowed() {
-    constexpr size_t kSceneState = 0x28;   // SceneStatus's state, in the pinned 3.7.1 build
-    P status = staticCall("Dark", "KernelState", "get_SceneStatus");
-    int state = 0;
-    if (status) std::memcpy(&state, static_cast<const char *>(status) + kSceneState, sizeof state);
-    return state == 1;
-}
-constexpr int kAutoRunFrames = 12;   // how long the pressed button has to change auto-run before X does it itself
 }  // namespace
 #endif
 
@@ -169,25 +142,11 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
         {NIER_XI_LB, PAD_BTN_LB, {}}, {NIER_XI_RB, PAD_BTN_RB, {}}, {NIER_XI_LT, PAD_BTN_LT, {}},
         {NIER_XI_RT, PAD_BTN_RT, {}}, {NIER_XI_R3, PAD_BTN_R3, {}}, {NIER_XI_START, PAD_BTN_MENU, {}},
     };
-    bool pressedX = false;
     for (auto &d : direct)
         if (d.press((in->buttons & d.held) != 0)) {
             bunker_pad_request(d.button);
             debugPrintf((char *)"[pad] direct button %d on screen %d\n", d.button, screen);
-            if (d.button == PAD_BTN_X) pressedX = true;
         }
-    // X on the field is auto-run. If the press has changed nothing a few frames on, the AUTO button was out
-    // of sight: auto-run is switched as that button would have, unless a dialog or a question is up.
-    static int autoWait = 0;
-    static bool autoWas = false;
-    if (pressedX && screen == pad_native::Field) { autoWas = autoRunning(); autoWait = kAutoRunFrames; }
-    else if (autoWait > 0) {
-        if (screen != pad_native::Field || state.confirm || state.popover || autoRunning() != autoWas) autoWait = 0;
-        else if (--autoWait == 0 && autoRunAllowed()) {
-            staticCall("Dark", "KernelGameplay", autoWas ? "DisableAutoActorPlayer" : "EnableAutoActorPlayer");
-            debugPrintf((char *)"[pad] auto-run %s with its button out of sight\n", autoWas ? "stopped" : "started");
-        }
-    }
     static Press dpadUp, dpadRight;
     if (dpadUp((buttons & pad_native::Up) != 0)) bunker_pad_request(PAD_BTN_DPAD_UP);
     if (dpadRight((buttons & pad_native::Right) != 0)) bunker_pad_request(PAD_BTN_DPAD_RIGHT);
