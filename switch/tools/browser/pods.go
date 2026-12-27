@@ -150,9 +150,9 @@ func (b *browser) program(route string, flags int) *podPanel {
 		p.detail = "The game and Bunker run on this console. Game files stay on the SD card."
 		p.add("Bunker", bunkerversion.Version, "")
 		p.add("Player", selected(v.Name, "Local player"), "users")
-		p.add("Server", "On this console", "")
 		p.add("Game data", "SD card", "archive")
 		p.add("Save data", "Local files", "backups")
+		p.add("Licenses", "data/"+licensesFile, "")
 		p.add("Controls", "Button guide", "controller")
 	case "display":
 		p.title = "Display"

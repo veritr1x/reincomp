@@ -67,7 +67,20 @@ func exchange(op int, id uint32, data []byte) int {
 	return int(result)
 }
 
+const licensesFile = "THIRD-PARTY.txt"
+
+func writeLicenses(data string) error {
+	path := filepath.Join(data, licensesFile)
+	if current, err := os.ReadFile(path); err == nil && string(current) == embeddedLicenses {
+		return nil
+	}
+	return publishLocalFile(path, []byte(embeddedLicenses))
+}
+
 func runSwitchBrowser(data, assets string) {
+	if err := writeLicenses(data); err != nil {
+		fmt.Println("Switch: could not write license file")
+	}
 	ui := &browser{data: data, assets: assets}
 	ui.prepare()
 	var packet [packetSize]byte

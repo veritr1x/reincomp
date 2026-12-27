@@ -133,12 +133,54 @@ def validate(image: bytes) -> None:
         raise ValueError("Missing Switch runtime adapter")
 
 
+def collect_licenses(root: Path, env: dict[str, str], mod: Path, config: Path,
+                     extra: Path | None) -> str:
+    """Collect the dependencies of the actual non-networked ARM64 binary."""
+    rows = subprocess.check_output(
+        ["go", "list", "-deps", "-buildvcs=false", "-mod=mod", "-modfile", str(mod),
+         "-tags=webengine_nonet", "-overlay", str(config), "-f",
+         "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
+         "./cmd/bunker-server"], env=env, text=True)
+    docs = ["Bunker for Nintendo Switch\nOpen-source licenses and notices"]
+    def add(label: str, path: Path) -> None:
+        body = path.read_text(encoding="utf-8-sig").strip()
+        if not body or "\0" in body:
+            raise ValueError(f"Expected a text license in {path}")
+        docs.append(f"{label}\n{'-' * 64}\n{body}")
+
+    add("Switch player", Path(__file__).resolve().parents[1] / "LICENSE")
+    add("Go", root / "LICENSE")
+    for file in sorted(Path("mobile/overview/fonts").glob("*-OFL.txt")):
+        add(file.name, file)
+    if extra is not None:
+        if not extra.is_dir():
+            raise ValueError(f"Expected a license directory: {extra}")
+        for file in sorted(extra.glob("*.txt")):
+            add(file.stem, file)
+    for row in sorted(set(rows.splitlines())):
+        if not row:
+            continue
+        name, version, directory = row.split("|")
+        if name == "lunar-tear/server":
+            continue
+        files = [p for p in sorted(Path(directory).iterdir()) if p.is_file() and
+                 p.name.lower().startswith(("licen", "copying", "notice")) and
+                 p.suffix.lower() not in (".go", ".py", ".js")]
+        if not files:
+            raise RuntimeError(f"Missing license for {name} {version}")
+        for file in files:
+            add(f"{name} {version} / {file.name}", file)
+    return "\n\n".join(docs) + "\n"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("output", type=Path, nargs="?")
     ap.add_argument("--test-only", action="store_true", help="run the browser tests on the build host")
     ap.add_argument("--version", required=True)
     ap.add_argument("--programs", type=Path, required=True, help="HTML produced by prepare_browser.py")
+    ap.add_argument("--extra-licenses", type=Path, help="additional native and project notices as UTF-8 .txt files")
+    ap.add_argument("--write-licenses", type=Path, help="also export the embedded license text here")
     args = ap.parse_args()
     if not args.output and not args.test_only:
         ap.error("specify the output ELF or --test-only")
@@ -155,6 +197,11 @@ def main() -> None:
         mod.with_suffix(".sum").write_text(Path("go.sum").read_text(encoding="utf-8") +
                                             Path(__file__).with_name("browser").joinpath("switch.sum").read_text(encoding="utf-8"),
                                             encoding="utf-8")
+        notices = collect_licenses(root, env, mod, config, args.extra_licenses)
+        if args.write_licenses:
+            args.write_licenses.write_text(notices, encoding="utf-8")
+        with (work / "web.go").open("a", encoding="utf-8") as web:
+            web.write("const embeddedLicenses = " + json.dumps(notices, ensure_ascii=False) + "\n")
         if args.test_only:
             subprocess.run(["go", "test", "-v", "-buildvcs=false", "-tags=webengine_nonet",
                             "-mod=mod", "-modfile", str(mod), "-overlay", str(config),

@@ -298,7 +298,7 @@ func fieldHeader(name string, shared, scene int) []byte {
 	return append(head, meta...)
 }
 
-func publishField(path string, chunks ...[]byte) error {
+func publishLocalFile(path string, chunks ...[]byte) error {
 	tmp := path + ".tmp"
 	file, err := os.Create(tmp)
 	if err != nil {
@@ -351,10 +351,10 @@ func (p fieldPlan) prepare(folder, root string) (err error) {
 	if err := os.Remove(path + ".v2"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := publishField(path+".unity3d", header, shared, scene); err != nil {
+	if err := publishLocalFile(path+".unity3d", header, shared, scene); err != nil {
 		return err
 	}
-	return publishField(path+".v2", p.record(int64(size), crc))
+	return publishLocalFile(path+".v2", p.record(int64(size), crc))
 }
 
 func (p fieldPlan) record(size int64, crc uint32) []byte {
@@ -406,6 +406,6 @@ func prepareSwitchFields(assets string) {
 	}
 	path := filepath.Join(folder, "index-v1.txt")
 	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(index, current) {
-		_ = publishField(path, index)
+		_ = publishLocalFile(path, index)
 	}
 }

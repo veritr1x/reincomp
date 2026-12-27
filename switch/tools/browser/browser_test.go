@@ -2,6 +2,8 @@ package main
 
 import (
 	"image"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -76,5 +78,22 @@ func TestWebProfile(t *testing.T) {
 	}
 	if b.program("unknown", 0) != nil {
 		t.Fatal("unexpected program")
+	}
+}
+func TestEmbeddedLicenses(t *testing.T) {
+	dir := t.TempDir()
+	for _, want := range []string{"Switch player", "github.com/go-webengine/engine v", "SourceCodePro-OFL.txt"} {
+		if !strings.Contains(embeddedLicenses, want) {
+			t.Errorf("no notice for %s", want)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if err := writeLicenses(dir); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.ReadFile(filepath.Join(dir, licensesFile))
+		if err != nil || string(file) != embeddedLicenses {
+			t.Fatalf("license file changed: %v", err)
+		}
 	}
 }

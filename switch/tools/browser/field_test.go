@@ -32,13 +32,13 @@ func TestFieldPublication(t *testing.T) {
 	index := []byte(fmt.Sprintf("test %08x %d %08x\n", p.source, len(data), crc32.ChecksumIEEE(data)))
 	path := filepath.Join(dir, p.key)
 	receipt := p.record(int64(len(data)), crc32.ChecksumIEEE(data))
-	if err := publishField(path+".v2", receipt); err != nil {
+	if err := publishLocalFile(path+".v2", receipt); err != nil {
 		t.Fatal(err)
 	}
 	if p.indexRow(dir) != nil {
 		t.Fatal("accepted a receipt with no object")
 	}
-	if err := publishField(path+".unity3d", data[:3], data[3:]); err != nil {
+	if err := publishLocalFile(path+".unity3d", data[:3], data[3:]); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(p.indexRow(dir), index) {
@@ -49,13 +49,13 @@ func TestFieldPublication(t *testing.T) {
 	if old.indexRow(dir) != nil {
 		t.Fatal("accepted the same size from another build")
 	}
-	if err := publishField(path+".v2", receipt, index); err != nil {
+	if err := publishLocalFile(path+".v2", receipt, index); err != nil {
 		t.Fatal(err)
 	}
 	if p.indexRow(dir) != nil {
 		t.Fatal("accepted an extra row")
 	}
-	if err := publishField(path+".v2", receipt); err != nil {
+	if err := publishLocalFile(path+".v2", receipt); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Truncate(path+".unity3d", 1); err != nil {
