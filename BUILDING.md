@@ -220,13 +220,12 @@ and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
 (`recompiler/native/block-profile-global.json`: addresses and counts, no
 code). Both results stay in the shard cache, so a later build only links
 them. The first compile stays as it is: the browser build, `--check` and
-compiling on first launch use nothing else. The log says so where a build is
-not tuned: the tools have no `tune`, or the game has no profile, as the
-Japanese edition does not.
+compiling on first launch use nothing else. The log says when a build is not tuned. That happens
+when the tools have no `tune` or the game has no profile; the Japanese edition has none.
 
 After a change to `tune.cpp` or `registers.h`, run its tests on Linux with
-the tools and the LLVM they were built with. The second command compares
-shards of a real build, from the lifter's output for them. It runs every
+the tools and the LLVM they were built with. The second command compares shards of a real build,
+using the lifter's output for those shards. It runs every
 function of both compiles from the same random states:
 
 ```sh

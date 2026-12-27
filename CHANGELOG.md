@@ -134,7 +134,7 @@ Coming from 1.7.0? See the [1.9.0 release notes](https://github.com/veritr1x/rei
 
 ## 1.9.0 (2026-12-23)
 
-Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archive’s 3D studio, in-game summon and quest filters, and Bunker 2.10.0’s expanded Global and JP catalogs. This release also targets pauses when opening Exchange, setting up a quest or entering a battle.
+Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archive’s 3D studio, in-game summon and quest filters, and Bunker 2.10.0’s expanded Global and JP catalogs. This release also reduces pauses when opening Exchange, setting up a quest or entering a battle.
 
 ### Smoother play on Windows and Linux
 
@@ -213,7 +213,7 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 - **Missions and fixes.** Character quest missions whose quest is already
   cleared count as done. The 10x summon ticket takes the ten-draw button, a
   level-up adds the new maximum to stamina, an Anecdote's back arrow closes
-  the page, and replaced daily and pass windows close.
+  the page, and daily and pass windows that were replaced now close.
 - **Server.** Lunar Tear moves to its upstream main, with Bunker's Arena
   season rules, mission engine and Anecdotes kept on top.
 
@@ -301,7 +301,7 @@ Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archiv
 ### Controllers
 
 - Screens with hundreds of controls, such as the Recollections of Dusk
-  loadout, stay smooth while the D-pad focus finds its way around them.
+  loadout, stay smooth while the D-pad focus moves around them.
 
 ### Real-time battles
 

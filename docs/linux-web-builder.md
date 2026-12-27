@@ -33,13 +33,13 @@ against the release's own `release.lock.json`, patches the metadata and the
 master data again from `game.apk` and `original-master.bin.e`, takes
 `Play.sh` and the notices from Bunker's site, and moves everything into place
 only when all of it has passed. The save, the game files and the settings
-stay. A failed or interrupted update leaves the installation as it was. An
-installation built before `original-master.bin.e` was part of the download
-is updated with a new build from the web builder instead.
+stay. A failed or interrupted update leaves the installation as it was. An installation built
+before `original-master.bin.e` was part of the download cannot update this way. Make a new build
+with the web builder instead.
 
 `./Play.sh --update` does the same from a terminal, without a desktop, and
-exits. Give it no other option. Close the game, the launcher and a `--server`
-of this installation first.
+exits. Give it no other option. First close the game, the launcher and any `--server` of this
+installation.
 
 Bunker's **Display** page sets the window size, the window mode and the frame
 rate as on Windows. Unity's own `-screen-*` arguments after `--` replace them

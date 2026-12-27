@@ -22,8 +22,8 @@ release from the original files saved when it was installed, checks the result
 against the published player and replaces the EXE and its `.pak`. The save,
 the game files and the settings stay. `NierReincarnation.exe -update` does the
 same from a terminal, without the launcher window, and exits without starting
-the game. It builds in Microsoft Edge, which shows no window. Close the game,
-the launcher and a `-server` of this installation first.
+the game. It builds in Microsoft Edge, which shows no window. First close the game, the launcher
+and any `-server` of this installation.
 
 ## Publishing a tested runtime
 

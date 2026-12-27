@@ -54,7 +54,7 @@ node recompiler/native/emit-ir.mjs <work>/site/windows game.apk <native-tools> <
 
 It writes `KEY.ll`, `KEY.targets` and `KEY.opt` for each shard, `order.txt`,
 and the player methods as x86-64 objects in `<ir>/methods`: about 21 GB for
-Global. A stopped run resumes.
+Global. A stopped run resumes when you run the command again.
 
 On Windows, compile the IR. Finished objects are kept, so this resumes too:
 

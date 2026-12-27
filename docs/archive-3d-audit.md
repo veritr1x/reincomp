@@ -155,7 +155,7 @@ The Archive opened **1,460** distinct model URLs. A successful page can still co
 
 ## Motions and expressions
 
-The viewer offers 3,487 distinct motion bundles across 475 models. All 3,487 converted for at least one listed actor. Of 2,337 other files in the general motion folders, **2,139** produced tracks on a test skeleton. One conversion samples the first clip in the file. A successful conversion can yield a single pose.
+The viewer offers 3,487 distinct motion bundles across 475 models. All 3,487 converted for at least one listed actor. Of 2,337 other files in the general motion folders, **2,139** produced tracks on a test skeleton. Each conversion samples only the first clip in the file. A successful conversion can yield a single pose.
 
 | Unlisted source | Converted | Recommended use |
 | --- | ---: | --- |

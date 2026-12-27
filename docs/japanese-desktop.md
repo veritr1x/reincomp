@@ -110,7 +110,7 @@ python build/portable.py --apk "game-jp.apk" --master "20240405123139.bin.e" --u
 The native compiler is the default. For a local development build, add
 `--shards <object-cache> --check 4 --development`. Use `--native <tools>`
 to override the compiler directory or `--browser` for a browser build.
-This compares sampled shards, special methods and the linked runtime against
+`--check 4` compares sampled shards, special methods and the linked runtime against
 the browser tools. The development flag reports a new EXE digest while the
 original game checks remain active. Use the default verification on a
 published tag.
