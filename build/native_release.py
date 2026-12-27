@@ -541,6 +541,7 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
         shutil.copy2(player/name, game/destination)
     build_player_entry(cxx, player/'WindowsPlayer.exe', game/'WindowsPlayer.exe', work)
     build_archive_helper(go, server_source, work, game, env)
+    run(sys.executable, ROOT/'build/webview2_header.py')
     run(cxx, '-std=c++17', '-O2', '-static', '-municode', '-mwindows', NATIVE/'resource-window.cpp',
         ROOT/'host/bunker_view.cpp', '-lole32', '-luuid', '-lcomdlg32', '-lshell32', '-o', game/'resource-window.exe')
     if a.launcher:

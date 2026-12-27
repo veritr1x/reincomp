@@ -155,6 +155,11 @@ checks the pinned Microsoft CAB before extraction with `expand.exe` on
 Windows or `cabextract` on Linux. To build offline, place the matching CAB
 in the cache first.
 
+The builds compile `host/bunker_view.cpp` against Microsoft's `WebView2.h`.
+`build/webview2_header.py` fetches it once from the pinned
+Microsoft.Web.WebView2 package and checks it; a package kept in the
+`REINCOMP_DOWNLOADS` folder is used without a download.
+
 Fixed Version runtimes must be updated by the packager. Before a release,
 check Microsoft's [x64 Fixed Version download](https://developer.microsoft.com/microsoft-edge/webview2/#download),
 verify its Microsoft signature, and refresh the version, download URL and

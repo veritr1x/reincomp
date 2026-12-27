@@ -147,6 +147,7 @@ def build_native(a, work, bunker, release, abi):
                     'C__GitRepos_reincomp__fps_bench_windows_web_20261121_libvulkan_import.a')
 
     def resource_window():
+        run(sys.executable,ROOT/'build/webview2_header.py')
         run(a.cxx,'-std=c++17','-O2','-static','-municode','-mwindows',NATIVE/'resource-window.cpp',
             ROOT/'host/bunker_view.cpp','-lole32','-luuid','-lcomdlg32','-lshell32','-o',game/'resource-window.exe')
 

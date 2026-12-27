@@ -79,6 +79,7 @@ if 'adapter-only' not in sys.argv:
         run(compiler,*flags,'-c',runtime_deps[0],'-o',memory_runtime)
     previous,=[arg for arg in args if arg.endswith('/main-reservation-readers/release/runtime.o"')]
     args[args.index(previous)]=f'"{memory_runtime.as_posix()}"'
+    run(sys.executable,repo/'build/webview2_header.py')
     sources = [line.strip() for line in (repo/'build/host_sources.txt').read_text().splitlines() if line.strip() and not line.startswith('#')]
     for source in ('host/pthread_host.cpp','host/filesystem.cpp','host/jni_host.cpp'):
         index=sources.index(source)

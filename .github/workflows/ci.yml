@@ -159,6 +159,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./mouse-cursor.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python build/webview2_header.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static -DREINCOMP_BUNKER_MODULES -DREINCOMP_VIEW_REVISION=1 player/native/tests/bunker-view.cpp host/bunker_view.cpp -lole32 -luuid -lshell32 -o bunker-view.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./bunker-view.exe

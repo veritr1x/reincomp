@@ -92,6 +92,7 @@ def main():
         flags.append('-DREINCOMP_JP')
         mapping = game_regions.guest_addresses(region)
         wraps = ['sub_' + mapping[name[4:]] for name in WRAPS]
+    subprocess.run([sys.executable, str(ROOT / 'build/webview2_header.py')], check=True)
     sources = [line.strip() for line in (ROOT / 'build/host_sources.txt').read_text().splitlines()
                if line.strip() and not line.startswith('#')]
     bootstrap_flags = ['-DREINCOMP_EMBEDDED_PLAYER'] if a.embedded_player else []

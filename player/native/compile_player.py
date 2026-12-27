@@ -204,6 +204,7 @@ int render_effects_change(int off) {
     filter_beside_rates(mobile, work)
     compile_module('bunker_button', header_source(mobile))
     field = compile_field_vm(work/'field-vm')
+    run(sys.executable, ROOT/'build/webview2_header.py')
     run(cxx, *flags, '-DREINCOMP_BUNKER_MODULES', *(['-DREINCOMP_NOTICE_DOTS'] if notice_dots else []),
         *(['-DREINCOMP_FRAME_STATS'] if frame_stats else []), '-I'+str(work), '-I'+str(mobile),
         '-static', '-shared', cpp, SOURCE/'hdr-output.cpp', SOURCE/'scene-shadows.cpp', *modules, ROOT/'host/bunker_view.cpp',

@@ -26,7 +26,7 @@ release therefore carries a `licenses/` folder with the texts named below.
 | `third_party/remill-include/` | Remill | Apache-2.0 |
 | `third_party/zlib/` | zlib: `zlib.h`, `zconf.h` and `libz-inflate.a`, zlib's inflate code built for MinGW-w64 | zlib license |
 | `third_party/angle-include/` | ANGLE: the Khronos EGL, GLES and KHR headers | Apache-2.0 and MIT (Khronos) |
-| `third_party/webview2/` | `WebView2.h` from Microsoft's Microsoft.Web.WebView2 package 1.0.2903.40 (its include of `EventToken.h` in lower case) | BSD-3-Clause (`LICENSE.txt` beside it) |
+| `third_party/webview2/` | The license of `WebView2.h`. `build/webview2_header.py` fetches the header itself from Microsoft's Microsoft.Web.WebView2 package 1.0.2903.40, checks it, and writes its include of `EventToken.h` in lower case | BSD-3-Clause (`LICENSE.txt`) |
 | `third_party/angle/` | This project's patches to ANGLE, with the pins of the sources it is built from | BSD-3-Clause, as ANGLE |
 
 ## The pods folder
