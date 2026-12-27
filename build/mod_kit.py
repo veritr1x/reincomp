@@ -72,7 +72,7 @@ def sources():
              "sdk/reincomp_scene.h", "sdk/reincomp_mod.h",
              "host/field_vm/Cargo.toml", "host/field_vm/Cargo.lock", "host/field_vm/src/lib.rs",
              native + "external_mods/field-notices.txt"}
-    paths.update(native + name for name in ("external-mods.js", "external-mods.css", "octo_cache.py",
+    paths.update(native + name for name in ("external-mods.js", "external-mods.css", "octo_cache.py", "mod_settings.py",
                  "free-cam-controls.h", "desktop-touch.h", "battle-mouse.h", "external-follow.h",
                  "external-inertia.h", "external-program.h", "external-player.h", "mobile-stories.h"))
     paths.update(tests + name for name in ("test_gameplay_packs.py", "test_mod_mesh.py",

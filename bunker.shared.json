@@ -191,6 +191,10 @@
     "from": "native/external-program.h",
     "sha256": "aba3486e808833be210d1c3c4101f11e55aca1e8747d55e5c1ac1f89859c88a1"
   },
+  "player/native/external_mods/effects.py": {
+    "from": "app/external_mods/effects.py",
+    "sha256": "854ad595b56c6fee7865b2bbc9225d7f8aba442527de8b03867c204e4f2b7f5c"
+  },
   "player/native/external_mods/field-assets.json": {
     "from": "app/external_mods/field-assets.json",
     "sha256": "1d9bb6f5168a4f992b243397b97c5077e703e5440b34c6b726109d2f8324897e"
@@ -206,6 +210,10 @@
   "player/native/mobile-pad.h": {
     "from": "native/mobile-pad.h",
     "sha256": "ba488d1452628d6b0a01fe966a6856187e32650e38f187561aff198bd6d677f3"
+  },
+  "player/native/mod_settings.py": {
+    "from": "app/mod_settings.py",
+    "sha256": "c2ac3c4680af4b492d8d31cfac59c0509848b86f70b2b78a47a5bd158670c245"
   },
   "player/native/pad-native.h": {
     "from": "native/pad-native.h",
