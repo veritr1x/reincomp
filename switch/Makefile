@@ -60,6 +60,27 @@ export APP_TITLE APP_AUTHOR APP_VERSION APP_ICON
 BUILD    := build
 # Layers (docs/ARCHITECTURE.md); headers are included by file name from any of them.
 LAYERS   := loader bionic android engine platform game
+# Optional standalone player. Build the Go image with tools/build_bunker_server.py.
+REGION ?= global
+ifeq ($(REGION),jp)
+REGION_DEFINE := -DNIER_JP -DREINCOMP_JP
+BUILD := build-BunkerJP-hosted
+TARGET := nier_nx_jp
+else ifneq ($(REGION),global)
+$(error REGION must be global or jp)
+endif
+ifneq ($(BUNKER_SERVER),)
+ifeq ($(BUNKER),)
+$(error BUNKER_SERVER requires a BUNKER checkout)
+endif
+LAYERS += server
+TARGET := Bunker$(if $(filter jp,$(REGION)),JP,Global)$(if $(EMU),-emu)
+APP_TITLE := Bunker $(if $(filter jp,$(REGION)),JP,Global)
+APP_AUTHOR := re[in]comp
+APP_VERSION := 1.0.0
+BUILD := build-$(TARGET)
+SERVER_OBJECT := nxgo_image.o
+endif
 SOURCES  := $(addprefix source/,$(LAYERS))
 INCLUDES := $(SOURCES)
 
@@ -71,7 +92,8 @@ CFLAGS  := -std=gnu11 -g $(WARNINGS) -O2 -ffunction-sections $(ARCH) $(DEFINES) 
            -DCRASH_LOG_PRINTF=debugPrintf \
            $(INCLUDE) -D__SWITCH__
 # The reserved region where the game .so are loaded (keep in sync with so_util.c).
-CFLAGS  += -DLOAD_ADDRESS=0xC0000000 $(if $(STAGE1),-DNIER_STAGE1) $(if $(EMU),-DNIER_EMU)
+CFLAGS  += -DLOAD_ADDRESS=0xC0000000 $(if $(STAGE1),-DNIER_STAGE1) $(if $(EMU),-DNIER_EMU) \
+           $(REGION_DEFINE) $(if $(BUNKER_SERVER),-DNIER_STANDALONE)
 # C++ is the controller code shared with the other players (../player/native), which is
 # not written to this folder's warning set.
 CXXFLAGS := $(filter-out $(WARNINGS) -std=gnu11,$(CFLAGS)) -Wall -fno-rtti -fno-exceptions -std=gnu++17 \
@@ -138,8 +160,8 @@ LDFLAGS  += -Wl,--wrap=fsFsCleanDirectoryRecursively -Wl,--wrap=fsFsRenameDirect
 # the calls that end the process without an error screen, logged in source/loader/rd_exitlog.c
 LDFLAGS  += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit -Wl,--wrap=raise
 
-# mesa GLES3 + EGL + nouveau (force the GLES path); SDL2 for window/HID/audio; zlib.
-LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lSDL2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
+# mesa GLES3 + EGL + nouveau (force the GLES path); libnx for window/HID/audio; zlib.
+LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
 
 LIBDIRS := $(PORTLIBS) $(LIBNX)
 
@@ -157,10 +179,10 @@ ifneq ($(BUNKER),)
 export VPATH   += $(BUNKER_CORE)
 endif
 export LD := $(CXX)
-export OFILES  := $(SFILES:.s=.o) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(BUNKER_OFILES)
+export OFILES  := $(SFILES:.s=.o) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(BUNKER_OFILES) $(SERVER_OBJECT)
 export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
                   $(foreach dir,$(LIBDIRS),-isystem $(dir)/include) \
-                  -isystem $(PORTLIBS)/include/SDL2 -I$(CURDIR)/$(BUILD)
+                  -I$(CURDIR)/$(BUILD)
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
 .PHONY: all clean
@@ -179,6 +201,10 @@ $(OUTPUT).elf : $(OFILES)
 # main.c logs __DATE__/__TIME__ as the build stamp -- rebuild it whenever
 # any other object changes, so debug.log always identifies the exact build.
 main.o : $(filter-out main.o,$(OFILES))
+ifneq ($(BUNKER_SERVER),)
+nxgo_image.o: $(BUNKER_SERVER) $(TOPDIR)/source/server/nxgo_image.S
+	$(CC) $(ASFLAGS) -x assembler-with-cpp -DNXGO_SERVER='"$<"' -c $(TOPDIR)/source/server/nxgo_image.S -o $@
+endif
 -include $(DEPENDS)
 ifneq ($(BUNKER),)
 # rebuilt when the stand-in header or the flags change

@@ -9,6 +9,7 @@
 #include <zlib.h>
 #include "rd_a64.h"
 #include "rd_modimage.h"
+#include "rd_unity_build.h"
 #include "util.h"
 extern so_module unity_mod;
 
@@ -144,21 +145,21 @@ fallback:
   original(params, scalars, vectors, matrices, dest, src);
 }
 static void nx_pack_setup(uintptr_t ub) {
-  const uint64_t pad = 0x11e7ce0, site[] = {0x5f1394, 0x5f13c4};
+  const uint64_t pad = 0x11e7ce0, site[] = {RD_UNITY_VALUE(0x5f1394, 0x5f2458), RD_UNITY_VALUE(0x5f13c4, 0x5f2488)};
   uint32_t code[4], branch[2];
-  original = (WritePacket)(ub + 0x5f1798);
-  matrix = (Lookup)(ub + 0x35cd88);
-  if (crc32(0, (void *)(ub + 0x5f1798), 0x40c) != 0x78bf16a3 ||
-      crc32(0, (void *)(ub + 0x5f44b8), 0x33c) != 0x7691ba0f ||
-      crc32(0, (void *)(ub + 0x35cd88), 476) != 0xa14b9f2f ||
-      crc32(0, (void *)(ub + 0x5f1310), 0xb8) != 0xf64058da)
+  original = (WritePacket)(ub + RD_UNITY_VALUE(0x5f1798, 0x5f285c));
+  matrix = (Lookup)(ub + RD_UNITY_VALUE(0x35cd88, 0x35ee4c));
+  if (crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f1798, 0x5f285c)), 0x40c) != RD_UNITY_VALUE(0x78bf16a3, 0x62c9d491) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f44b8, 0x5f557c)), 0x33c) != RD_UNITY_VALUE(0x7691ba0f, 0xc8cb36c0) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x35cd88, 0x35ee4c)), 476) != RD_UNITY_VALUE(0xa14b9f2f, 0x35ec817b) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x5f1310, 0x5f23d4)), 0xb8) != RD_UNITY_VALUE(0xf64058da, 0x2335c11b))
     return;
   for (int i = 0; i < 4; i++)
     if (((uint32_t *)(ub + pad))[i]) return;
   rd_a64_abs_jump(code, (uintptr_t)write_packet);
   for (int i = 0; i < 2; i++) {
     branch[i] = rd_a64_bl(site[i], pad);
-    if (!branch[i] || *(uint32_t *)(ub + site[i]) != rd_a64_bl(site[i], 0x5f1798)) return;
+    if (!branch[i] || *(uint32_t *)(ub + site[i]) != rd_a64_bl(site[i], RD_UNITY_VALUE(0x5f1798, 0x5f285c))) return;
   }
   if (so_patch_code((void *)(ub + pad), code, 16)) return;
   for (int i = 0; i < 2; i++)
@@ -170,15 +171,15 @@ static void nx_pack_setup(uintptr_t ub) {
 int rd_install_material_lookup(uintptr_t ub);
 int rd_install_material_lookup(uintptr_t ub) {
   rd_image image;
-  if (rd_image_from_module(&unity_mod, &image) || image.vaddr || image.nwords * 4 != 0x11e7c94 ||
+  if (rd_image_from_module(&unity_mod, &image) || image.vaddr || image.nwords * 4 != RD_UNITY_TEXT_SIZE ||
       unity_mod.load_size <= 0x123db38)
     return 0;
-  uint64_t dest[2] = {0x35c9d0, 0x35cbac}, calls[2] = {0x5f44f4, 0x5f4608};
-  uint32_t sig[2] = {0xdea6a25f, 0x524c384c};
+  uint64_t dest[2] = {RD_UNITY_VALUE(0x35c9d0, 0x35ea94), RD_UNITY_VALUE(0x35cbac, 0x35ec70)}, calls[2] = {RD_UNITY_VALUE(0x5f44f4, 0x5f55b8), RD_UNITY_VALUE(0x5f4608, 0x5f56cc)};
+  uint32_t sig[2] = {RD_UNITY_VALUE(0xdea6a25f, 0x0f2447a4), RD_UNITY_VALUE(0x524c384c, 0x692119e8)};
   uint64_t pad = 0x11e7cc0;
   uint32_t code[8], bl[2];
   missing = (const uint8_t **)(ub + 0x123db30);
-  zero = (const uint8_t *)(ub + 0xecbdb0);
+  zero = (const uint8_t *)(ub + RD_UNITY_VALUE(0xecbdb0, 0xecc330));
   for (int i = 0; i < 8; i++)
     if (((uint32_t *)(ub + pad))[i]) return 0;
   for (int i = 0; i < 2; i++) {

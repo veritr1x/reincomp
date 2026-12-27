@@ -8,6 +8,7 @@
  * Forked from badpiggies_nx by ChanseyIsTheBest (https://github.com/ChanseyIsTheBest/badpiggies_nx,
  * commit 7726be3), from the so-loader lineage; changed for realdrift_nx. MIT (see LICENSE).
  */
+#include "rd_game.h"
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
@@ -149,16 +150,19 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
       if (!--held) g_synth_down = 0;
     }
     if (!held && f++ % 10 == 0) {
-      FILE *t = fopen("sdmc:/switch/nier_nx/tap", "rb");
+      FILE *t = fopen(RD_GAME_HOME "/tap", "rb");
       if (t) {
         float v[5] = { 0 };
         char line[96] = { 0 };
         if (!fgets(line, sizeof line, t)) line[0] = 0;
-        fclose(t); remove("sdmc:/switch/nier_nx/tap");
+        fclose(t); remove(RD_GAME_HOME "/tap");
         int got = 0;
         unsigned long long buttons = 0;
         if (!strncmp(line, "shot", 4)) {
           nier_request_frame_dump();
+        } else if (!strncmp(line, "quit", 4)) {
+          extern volatile int jni_quit_requested;
+          jni_quit_requested = 1;
         } else if (sscanf(line, "pad %llx %f %f %f %f %f", &buttons, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6) {
           nxp_test_pad(buttons, v[0], v[1], v[2], v[3], (int)v[4]);
           debugPrintf("[input] test pad %llx, sticks %.2f,%.2f %.2f,%.2f for %d frames\n", buttons,

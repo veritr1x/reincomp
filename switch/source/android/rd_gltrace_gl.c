@@ -8,6 +8,7 @@
  * wait as the segment's GPU time. A captured frame starts with an idle GPU, so the waits add up
  * to its GPU time; it runs slower than a normal frame.
  * Everything here runs on the engine's GL thread; rd_gltrace_arm may come from any thread. */
+#include "rd_game.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,10 +103,10 @@ static void dump_frame_end(void) {
   static int checked;
   if (g_dump) { dump_draws(); debugPrintf("[gldump] end\n"); g_dump = 0; return; }
   if (++checked % 30) return;
-  FILE *f = fopen("sdmc:/switch/nier_nx/gl-dump", "rb");
+  FILE *f = fopen(RD_GAME_HOME "/gl-dump", "rb");
   if (!f) return;
   fclose(f);
-  remove("sdmc:/switch/nier_nx/gl-dump");
+  remove(RD_GAME_HOME "/gl-dump");
   g_dump = 1;
   debugPrintf("[gldump] frame starts in fbo %u\n", (unsigned)g_fbo);
 }

@@ -1,4 +1,4 @@
-/* opensles.c -- minimal OpenSL ES shim backed by SDL2 audio
+/* opensles.c -- minimal OpenSL ES shim backed by libnx audio
  *
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
@@ -6,8 +6,8 @@
  * Implements the slice of OpenSL ES 1.0.1 that FMOD's OpenSL output uses (Real Drift's audio):
  * the Object interface (Realize/GetInterface/Destroy), the Engine interface
  * (CreateOutputMix/CreateAudioPlayer), and on each player the Play, Volume and
- * AndroidSimpleBufferQueue interfaces. Players are software-mixed into one SDL2
- * audio device; the buffer-queue completion callback is fired from the SDL
+ * AndroidSimpleBufferQueue interfaces. Players are software-mixed into one libnx
+ * audio device. The buffer-queue completion callback is fired from the
  * audio thread, exactly like Android's fast-track callback.
  * Forked from badpiggies_nx by ChanseyIsTheBest (https://github.com/ChanseyIsTheBest/badpiggies_nx,
  * commit 7726be3), from the so-loader lineage; changed for realdrift_nx. MIT (see LICENSE).
@@ -49,28 +49,28 @@ DEF_IID(VIBRA); DEF_IID(VIRTUALIZER); DEF_IID(VISUALIZATION); DEF_IID(VOLUME);
 
 static SLresult bq_Enqueue(void *self, const void *pBuffer, SLuint32 size) {
   Player *p = CONTAINER(self, Player, bq_vt);
-  SDL_LockMutex(p->lock);
+  rmutexLock(&p->lock);
   const int next = (p->q_tail + 1) % BQ_SLOTS;
   if (next == p->q_head) { // full
-    SDL_UnlockMutex(p->lock);
+    rmutexUnlock(&p->lock);
     return SL_RESULT_PARAMETER_INVALID;
   }
   p->q[p->q_tail].data = pBuffer;
   p->q[p->q_tail].size = size;
   p->q_tail = next;
   p->enqueued++;
-  SDL_UnlockMutex(p->lock);
+  rmutexUnlock(&p->lock);
   return SL_RESULT_SUCCESS;
 }
 
 static SLresult bq_Clear(void *self) {
   Player *p = CONTAINER(self, Player, bq_vt);
-  SDL_LockMutex(p->lock);
+  rmutexLock(&p->lock);
   p->q_head = p->q_tail = 0;
   p->cur = NULL;
   p->cur_pos = p->cur_size = 0;
   p->cur_fpos = 0.0;
-  SDL_UnlockMutex(p->lock);
+  rmutexUnlock(&p->lock);
   return SL_RESULT_SUCCESS;
 }
 
@@ -80,10 +80,10 @@ static SLresult bq_GetState(void *self, void *pState) {
   Player *p = CONTAINER(self, Player, bq_vt);
   if (pState) {
     SLBufferQueueState *st = pState;
-    SDL_LockMutex(p->lock);
+    rmutexLock(&p->lock);
     st->count = (p->q_tail - p->q_head + BQ_SLOTS) % BQ_SLOTS + (p->cur ? 1 : 0);
     st->index = 0;
-    SDL_UnlockMutex(p->lock);
+    rmutexUnlock(&p->lock);
   }
   return SL_RESULT_SUCCESS;
 }
@@ -103,10 +103,10 @@ static const SLBufferQueueItf_ bq_vtable = {
 
 static SLresult play_SetPlayState(void *self, SLuint32 state) {
   Player *p = CONTAINER(self, Player, play_vt);
-  SDL_LockMutex(p->lock);
+  rmutexLock(&p->lock);
   const int was = p->playing;
   p->playing = (state == SL_PLAYSTATE_PLAYING);
-  SDL_UnlockMutex(p->lock);
+  rmutexUnlock(&p->lock);
   if (config.debug_audio && was != p->playing)
     debugPrintf("[audio] player %p: SetPlayState(%u)\n", (void *)p, (unsigned)state);
   if (p->playing) {
@@ -258,11 +258,10 @@ static SLresult player_GetInterface(void *self, const SLInterfaceID iid, void *p
 
 static void player_Destroy(void *self) {
   Player *p = CONTAINER(self, Player, obj_vt);
-  SDL_LockMutex(g_reg_lock);
+  rmutexLock(&g_reg_lock);
   for (int i = 0; i < g_player_count; i++)
     if (g_players[i] == p) g_players[i] = NULL;
-  SDL_UnlockMutex(g_reg_lock);
-  if (p->lock) SDL_DestroyMutex(p->lock);
+  rmutexUnlock(&g_reg_lock);
   free(p);
 }
 
@@ -289,7 +288,7 @@ static SLresult eng_CreateAudioPlayer(void *self, SLObjectItf *pPlayer, SLDataSo
   p->rate = 44100;
   p->sbytes = 2;     // assume 16-bit signed PCM unless the format says otherwise
   p->is_float = 0;
-  p->lock = SDL_CreateMutex();
+  rmutexInit(&p->lock);
 
   if (src && src->pFormat) {
     const SLDataFormat_PCM *fmt = src->pFormat;
@@ -315,7 +314,7 @@ static SLresult eng_CreateAudioPlayer(void *self, SLObjectItf *pPlayer, SLDataSo
 
   ensure_device(p->rate);
 
-  SDL_LockMutex(g_reg_lock);
+  rmutexLock(&g_reg_lock);
   int slot = -1;
   for (int i = 0; i < g_player_count; i++)
     if (g_players[i] == NULL) { slot = i; break; }
@@ -330,7 +329,6 @@ static SLresult eng_CreateAudioPlayer(void *self, SLObjectItf *pPlayer, SLDataSo
       Player *q = g_players[i];
       if (q && q->playing && q->drained > 40) {
         g_players[i] = NULL;
-        if (q->lock) SDL_DestroyMutex(q->lock);
         free(q);
         slot = i;
         break;
@@ -339,7 +337,7 @@ static SLresult eng_CreateAudioPlayer(void *self, SLObjectItf *pPlayer, SLDataSo
   }
   if (slot >= 0)
     g_players[slot] = p;
-  SDL_UnlockMutex(g_reg_lock);
+  rmutexUnlock(&g_reg_lock);
 
   *pPlayer = &p->obj_vt;
   return SL_RESULT_SUCCESS;
@@ -404,8 +402,6 @@ uint32_t slCreateEngine(void **pEngine, uint32_t numOptions, const void *pEngine
    * (registerLib -> dlopen("libOpenSLES.so") -> dlsym("slCreateEngine")). If FMOD
    * still reports error 60 after this line appears, the failure is downstream. */
   debugPrintf("[fmod] slCreateEngine() -- FMOD OpenSL output init reached\n");
-  if (!g_reg_lock)
-    g_reg_lock = SDL_CreateMutex();
   if (!pEngine)
     return SL_RESULT_PARAMETER_INVALID;
   Engine *e = calloc(1, sizeof(*e));

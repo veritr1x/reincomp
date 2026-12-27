@@ -13,6 +13,7 @@
  * how often it resumed and the last frame it did -- for a hang, that shows which async step ran
  * last and never again. */
 #ifdef NIER_EMU
+#include "rd_game.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -199,8 +200,8 @@ void nier_probes_frame(void) {
   static int checked;
   int dump = 0;
   if (++checked % 30 == 0) {
-    FILE *f = fopen("sdmc:/switch/nier_nx/probe-dump", "rb");
-    if (f) { fclose(f); remove("sdmc:/switch/nier_nx/probe-dump"); dump = 1; }
+    FILE *f = fopen(RD_GAME_HOME "/probe-dump", "rb");
+    if (f) { fclose(f); remove(RD_GAME_HOME "/probe-dump"); dump = 1; }
   }
   mutexLock(&g_probe_lock);
   if (dump) {
@@ -217,7 +218,7 @@ void nier_probes_frame(void) {
 }
 
 void nier_probes_install(uintptr_t il2cpp_base, size_t il2cpp_size) {
-  FILE *f = fopen("sdmc:/switch/nier_nx/probes.txt", "rb");
+  FILE *f = fopen(RD_GAME_HOME "/probes.txt", "rb");
   if (!f) return;
   g_il2cpp_lo = il2cpp_base; g_il2cpp_hi = il2cpp_base + il2cpp_size;
   char line[256];

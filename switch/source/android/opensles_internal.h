@@ -11,7 +11,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <SDL2/SDL.h>
+#include <switch/kernel/mutex.h>
 
 // --- OpenSL ES constants ----------------------------------------------------
 
@@ -210,7 +210,7 @@ typedef struct Player {
   SLuint32 cur_size, cur_pos;
   double cur_fpos; // fractional sample index into cur (for rate conversion)
 
-  SDL_mutex *lock;
+  RMutex lock;
 } Player;
 
 typedef struct {
@@ -234,7 +234,7 @@ extern int g_dev;
  * which the audio callback also holds while mixing. */
 extern Player *g_players[MAX_PLAYERS];
 extern int g_player_count;
-extern SDL_mutex *g_reg_lock;
+extern RMutex g_reg_lock;
 /* Starts the sound output on first use at audout's rate (`rate` is ignored:
  * every player is resampled in the mixer); creates g_reg_lock if needed. */
 void ensure_device(int rate);

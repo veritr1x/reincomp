@@ -55,6 +55,7 @@ static volatile int      g_frame = -1;
 static volatile uint64_t g_last_progress;   /* tick of last diag_frame()           */
 static volatile int      g_wd_started;
 static Thread            g_wd_thread;
+static UEvent            g_wd_stop;
 
 /* ------------------------------------------------------------------ helpers */
 static inline uint64_t now_tick(void) { return armGetSystemTick(); }
@@ -431,7 +432,7 @@ static void watchdog_main(void *unused) {
   uint64_t prev_poll = now_tick();
   const uint64_t suspend_limit = armNsToTicks(DIAG_SUSPEND_NS);
   for (;;) {
-    svcSleepThread(DIAG_POLL_NS);
+    if (R_SUCCEEDED(waitSingle(waiterForUEvent(&g_wd_stop), DIAG_POLL_NS))) return;
     uint64_t now = now_tick();
     if (rd_wd_was_suspended(prev_poll, now, suspend_limit)) {
       debugPrintf(RD_LOG_TAG_WD " process was suspended for %llus (HOME or sleep), not a stall\n",
@@ -453,17 +454,30 @@ static void watchdog_main(void *unused) {
 
 void diag_watchdog_start(void) {
   if (g_wd_started) return;
-  g_wd_started = 1;
+  ueventCreate(&g_wd_stop, false);
   nro_range_init();
   if (g_last_progress == 0) g_last_progress = now_tick();
   /* libnx thread: deliberately NOT via the pthread shim under test.
    * 16 KiB stack, priority 0x2C (same band as main), default core. */
   Result rc = threadCreate(&g_wd_thread, watchdog_main, NULL, NULL, 0x4000, 0x2C, -2);
-  if (R_SUCCEEDED(rc) && R_SUCCEEDED(threadStart(&g_wd_thread)))
+  if (R_SUCCEEDED(rc)) {
+    rc = threadStart(&g_wd_thread);
+    if (R_FAILED(rc)) threadClose(&g_wd_thread);
+  }
+  if (R_SUCCEEDED(rc)) {
+    g_wd_started = 1;
     debugPrintf(RD_LOG_TAG_WD " watchdog armed (stall=%llus, poll=1s)\n",
                 (unsigned long long)(DIAG_STALL_NS / 1000000000ull));
-  else
+  } else
     debugPrintf(RD_LOG_TAG_WD " watchdog FAILED to start rc=0x%x\n", rc);
+}
+
+void diag_watchdog_stop(void) {
+  if (!g_wd_started) return;
+  ueventSignal(&g_wd_stop);
+  threadWaitForExit(&g_wd_thread);
+  threadClose(&g_wd_thread);
+  g_wd_started = 0;
 }
 
 void diag_report_self(const char *tag, const char *what) {

@@ -13,6 +13,7 @@
 #include <zlib.h>
 #include "so_util.h"
 #include "rd_modimage.h"
+#include "rd_unity_build.h"
 #include "util.h"
 
 extern so_module unity_mod;
@@ -175,18 +176,18 @@ uintptr_t nx_stream_run(const StreamState *s) {
 
 int rd_install_mesh_stream(uintptr_t ub) {
   rd_image image;
-  if (rd_image_from_module(&unity_mod, &image) || image.vaddr || image.nwords * 4 != 0x11e7c94 ||
+  if (rd_image_from_module(&unity_mod, &image) || image.vaddr || image.nwords * 4 != RD_UNITY_TEXT_SIZE ||
       unity_mod.load_size <= 0x123db38)
     return 0;
   /* Covers the setup, both UV paths, all writes and the exit. */
-  if (crc32(0, (void *)(ub + 0x887f5c), 0x3e4) != 0x1b4e7304 ||
-      crc32(0, (void *)(ub + 0x889ae8), 0x34) != 0x3662e2e1)
+  if (crc32(0, (void *)(ub + RD_UNITY_VALUE(0x887f5c, 0x889e68)), 0x3e4) != RD_UNITY_VALUE(0x1b4e7304, 0x46597264) ||
+      crc32(0, (void *)(ub + RD_UNITY_VALUE(0x889ae8, 0x88b9f4)), 0x34) != 0x3662e2e1)
     return 0;
-  nx_stream_fallback = ub + 0x888070;
-  nx_stream_complete = ub + 0x888334;
+  nx_stream_fallback = ub + RD_UNITY_VALUE(0x888070, 0x889f7c);
+  nx_stream_complete = ub + RD_UNITY_VALUE(0x888334, 0x88a240);
   /* r4 is scratch at the instruction after the 16-byte patch.
    * ldr x4, literal; br x4; .quad nx_stream_bridge */
   uint64_t jump[2] = {UINT64_C(0xd61f008058000044), (uintptr_t)nx_stream_bridge};
-  return !so_patch_code((void *)(ub + 0x88801c), jump, 16);
+  return !so_patch_code((void *)(ub + RD_UNITY_VALUE(0x88801c, 0x889f28)), jump, 16);
 }
 #endif

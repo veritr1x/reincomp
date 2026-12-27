@@ -14,11 +14,15 @@
  * Forked from badpiggies_nx by ChanseyIsTheBest (https://github.com/ChanseyIsTheBest/badpiggies_nx,
  * commit 7726be3), from the colorsheep_nx / laytonbmr_nx so-loader lineage. MIT (see LICENSE). */
 #include <dirent.h>
-#include <SDL2/SDL.h>
+#include <string.h>
+#include <strings.h>
 
 #include "nier_padnative.h"
 #include "nier_server.h"
 #include "nx_net.h"
+#ifdef NIER_STANDALONE
+#include "nx_package.h"
+#endif
 #include "nier_overrides.h"
 #include "nier_symdump.h"
 #include "nier_probe.h"
@@ -52,6 +56,7 @@ volatile int      g_rd_in_frame = 0;
 #include "diag.h"
 #include "nx_crash_handler.h"
 #include "unity_jni.h"
+#include "nier_webpage.h"
 #include "rd_perfstat.h"
 #include "rd_gcbridge.h"
 #include "mem_layout.h"
@@ -498,6 +503,9 @@ static void run_main_loop(void) {
 #endif
     g_rd_in_frame = 0;
     if (!_alive) break;
+#ifdef NIER_STANDALONE
+    nier_page_frame();
+#endif
     rd_menu_frame();                                       /* controller menu navigation */
     rd_offline_frame();                                    /* online features hidden */
     rd_render_frame();                                     /* min_draw_distance, ge_antialiasing */
@@ -566,13 +574,16 @@ static void run_main_loop(void) {
 int main(int argc, char *argv[]) {
   (void)argc; (void)argv;
   nx_stat_start_ns = rd_now_ns();                          /* [load] "at" times */
-  /* No socketInitializeDefault(): the port is offline. The game's socket / DNS imports are
-   * stubs that fail (bionic/shim_libc.c) and there is no Java to reach the network through
-   * (analysis/research/32-offline-ui.md); without the BSD service nothing can go online. */
-  debugPrintf(RD_LOG_TAG_BANNER " realdrift_nx start (Real Drift " RD_GAME_VERSION_NAME ", Unity " RD_UNITY_VERSION ") ===\n");
+#ifdef NIER_STANDALONE
+  mkdir(RD_GAME_HOME, 0777);
+#endif
+  debugPrintf(RD_LOG_TAG_BANNER " nier_nx start (" RD_GAME_REGION " " RD_GAME_VERSION_NAME ", Unity " RD_UNITY_VERSION ") ===\n");
 
   boot_enter_game_folder();
   boot_read_config();
+#ifdef NIER_STANDALONE
+  if (!nx_package_start(argc > 0 ? argv[0] : NULL)) return 0;
+#endif
   nier_server_init();
   nier_server_patch_metadata(NULL);
   if (config.boost_loading) {                          /* modules, init, JNI: CPU bound */
@@ -584,10 +595,6 @@ int main(int argc, char *argv[]) {
   mem_log_boot();
   mem_arm_overcommit();
   boot_pick_resolution();
-
-  SDL_SetMainReady();
-  if (SDL_Init(SDL_INIT_GAMECONTROLLER)   /* sound: rd_audioout */ < 0)
-    debugPrintf("SDL_Init failed: %s\n", SDL_GetError());
 
   check_data();
   boot_sweep_case_probes();
@@ -629,12 +636,24 @@ int main(int argc, char *argv[]) {
   diag_watchdog_start();
 
   run_main_loop();
+  jni_quit_requested = 1;
+  diag_watchdog_stop();
 
+#ifdef NIER_STANDALONE
+  Unity_nativeFocusChanged(fake_env, fake_unityplayer_thiz, 0);
   Unity_nativeDone(fake_env, fake_unityplayer_thiz);
+  unity_prefs_flush();
+  nx_sd_flush();
+  nx_package_stop();
+  nx_sd_flush();
+#else
+  Unity_nativeDone(fake_env, fake_unityplayer_thiz);
+#endif
 
+  debugPrintf("[exit] closing audio\n");
+  debug_log_flush();
   opensles_shutdown();
-  SDL_Quit();
-
+  debugPrintf("[exit] closing runtime\n");
   debug_log_flush();   /* Buffered debug.log */
   extern void NX_NORETURN __libnx_exit(int rc);
   __libnx_exit(0);

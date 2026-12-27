@@ -23,6 +23,7 @@ volatile int jni_quit_requested = 0;
 // ---------------------------------------------------------------------------
 
 #include "nier_octo_http.h"
+#include "nier_webpage.h"
 #include "nier_avpro.h"
 #include "unity_softinput.h"
 #include "unity_jni.h"
@@ -298,6 +299,10 @@ static void j_CallVoidMethodV(void *env, void *recv, FakeID *id, va_list va) {
 // slots fell through to the unimplemented stub and returned 0/null, hanging the
 // first scene (e.g. UNIMPL slot 116 == CallStaticObjectMethodA).
 static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
+#ifdef NIER_STANDALONE
+  if (nier_page_method(id->cls) && !strcmp(id->name, "getUrl"))
+    return jni_make_string(nier_page_url());
+#endif
   // getProperty()'s String key lives in jvalue[0] and does NOT survive the
   // va_list-less forward below, so pull it directly. FMOD's OpenSL output reads
   // PROPERTY_OUTPUT_FRAMES_PER_BUFFER through this "A" path; without the key it
@@ -320,6 +325,9 @@ static void *j_CallObjectMethodA (void *e, void *r, FakeID *id, const void *a){
   return j_CallObjectMethod(e, r, id);
 }
 static juint j_CallBooleanMethodA(void *e, void *r, FakeID *id, const void *a){ (void)a;
+#ifdef NIER_STANDALONE
+  if (nier_page_method(id->cls)) return nier_page_call(id->name, a);
+#endif
   if (nier_avpro_is_player(r) && a && !strcmp(id->name, "OpenVideoFromFile"))   /* (String path, long offset, ...) */
     nier_avpro_open(r, obj_str(((void *const *)a)[0]), ((const int64_t *)a)[1]);
   if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
@@ -340,9 +348,15 @@ static juint j_CallLongMethodA   (void *e, void *r, FakeID *id, const void *a){ 
   if (nier_avpro_is_player(r)) return nier_avpro_call_int(r, id->name, (a ? *(const uint64_t *)a : 0));
   return j_CallLongMethod(e, r, id); }
 static float j_CallFloatMethodA  (void *e, void *r, FakeID *id, const void *a){ (void)a;
+#ifdef NIER_STANDALONE
+  if (nier_page_method(id->cls)) return nier_page_dimension(id->name);
+#endif
   if (nier_avpro_is_player(r)) return nier_avpro_call_float(r, id->name);
   return j_CallFloatMethod(e, r, id); }
 static void  j_CallVoidMethodA   (void *e, void *r, FakeID *id, const void *a){ (void)a;
+#ifdef NIER_STANDALONE
+  if (nier_page_method(id->cls)) { nier_page_call(id->name, a); return; }
+#endif
   if (nier_octo_is_handle(r)) { nier_octo_call_void(r, id->name); return; }
   if (nier_avpro_is_player(r)) { nier_avpro_call_void(r, id->name, (a ? *(const uint64_t *)a : 0)); return; }
   if (a && !strcmp(id->name, "showSoftInput")) {      /* jvalue[]: 8 bytes each */

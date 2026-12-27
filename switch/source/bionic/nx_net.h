@@ -15,6 +15,9 @@ int  nx_net_init(void);
 int  nx_net_is_up(void);
 /* close() hook: the fd is no longer a socket. */
 void nx_net_forget(int fd);
+#ifdef NIER_STANDALONE
+int nx_net_local(int fd);
+#endif
 
 int  nx_net_socket(int domain, int type, int proto);
 int  nx_net_connect(int fd, const void *addr, unsigned len);

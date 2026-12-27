@@ -4,6 +4,7 @@
  * Split out of imports.c, forked from badpiggies_nx by ChanseyIsTheBest
  * (https://github.com/ChanseyIsTheBest/badpiggies_nx, commit 7726be3); extended for realdrift_nx.
  * MIT (see LICENSE). */
+#include "rd_game.h"
 #define _GNU_SOURCE
 
 #include <string.h>
@@ -172,7 +173,7 @@ static void nier_dump_frame(EGLDisplay d, EGLSurface s, unsigned n) {
   glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)fbo);
   size_t lit = 0;
   for (size_t i = 0; i < (size_t)w * h; i++) if (px[i * 4] > 8 || px[i * 4 + 1] > 8 || px[i * 4 + 2] > 8) lit++;
-  char path[96]; snprintf(path, sizeof path, "sdmc:/switch/nier_nx/frame-%u.ppm", n);
+  char path[96]; snprintf(path, sizeof path, RD_GAME_HOME "/frame-%u.ppm", n);
   FILE *f = fopen(path, "wb");
   if (f) {
     fprintf(f, "P6\n%d %d\n255\n", w, h);

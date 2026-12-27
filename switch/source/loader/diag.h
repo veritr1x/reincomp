@@ -61,6 +61,7 @@ void diag_frame(int frame);
 
 /* Spawn the watchdog. Idempotent. Call once after boot, before the loop. */
 void diag_watchdog_start(void);
+void diag_watchdog_stop(void);
 
 /* debug_load (rd_loadprof.h): fills out[0..max) with every registered engine thread's id, name
  * and CPU time so far (svcGetInfo ThreadTickCount); returns how many. Any thread. */

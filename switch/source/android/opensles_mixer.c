@@ -22,13 +22,13 @@ int g_dev = 0;                    /* 1 once rd_audioout runs */
 static int g_dev_rate = 44100;
 Player *g_players[MAX_PLAYERS];
 int g_player_count = 0;
-SDL_mutex *g_reg_lock = NULL;
+RMutex g_reg_lock;  /* libnx recursive mutexes are initially all zero. */
 
 
 
 // Read one sample (at sample-index k within the buffer) and return it scaled to
 // signed-16-bit range, regardless of the source format. The shim's accumulator
-// and SDL device are S16; FMOD's master output player can be 16-bit int, 32-bit
+// and output device are S16; FMOD's master output player can be 16-bit int, 32-bit
 // int, or 32-bit float, so normalise here.
 static inline int32_t read_sample_s16(const void *buf, long k, int sbytes, int is_float) {
   if (is_float) {
@@ -53,9 +53,9 @@ static void mix_player(Player *p, int32_t *acc, int frames) {
 
   // A playing player with nothing queued is a finished one-shot SE the engine
   // fired and never Destroy'd; count the dry callbacks so alloc can recycle it.
-  SDL_LockMutex(p->lock);
+  rmutexLock(&p->lock);
   const int dry = (!p->cur) && (p->q_head == p->q_tail);
-  SDL_UnlockMutex(p->lock);
+  rmutexUnlock(&p->lock);
   if (dry) { if (p->drained < (1 << 20)) p->drained++; return; }
   p->drained = 0;
 
@@ -73,14 +73,14 @@ static void mix_player(Player *p, int32_t *acc, int frames) {
     // carrying the fractional remainder across buffer boundaries.
     for (;;) {
       if (!p->cur) {
-        SDL_LockMutex(p->lock);
+        rmutexLock(&p->lock);
         const int have = (p->q_head != p->q_tail);
         BQBuffer b = { NULL, 0 };
         if (have) {
           b = p->q[p->q_head];
           p->q_head = (p->q_head + 1) % BQ_SLOTS;
         }
-        SDL_UnlockMutex(p->lock);
+        rmutexUnlock(&p->lock);
         if (!have) {
           p->underruns++;
           return; // underrun: rest of the block stays silent
@@ -136,14 +136,14 @@ static void log_players_locked(void) {
   for (int i = 0; i < g_player_count; i++) {
     Player *p = g_players[i];
     if (!p) continue;
-    SDL_LockMutex(p->lock);
+    rmutexLock(&p->lock);
     const int queued = (p->q_tail - p->q_head + BQ_SLOTS) % BQ_SLOTS;
     debugPrintf("[audio]   player %d %p: in_use %d playing %d gain %.3f muted %d queued %d cur %d "
                 "cb %d | enqueued %u callbacks %u underruns %u drained %d\n",
                 i, (void *)p, p->in_use, p->playing, (double)p->gain, p->muted, queued,
                 p->cur != NULL, p->cb != NULL, (unsigned)p->enqueued, (unsigned)p->callbacks,
                 (unsigned)p->underruns, p->drained);
-    SDL_UnlockMutex(p->lock);
+    rmutexUnlock(&p->lock);
   }
 }
 
@@ -166,11 +166,11 @@ static void audio_callback(void *ud, uint8_t *stream, int len) {
   if (frames > 8192) { memset(stream, 0, len); return; }
   memset(acc, 0, frames * 2 * sizeof(int32_t));
 
-  SDL_LockMutex(g_reg_lock);
+  rmutexLock(&g_reg_lock);
   for (int i = 0; i < g_player_count; i++)
     if (g_players[i] && g_players[i]->in_use)
       mix_player(g_players[i], acc, frames);
-  SDL_UnlockMutex(g_reg_lock);
+  rmutexUnlock(&g_reg_lock);
   nier_avpro_mix(acc, frames, g_dev_rate);         /* story movies' sound (nier_avpro.c) */
   __atomic_add_fetch(&g_device_blocks, 1, __ATOMIC_RELAXED);
 
@@ -196,9 +196,9 @@ static void audio_callback(void *ud, uint8_t *stream, int len) {
     if (ev != RD_AW_NONE) {
       debugPrintf(ev == RD_AW_SILENT ? "[audio] output silent for %.1f s; players:\n"
                                      : "[audio] sound back after %.1f s of silence; players:\n", secs);
-      SDL_LockMutex(g_reg_lock);
+      rmutexLock(&g_reg_lock);
       log_players_locked();
-      SDL_UnlockMutex(g_reg_lock);
+      rmutexUnlock(&g_reg_lock);
     }
   }
 }
@@ -210,9 +210,9 @@ void opensles_audio_watch(void) {
   if (now == last && !stopped && g_dev) {
     stopped = 1;
     debugPrintf("[audio] the audio output callback stopped (%u blocks so far); players:\n", (unsigned)now);
-    SDL_LockMutex(g_reg_lock);
+    rmutexLock(&g_reg_lock);
     log_players_locked();
-    SDL_UnlockMutex(g_reg_lock);
+    rmutexUnlock(&g_reg_lock);
   } else if (now != last && stopped) {
     stopped = 0;
     debugPrintf("[audio] the audio output callback runs again\n");
@@ -224,8 +224,6 @@ void ensure_device(int rate) {
   (void)rate; // players run at mixed rates (22050/44100); the output runs at the Switch's
               // native 48000 and mix_player resamples each player instead of letting the
               // first player pin the device rate.
-  if (!g_reg_lock)
-    g_reg_lock = SDL_CreateMutex();
   if (g_dev)
     return;
   const int have = rd_audioout_open(audio_callback, NULL);

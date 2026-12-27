@@ -11,13 +11,27 @@
 #define METADATA_LEAF "global-metadata.dat"
 #define METADATA_PATH RD_GAME_HOME "/il2cpp/Metadata/" METADATA_LEAF
 #define METADATA_ORIG METADATA_PATH ".orig"
-#define OFFICIAL_API  "api.app.nierreincarnation.com"
+#ifdef NIER_JP
+#define SERVICE_DOMAIN "app.nierreincarnation.jp"
+#else
+#define SERVICE_DOMAIN "app.nierreincarnation.com"
+#endif
+#define OFFICIAL_API  "api." SERVICE_DOMAIN
+#define WEB_HOST      "web." SERVICE_DOMAIN
 
 static char g_host[64] = "127.0.0.1";
+#ifdef NIER_STANDALONE
+static const int g_grpc_port = 8003 + RD_BUNKER_OFFSET;
+static const int g_web_port = 8080 + RD_BUNKER_OFFSET;
+#else
 static int  g_grpc_port = 38003;
 static int  g_web_port  = 38080;
+#endif
 
 void nier_server_init(void) {
+#ifdef NIER_STANDALONE
+  debugPrintf("[server] local Bunker, gRPC %d, web %d\n", g_grpc_port, g_web_port);
+#else
   FILE *f = fopen(RD_GAME_HOME "/server.txt", "r");
   if (f) {
     char line[160];
@@ -34,6 +48,7 @@ void nier_server_init(void) {
   }
   debugPrintf("[server] %s, gRPC port %d, web port %d%s\n", g_host, g_grpc_port, g_web_port,
               f ? " (server.txt)" : " (defaults; no server.txt)");
+#endif
 }
 
 static uint8_t *read_all(const char *path, size_t *size) {
@@ -91,6 +106,32 @@ static int replace_literal(uint8_t *data, size_t size, const char *old_text, con
   return 0;
 }
 
+/* Both editions store a web root literal. JP can include a userinfo
+ * component. Match only an exact root and do not record that component. */
+static int replace_web_root(uint8_t *data, size_t size, const char *web) {
+  const uint32_t table = rd32(data + 8), table_size = rd32(data + 12);
+  const uint32_t blob = rd32(data + 16), blob_size = rd32(data + 20);
+  if ((uint64_t)table + table_size > size || (uint64_t)blob + blob_size > size) return 0;
+  const size_t host = sizeof WEB_HOST - 1;
+  for (size_t i = 0; i + 8 <= table_size; i += 8) {
+    uint8_t *row = data + table + i;
+    uint32_t len = rd32(row), at = rd32(row + 4);
+    if (len < 8 + host || len > 160 || (uint64_t)at + len > blob_size) continue;
+    uint8_t *text = data + blob + at;
+    size_t prefix = len - host;
+    if (memcmp(text, "https://", 8) || memcmp(text + prefix, WEB_HOST, host)) continue;
+    if (prefix > 8 && (text[prefix-1] != '@' || memchr(text + 8, '/', prefix - 8))) continue;
+    size_t n = strlen(web);
+    if (n > len) return 0;
+    uint32_t new_size = (uint32_t)n;
+    memcpy(row, &new_size, 4);
+    memcpy(text, web, n);
+    memset(text + n, 0, len - n);
+    return 1;
+  }
+  return 0;
+}
+
 void nier_server_patch_metadata(const char *path) {
   if (path) {
     const size_t n = strlen(path), m = sizeof METADATA_LEAF - 1;
@@ -123,16 +164,15 @@ void nier_server_patch_metadata(const char *path) {
   snprintf(web_slash, sizeof web_slash, "%s/", web);
   const struct { const char *from, *to; } swaps[] = {
     { OFFICIAL_API, g_host },
-    { "https://web.app.nierreincarnation.com/assets/release/{0}/database.bin", web_db },
-    { "https://web.app.nierreincarnation.com", web },
-    { "https://resources-api.app.nierreincarnation.com/", web_slash },
+    { "https://" WEB_HOST "/assets/release/{0}/database.bin", web_db },
+    { "https://resources-api." SERVICE_DOMAIN "/", web_slash },
   };
-  int done = 0;
+  int done = replace_web_root(data, size, web);
   for (unsigned i = 0; i < sizeof swaps / sizeof *swaps; i++) done += replace_literal(data, size, swaps[i].from, swaps[i].to);
   const int same = size == live_size && !memcmp(data, live, size);
   if (!same && !write_all(METADATA_PATH, data, size)) debugPrintf("[server] metadata write failed\n");
   debugPrintf("[server] metadata: %d of %u address literal(s) point at %s%s\n", done,
-              (unsigned)(sizeof swaps / sizeof *swaps), g_host, same ? " (already written)" : "");
+              1 + (unsigned)(sizeof swaps / sizeof *swaps), g_host, same ? " (already written)" : "");
   free(data); free(live);
 }
 

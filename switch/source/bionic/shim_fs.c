@@ -15,6 +15,9 @@
 
 #include "rd_statcache.h"
 #include "nier_server.h"
+#ifdef NIER_STANDALONE
+#include "nx_assets.h"
+#endif
 #include "nx_net.h"
 #include "rd_platform.h"
 #include "rd_device.h"
@@ -211,7 +214,12 @@ int rename_fake(const char *oldp, const char *newp) {
   newp = asset_redirect(newp, rb2, sizeof rb2);
   if (fs_write_refused(newp)) return -1;
 
-  if (rename(oldp, newp) == 0) return 0;          /* 1. destination absent: plain rename */
+  if (rename(oldp, newp) == 0) {                 /* 1. destination absent: plain rename */
+#ifdef NIER_STANDALONE
+    nx_assets_published(newp);
+#endif
+    return 0;
+  }
 
   struct stat st;
   if (stat(newp, &st) != 0) {                     /* dest really is absent -> genuine error */
@@ -421,6 +429,9 @@ long read_fake(int fd, void *buf, size_t count) {          /* [perf] read= */
 /* read() routing: fake-pipe fds to fakefd.c, archives through the block cache, read-ahead fds
  * through their window, the rest to newlib. */
 static long read_fake_inner(int fd, void *buf, size_t count) {
+#ifdef NIER_STANDALONE
+  if (nx_net_local(fd)) return nx_net_recv(fd, buf, count, 0);
+#endif
   if (fakefd_is_fake(fd)) return fakefd_read(fd, buf, count);
   if (arch_has(fd)) return arch_read(fd, buf, count, 0);
   { struct RaCache *c = ra_find(fd); if (c) return ra_read(c, fd, buf, count); }
@@ -444,6 +455,9 @@ static long read_fake_inner(int fd, void *buf, size_t count) {
 }
 long write_fake(int fd, const void *buf, size_t count) {
   if (fakefd_is_fake(fd)) return fakefd_write(fd, buf, count);
+#ifdef NIER_STANDALONE
+  if (nx_net_local(fd)) return nx_net_send(fd, buf, count, 0);
+#endif
   /* The engine's stdout/stderr (Boehm writes its fatal messages to fd 2) go nowhere on the
    * Switch; log them, flushed at once, like the stdio FILE streams (shim_stdio.c). */
   if (fd == STDOUT_FILENO || fd == STDERR_FILENO) {

@@ -3,6 +3,7 @@
  * own reflection API. Runs once, on the main thread, when the file "dumpsyms" is in the game
  * folder. Lines: "<rva hex> <image> <Namespace.Class>$$<Method>". */
 #ifdef NIER_EMU
+#include "rd_game.h"
 #include <stdint.h>
 #include <stdio.h>
 
@@ -12,7 +13,7 @@
 typedef void *(*sym_fn)(void *ctx, const char *name);
 
 void nier_symdump(uintptr_t il2cpp_base, size_t il2cpp_size, sym_fn sym, void *ctx) {
-  FILE *want = fopen("sdmc:/switch/nier_nx/dumpsyms", "rb");
+  FILE *want = fopen(RD_GAME_HOME "/dumpsyms", "rb");
   if (!want) return;
   fclose(want);
   void *(*domain_get)(void) = sym(ctx, "il2cpp_domain_get");
@@ -31,7 +32,7 @@ void nier_symdump(uintptr_t il2cpp_base, size_t il2cpp_size, sym_fn sym, void *c
     debugPrintf("[syms] the il2cpp reflection API is incomplete: no dump\n");
     return;
   }
-  FILE *out = fopen("sdmc:/switch/nier_nx/symbols.txt", "wb");
+  FILE *out = fopen(RD_GAME_HOME "/symbols.txt", "wb");
   if (!out) return;
   size_t nasm = 0, nmeth = 0, nclass = 0;
   void **asms = get_assemblies(domain_get(), &nasm);
@@ -57,7 +58,7 @@ void nier_symdump(uintptr_t il2cpp_base, size_t il2cpp_size, sym_fn sym, void *c
     }
   }
   fclose(out);
-  remove("sdmc:/switch/nier_nx/dumpsyms");
+  remove(RD_GAME_HOME "/dumpsyms");
   debugPrintf("[syms] %zu methods of %zu classes in %zu assemblies -> symbols.txt\n", nmeth, nclass, nasm);
 }
 #else

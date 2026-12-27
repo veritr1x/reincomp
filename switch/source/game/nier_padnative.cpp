@@ -1,7 +1,8 @@
 // nier_padnative.cpp -- see nier_padnative.h. The shared game side (desktop-focus.h,
 // desktop-move.h, desktop-skip.h) reaches IL2CPP through a resolver, as on Linux and the phones;
 // here the resolver is libil2cpp's export table.
-#define PAD_FOCUS_LOG "sdmc:/switch/nier_nx/pad-focus.log"
+#include "rd_game.h"
+#define PAD_FOCUS_LOG RD_GAME_HOME "/pad-focus.log"
 #include "pad-native-game.h"
 
 #include "nier_padnative.h"
@@ -83,7 +84,7 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
 #else
         debugPrintf((char *)"[pad] native controller on\n");
 #endif
-        if (FILE *off = std::fopen("sdmc:/switch/nier_nx/no-pad-rest", "rb")) {   // to compare
+        if (FILE *off = std::fopen(RD_GAME_HOME "/no-pad-rest", "rb")) {   // to compare
             std::fclose(off);
             restOff = true;
             debugPrintf((char *)"[pad] asked every frame (no-pad-rest)\n");

@@ -29,6 +29,10 @@
 #include "util.h"
 #include "shim_fs.h"
 #include "nx_net.h"
+#ifdef NIER_STANDALONE
+#include "nx_loop.h"
+#include "nx_assets.h"
+#endif
 #include "nier_octo_http.h"
 
 #define OH_TAG          0x4f485431u   /* 'OHT1' */
@@ -129,6 +133,11 @@ static void fail(Download *d, const char *message) {
 
 /* A connected non-blocking socket to host:port, or -1 with the download failed. */
 static int open_socket(Download *d, const char *host, const char *port) {
+#ifdef NIER_STANDALONE
+  int s = strcmp(host, "127.0.0.1") ? -1 : nx_loop_open((unsigned)atoi(port));
+  if (s < 0) fail(d, "cannot reach local Bunker");
+  return s;
+#else
   struct addrinfo hints = {0}, *found = NULL, literal = {0};
   struct sockaddr_in addr = {0};
   hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
@@ -162,13 +171,18 @@ static int open_socket(Download *d, const char *host, const char *port) {
   if (found) freeaddrinfo(found);
   if (s < 0) fail(d, d->abort ? "aborted" : "cannot connect to the server");
   return s;
+#endif
 }
 
 /* Sends all of buf; 0 on failure. */
 static int send_all(Download *d, int s, const char *buf, size_t len) {
   const uint64_t start = now_ms(); int ms = 1;
   while (len) {
+#ifdef NIER_STANDALONE
+    const ssize_t n = nx_loop_send(s, buf, len, MSG_DONTWAIT);
+#else
     const ssize_t n = send(s, buf, len > NX_NET_MAX_IO ? NX_NET_MAX_IO : len, 0);
+#endif
     if (n > 0) { buf += n; len -= (size_t)n; ms = 1; continue; }
     if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) return 0;
     if (d->abort || now_ms() - start > OH_IDLE_MS) return 0;
@@ -182,7 +196,11 @@ static ssize_t receive(Download *d, int s, char *buf, size_t cap) {
   const uint64_t start = now_ms(); int ms = 1;
   for (;;) {
     if (d->abort) return -1;
+#ifdef NIER_STANDALONE
+    const ssize_t n = nx_loop_recv(s, buf, cap, MSG_DONTWAIT);
+#else
     const ssize_t n = recv(s, buf, cap > NX_NET_MAX_IO ? NX_NET_MAX_IO : cap, 0);
+#endif
     if (n >= 0) return n;
     if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
     if (now_ms() - start > OH_IDLE_MS) return -1;
@@ -287,9 +305,49 @@ static int fetch(Download *d, char **url, char *chunk) {
 done:
   if (out) fclose(out);
   free(filebuf);
+#ifdef NIER_STANDALONE
+  nx_loop_close(s);
+#else
   close(s);
+#endif
   return follow;
 }
+
+#ifdef NIER_STANDALONE
+/* Keep Octo's normal temporary file and atomic cache insertion. Bunker
+ * supplies generated resources and anything outside the original catalog. */
+static int copy_local(Download *d, char *chunk) {
+  char source[1280], expected[33];
+  int length = nx_assets_download(d->url, d->path, source, sizeof source, expected);
+  if (!length) return 0;
+  FILE *in = fopen(source, "rb");
+  if (!in) return 0;
+  mkdir_parents(d->path);
+  FILE *out = fopen(d->path, "wb");
+  if (!out) { fclose(in); return 0; }
+  Md5 md5;
+  md5_init(&md5);
+  int written = 0;
+  while (written < length && !d->abort) {
+    size_t n = fread(chunk, 1, OH_CHUNK, in);
+    if (!n || n > (size_t)(length - written) || fwrite(chunk, 1, n, out) != n) break;
+    md5_update(&md5, (const uint8_t *)chunk, n);
+    written += (int)n;
+  }
+  char actual[33];
+  md5_hex(&md5, actual);
+  int ok = written == length && fgetc(in) == EOF && !ferror(in) && !strcasecmp(actual, expected);
+  fclose(in);
+  if (fclose(out) || !ok) { remove(d->path); return 0; }
+  mutexLock(&d->lock);
+  memcpy(d->md5, actual, sizeof actual);
+  d->content_length = d->written = written;
+  d->status = 200;
+  d->complete = 1;
+  mutexUnlock(&d->lock);
+  return 1;
+}
+#endif
 
 static void worker(void *arg) {
   Download *d = arg;
@@ -306,6 +364,13 @@ static void worker(void *arg) {
   char *chunk = malloc(OH_CHUNK);
   if (!chunk) fail(d, "out of memory");
   else {
+#ifdef NIER_STANDALONE
+    if (copy_local(d, chunk)) {
+      static unsigned copied;
+      unsigned n = __atomic_add_fetch(&copied, 1, __ATOMIC_RELAXED);
+      if (n == 1 || n % 500 == 0) debugPrintf("[octo] %u objects copied locally\n", n);
+    } else
+#endif
     for (int i = 0; i < OH_REDIRECTS && fetch(d, &d->url, chunk); i++) {}
     if (!d->complete) fail(d, "too many redirects");
     free(chunk);

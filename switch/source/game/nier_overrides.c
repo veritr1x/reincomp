@@ -1,4 +1,4 @@
-/* nier_overrides.c -- C# entry points of NieR Re[in]carnation 3.7.1 (global) that the port
+/* nier_overrides.c -- C# entry points of NieR Re[in]carnation 3.7.1 that the port
  * answers itself, patched in libil2cpp before any managed code runs.
  *
  * The APK's Java SDKs (Adjust, ironSource, Play Billing, Play Integrity, device probes) do
@@ -7,6 +7,12 @@
  * answers are the Windows host's (host/absent_sdk_overrides.h, host/server_profile.h): the
  * table is generated from them by tools/gen_nier_overrides.py, with each function's first
  * instruction, so nothing is patched in a library these addresses do not belong to. */
+#include "rd_game.h"
+#include "../../../game/guest.h"
+
+/* Share the desktop player's reviewed regional method map. A missing JP
+ * entry is a compile-time error. Keep the instruction guards in both builds. */
+#define GAME_RVA(key) (GAME_PC(key) - 0x80000000u)
 #include <stdint.h>
 #include <stddef.h>
 
@@ -32,17 +38,17 @@ static const struct { uint32_t rva, first; int kind; const char *name; } NIER_OV
 
 /* --- stand-ins with a body, from host/absent_sdk_overrides.h ------------------------------ */
 
-#define RVA_ATTEST_LISTENER_CTOR 0x3615c94u   /* SafetyNet.AttestListener..ctor(callback) */
-#define RVA_ATTEST               0x3615d1cu   /* SafetyNet.Attest(apiKey, nonce, listener) */
-#define RVA_ATTEST_ON_RESULT     0x361614cu   /* SafetyNet.AttestListener.onResult(result) */
-#define RVA_REQUEST_INTEGRITY    0x53f7ea8u   /* IntegrityManager.RequestIntegrityToken(request) */
-#define RVA_INIT_METHOD          0x25c6f04u   /* il2cpp: initialise a method's metadata */
-#define RVA_OBJECT_NEW           0x25c6fccu   /* il2cpp: allocate an object of a class */
-#define RVA_OPERATION_CTOR       0x382d9dcu   /* IntegrityAsyncOperation<IntegrityTokenResponse>..ctor */
-#define RVA_INTEGRITY_INIT_FLAG  0x79a4e5fu   /* RequestIntegrityToken's "metadata ready" byte */
-#define RVA_INTEGRITY_USAGE      0x726c518u   /* -> its metadata usage index */
-#define RVA_OPERATION_CLASS      0x734eed8u   /* -> the operation's class */
-#define RVA_OPERATION_CTOR_INFO  0x7356ae0u   /* -> the constructor's method info */
+#define RVA_ATTEST_LISTENER_CTOR GAME_RVA(83615c94)   /* SafetyNet.AttestListener..ctor(callback) */
+#define RVA_ATTEST               GAME_RVA(83615d1c)   /* SafetyNet.Attest(apiKey, nonce, listener) */
+#define RVA_ATTEST_ON_RESULT     GAME_RVA(8361614c)   /* SafetyNet.AttestListener.onResult(result) */
+#define RVA_REQUEST_INTEGRITY    GAME_RVA(853f7ea8)   /* IntegrityManager.RequestIntegrityToken(request) */
+#define RVA_INIT_METHOD          GAME_RVA(825c6f04)   /* il2cpp: initialise a method's metadata */
+#define RVA_OBJECT_NEW           GAME_RVA(825c6fcc)   /* il2cpp: allocate an object of a class */
+#define RVA_OPERATION_CTOR       GAME_RVA(8382d9dc)   /* IntegrityAsyncOperation<IntegrityTokenResponse>..ctor */
+#define RVA_INTEGRITY_INIT_FLAG  GAME_RVA(879a4e5f)   /* RequestIntegrityToken's "metadata ready" byte */
+#define RVA_INTEGRITY_USAGE      GAME_RVA(8726c518)   /* -> its metadata usage index */
+#define RVA_OPERATION_CLASS      GAME_RVA(8734eed8)   /* -> the operation's class */
+#define RVA_OPERATION_CTOR_INFO  GAME_RVA(87356ae0)   /* -> the constructor's method info */
 
 static uintptr_t g_il2cpp;
 
@@ -75,10 +81,19 @@ static void *request_integrity_token(void *self, void *request, void *method) {
  * holds the instruction of the pinned 3.7.1 global build. */
 static int install_purchase_patches(uintptr_t base) {
   static const struct { uint32_t rva, was, now; } sites[] = {
+#ifdef NIER_JP
+    /* game/jp/patches.json and the local hostname choice in linux-patches.json. */
+    { 0x2839ccc, 0x340016e8u, 0xd503201fu },
+    { 0x2839cd0, 0xa9430a61u, 0x14000019u },
+    { 0x283c04c, 0xb4001af5u, 0xb4001675u },
+    { 0x2838858, 0x34000068u, 0xd503201fu },
+    { 0x366b5d4, 0x36000180u, 0xd503201fu },
+#else
     { 0x2831ca8, 0x340016e8u, 0xd503201fu },   /* store never initialized: stay on the normal path */
     { 0x2831cac, 0xa9430a61u, 0x14000019u },   /* skip the purchasing alert and its dialog */
     { 0x2834028, 0xb4001af5u, 0xb4001675u },   /* no store controller: the cancelled-return path */
     { 0x2830834, 0x34000068u, 0xd503201fu },   /* store initialization answers at once (no 8 s wait) */
+#endif
   };
   for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++)
     if (*(const uint32_t *)(base + sites[i].rva) != sites[i].was) return 0;
@@ -97,7 +112,14 @@ static int install_purchase_patches(uintptr_t base) {
  *    instead of testing all 62; same order, the visitor call at its original address.
  * A file named no-speed-patches in the game folder leaves both out, and the cache dates
  * below, to compare. */
-static const uint32_t FOLLOW_WAS[] = { 0xf0021089u }, FOLLOW_NOW[] = { 0x1400004fu };
+#ifdef NIER_JP
+static const uint32_t FOLLOW_WAS[] = { 0x90020dc9u };
+#define UPDATE_DATE_CALL 0x9407816eu
+#else
+static const uint32_t FOLLOW_WAS[] = { 0xf0021089u };
+#define UPDATE_DATE_CALL 0x94071facu
+#endif
+static const uint32_t FOLLOW_NOW[] = { 0x1400004fu };
 static const uint32_t LIVENESS_WAS[] = {
   0x320017f6u, 0x927ff908u, 0xf9400515u, 0x320003f7u, 0x9ad622e8u, 0xea15011fu, 0x54000080u,
   0xf9400280u, 0xaa1303e1u, 0x940000a5u, 0xd10006d6u, 0xf10006dfu, 0x91002294u, 0x54fffee1u,
@@ -111,10 +133,10 @@ _Static_assert(sizeof LIVENESS_WAS == sizeof LIVENESS_NOW, "the liveness patch k
 static void install_cache_dates(uintptr_t base);
 static void install_speed_patches(uintptr_t base) {
   static const struct { uint32_t rva; const uint32_t *was, *now; size_t bytes; const char *name; } sites[] = {
-    { 0x30cfe74, FOLLOW_WAS, FOLLOW_NOW, sizeof FOLLOW_WAS, "field navigation" },
-    { 0x257d730, LIVENESS_WAS, LIVENESS_NOW, sizeof LIVENESS_WAS, "liveness walk" },
+    { GAME_RVA(830cfe74), FOLLOW_WAS, FOLLOW_NOW, sizeof FOLLOW_WAS, "field navigation" },
+    { GAME_RVA(8257d730), LIVENESS_WAS, LIVENESS_NOW, sizeof LIVENESS_WAS, "liveness walk" },
   };
-  FILE *off = fopen("sdmc:/switch/nier_nx/no-speed-patches", "rb");
+  FILE *off = fopen(RD_GAME_HOME "/no-speed-patches", "rb");
   if (off) { fclose(off); debugPrintf("[patch] speed patches left out (no-speed-patches)\n"); return; }
   install_cache_dates(base);
   for (unsigned i = 0; i < sizeof sites / sizeof *sites; i++) {
@@ -137,10 +159,10 @@ static void install_speed_patches(uintptr_t base) {
  *  - Storage.UpdateMeta(path, force) and Storage.UpdateDate(path) only set the date (+0x18).
  *  - The queued Storage.WriteMeta(path), a closure with the storage at +0x10 and the path at
  *    +0x18, writes only where there is no .meta. */
-#define RVA_UPDATE_META   0x3d9d9b8
-#define RVA_UPDATE_DATE   0x3d9bf1c
-#define RVA_WRITE_QUEUED  0x3d9e0b4
-#define RVA_WRITE_META    0x3d9ddb8
+#define RVA_UPDATE_META   GAME_RVA(83d9d9b8)
+#define RVA_UPDATE_DATE   GAME_RVA(83d9bf1c)
+#define RVA_WRITE_QUEUED  GAME_RVA(83d9e0b4)
+#define RVA_WRITE_META    GAME_RVA(83d9ddb8)
 static uintptr_t g_dates_base;
 
 static void cache_date_now(void *storage) {
@@ -177,7 +199,7 @@ static void install_cache_dates(uintptr_t base) {
     { RVA_WRITE_QUEUED, 0xf9400808u, (void *)&cache_write_queued },
   };
   /* UpdateDate's own call for the date, and the head of WriteMeta, say this is the pinned build. */
-  int pinned = *(const uint32_t *)(base + RVA_UPDATE_DATE + 0x60) == 0x94071facu &&
+  int pinned = *(const uint32_t *)(base + RVA_UPDATE_DATE + 0x60) == UPDATE_DATE_CALL &&
                *(const uint32_t *)(base + RVA_WRITE_META) == 0xf81c0ff7u;
   for (unsigned i = 0; pinned && i < sizeof sites / sizeof *sites; i++)
     pinned = *(const uint32_t *)(base + sites[i].rva) == sites[i].first;

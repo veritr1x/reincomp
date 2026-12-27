@@ -57,6 +57,7 @@ extern const char *jni_string_utf(void *jstr);
  * Main thread. */
 const char *unity_prefs_get_string(const char *key);
 void        unity_prefs_put_string(const char *key, const char *val);
+void        unity_prefs_flush(void);
 
 /* SharedPreferences.getFloat -> 1 and *out set if handled (unity_jni.c). */
 int unity_prefs_get_float(const void *id, va_list va, float *out);

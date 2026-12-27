@@ -134,6 +134,7 @@ static void prefs_flush(void){
   g_kv_dirty=0;
   debugPrintf("[prefs] flush: wrote %d entries to %s\n", g_kv_n, p);
 }
+void unity_prefs_flush(void) { prefs_flush(); }
 
 /* PlayerPrefs: Unity reaches them through the Java SharedPreferences API (getString/putInt/...
  * on the fake objects in this file); this store keeps them in RD_PREFS_FILE on the SD card. */

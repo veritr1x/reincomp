@@ -1,0 +1,57 @@
+*{box-sizing:border-box;margin:0;padding:0;border:0}
+html,body,.shell{background:#d9d5c2;color:#33322d;font:18px sans-serif;width:1280px;height:720px}
+.ambient,.defs,svg,dialog,.notice-anchor,.install-title,.install-visual,.edition,.promo-graphic,kbd{display:none}
+header,main,footer,aside,[role=button],h2,section,.brand{left:0;position:absolute;display:block}
+header,main,footer{left:42px;width:1196px}
+header{top:8px;height:56px;border-bottom:1px solid #918d7f}
+.brand{font-size:28px;letter-spacing:5px;top:10px;font-weight:bold}
+[role=button]{font:18px sans-serif;text-align:left;color:#33322d;background:#e6e2d0;overflow:hidden}
+header [role=button]{width:120px;height:42px;top:4px;text-align:center;background:#cac6b4}
+#system{left:680px}[data-go=display]{left:810px}[data-go=options]{left:940px}[data-go=theme]{left:1070px;width:50px}[data-go=close]{left:1130px;width:60px}
+main{top:86px;height:572px}aside{left:0;top:0;width:394px;height:570px}
+.hero{left:0;top:0;width:394px;height:284px;background:#a39f8b}
+.hero img{position:absolute;width:394px;height:284px;object-fit:cover;top:0;left:0;}
+.identity,.story-foot,.summary{position:absolute;left:0;bottom:0;width:100%;padding:12px;background:#36352f;color:#ece7d3}
+.identity small,.identity strong{font-size:14px;padding:0 10px}
+.balances{left:0;top:294px;width:394px;height:84px;padding:14px}
+.balances>span{display:inline-block;width:112px}
+.balances img{display:none}
+.balances small,.balances b{display:block}
+[data-go=deploy],nav [role=button]{height:53px;width:394px;padding:12px 20px;font-size:20px}
+[data-go=deploy]{left:0;top:393px;color:#f6f2df;background:#3f3e36}
+[data-go=programs]{top:456px}
+[data-go=archive]{top:519px}
+section{left:416px;width:780px}h2{text-transform:uppercase;font-size:16px;letter-spacing:2px}
+section [role=button]{top:28px;left:0}
+.story,.content{top:0;height:238px;width:377px}
+.content{left:819px}
+.framed[data-go=story],.content [role=button]{width:377px;height:210px}
+.story img,.promo-scene{position:absolute;top:0;left:0;width:377px;height:210px;object-fit:cover}
+#story-label{position:absolute;left:10px;top:10px;background:#e6e2d0;padding:5px}
+#story-count,#event{display:block;font-size:15px}
+.progress{top:266px}
+.collection{top:434px}
+.progress [role=button],.collection [role=button]{width:377px;height:110px;padding:22px}
+section [data-go=decks],section [data-go=weapons]{left:403px}
+.progress img,.collection img{width:68px;height:68px;vertical-align:middle}
+.progress small,.collection small{margin-left:10px}
+footer{top:678px;padding-top:7px;border-top:1px solid #918d7f;font-size:15px}
+.motto{position:absolute;right:0}
+[hidden]{display:none!important}
+.hero [data-art=Backdrop]{opacity:.9}
+[role=button]{border:1px solid #c3bfab}
+[data-go=deploy]{padding-left:25px}
+header [role=button]{padding:9px}
+.balances{padding:15px 13px}.balances>span{width:111px}.balances b{font-size:16px}.balances small{margin-bottom:4px;color:#767264}
+.progress .ring,.team,.progress img.deck-art{display:none}
+.progress strong,.progress small{display:block;margin:0}
+.progress small{margin-top:7px}
+.collection [role=button]{padding:18px}
+.collection small{position:absolute;right:18px;top:40px}
+.collection img{margin-right:13px}
+#story-label,.story-foot,.summary,.identity{padding:11px 16px}
+
+[data-theme=dark] body,[data-theme=dark] .shell{background:#292923;color:#e2deca}
+[data-theme=dark] [role=button]{background:#403f37;color:#f2efd8;border-color:#59584c}
+[data-theme=dark] small {color:#d0cbb7}
+[data-theme=dark] [data-go=deploy]{background:#d9d5c2;color:#292923}

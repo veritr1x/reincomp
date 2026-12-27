@@ -1,9 +1,8 @@
 /* rd_game.h -- THE place for what identifies the supported game build and where its files
  * live. Everything else (C and tools/game.py) takes these values from here.
  *
- * Target: Real Drift (full version) 5.0.8, versionCode 76, Unity 2018.4.14f1 / IL2CPP,
- * arm64-v8a. Values from the APK's AndroidManifest.xml; tools/stage_sd.py refuses any other
- * APK (e.g. Real Drift Lite, com.realdriftportnew.sipon). History: analysis/research/10-patch-sites.md.
+ * Both supported releases are arm64-v8a 3.7.1 (build 152). Their package
+ * names, engine sites, game addresses and data directories are distinct.
  * MIT (see LICENSE). */
 #ifndef RD_GAME_H
 #define RD_GAME_H
@@ -15,7 +14,15 @@
 #define RD_NUM_STR(x) ((void)(x), RD_STR(x))
 
 /* ---- game build ---------------------------------------------------------------------- */
+#ifdef NIER_JP
+#define RD_GAME_REGION         "jp"
+#define RD_GAME_PACKAGE        "com.square_enix.android_googleplay.nierspjp"
+#define RD_PACKAGE_FOLDER      "BunkerJP"
+#else
+#define RD_GAME_REGION         "global"
 #define RD_GAME_PACKAGE        "com.square_enix.android_googleplay.nierspww"
+#define RD_PACKAGE_FOLDER      "BunkerGlobal"
+#endif
 #define RD_GAME_VERSION_NAME   "3.7.1"
 #define RD_GAME_VERSION_CODE   152
 /* AndroidManifest meta-data "unity.build-id". libunity mounts the OBB only if it contains the
@@ -26,7 +33,12 @@
 /* ---- files on the SD card ------------------------------------------------------------- */
 /* The game folder == the .nro's folder. Unity sees it without the "sdmc:" device prefix
  * (managed_path in libc_shim.c), so keep it absolute. */
+#ifdef NIER_STANDALONE
+#define RD_GAME_HOME_DIR       "/switch/" RD_PACKAGE_FOLDER
+#define RD_BUNKER_OFFSET       32000
+#else
 #define RD_GAME_HOME_DIR       "/switch/nier_nx"
+#endif
 #define RD_GAME_HOME           "sdmc:" RD_GAME_HOME_DIR
 
 /* Copied from the user's game files by tools/stage_sd.py: */

@@ -1,4 +1,5 @@
 build/
+build-Bunker*/
 *.nro
 *.elf
 *.nacp

@@ -1,6 +1,8 @@
-/* Display the actual Bunker pages using a dedicated browser next to the server.
- * Network I/O and JPEG decoding never run on a Unity or graphics thread. */
+/* Display Bunker's actual web pages. Browser and transport work always
+ * stay off the Unity and graphics threads. */
+#include "rd_game.h"
 #include "nier_bunker_view.h"
+#include "nier_webpage.h"
 #ifdef NIER_BUNKER_PATCHES
 #include <arpa/inet.h>
 #include <errno.h>
@@ -23,7 +25,7 @@
 #include "unity_softinput.h"
 #include "util.h"
 
-#define VIEW_CONFIG "sdmc:/switch/nier_nx/bunker-view.txt"
+#define VIEW_CONFIG RD_GAME_HOME "/bunker-view.txt"
 enum { WIDTH = 1280, HEIGHT = 720, MAX_IMAGE = 2 * 1024 * 1024, QUEUE = 32 };
 enum { CLICK = 1, BACK = 2, NEXT = 4, PREV = 8, ENTER = 16, HOME = 32, TEXT = 64, INPUT_ONLY = 256 };
 enum { TEXT_CAP = 513 };
@@ -34,15 +36,19 @@ extern int screen_width, screen_height;
 /* The game thread owns the thread handle and starts a new worker only once
  * the previous one has exited. The GL thread exclusively owns the texture.
  * Ownership of a decoded frame passes through pending by atomic exchange. */
+#ifndef NIER_STANDALONE
 static Thread worker;
+#endif
 static int running;
 static atomic_int active, finished;
 static _Atomic(unsigned char *) pending, spare;
 static atomic_uint revision;
 static atomic_uint_fast64_t opened;
 static atomic_uint cursor;
+#ifndef NIER_STANDALONE
 static struct sockaddr_in server;
 static char hello[sizeof("NXUI2 ") + 32];
+#endif
 static struct {
   Mutex lock;
   Input items[QUEUE], latest;
@@ -56,6 +62,89 @@ static int touching, wait_release, wait_a;
 
 static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000; }
 
+#ifdef NIER_STANDALONE
+/* Private call from Bunker's web worker. No network, JPEG conversion, or
+ * pointers kept into the Go heap. Each response belongs to one opening of
+ * the panel. An old page cannot replace a new one after a close/reopen. */
+static CondVar browser_ready;
+static unsigned opening;
+static int closing;
+static char request_path[512];
+static unsigned request_id;
+typedef struct {
+  unsigned id;
+  unsigned char rgba[WIDTH * HEIGHT * 4];
+} BrowserImage;
+static _Atomic(BrowserImage *) game_frame;
+
+void nier_page_request(unsigned id, const char *path) {
+  mutexLock(&input.lock);
+  request_id = id;
+  snprintf(request_path, sizeof request_path, "%s", path);
+  condvarWakeOne(&browser_ready);
+  mutexUnlock(&input.lock);
+}
+
+long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
+  if (op == 0) {
+    if (!buffer || length < 12 + TEXT_CAP) return -22;
+    unsigned char *dst = buffer;
+    mutexLock(&input.lock);
+    while (!request_id && !opening && !closing && input.head == input.tail && !input.wheel)
+      condvarWait(&browser_ready, &input.lock);
+    if (request_id) {
+      memcpy(dst, &request_id, sizeof request_id);
+      memcpy(dst + 12, request_path, sizeof request_path);
+      request_id = 0;
+      mutexUnlock(&input.lock);
+      return 4;
+    }
+    int kind = opening ? 1 : closing ? 3 : 2;
+    unsigned id = revision;
+    memcpy(dst, &id, sizeof id);
+    if (kind == 2) {
+      unsigned slot = input.head % QUEUE;
+      Input event = input.head == input.tail ? input.latest : input.items[input.head++ % QUEUE];
+      event.wheel = htons((uint16_t)input.wheel);
+      input.wheel = 0;
+      memcpy(dst + 4, &event, sizeof event);
+      if (ntohs(event.flags) & TEXT) memcpy(dst + 12, input.text[slot], TEXT_CAP);
+    }
+    opening = closing = 0;
+    mutexUnlock(&input.lock);
+    return kind;
+  }
+  if (op == 1) {
+    if (!buffer || length != WIDTH * HEIGHT * 4) return -22;
+    if (!active || revision != session) return 0;
+    unsigned char *rgba = atomic_exchange(&spare, NULL);
+    if (!rgba) rgba = malloc(WIDTH * HEIGHT * 4);
+    if (!rgba) return -12;
+    memcpy(rgba, buffer, length);
+    mutexLock(&input.lock);
+    if (active && revision == session) rgba = atomic_exchange(&pending, rgba);
+    mutexUnlock(&input.lock);
+    free(rgba);
+    return 0;
+  }
+  if (op == 4) {
+    BrowserImage *frame = NULL;
+    if (buffer && length == WIDTH * HEIGHT * 4) frame = malloc(sizeof *frame);
+    if (frame) {
+      frame->id = session;
+      memcpy(frame->rgba, buffer, length);
+      free(atomic_exchange(&game_frame, frame));
+    }
+    nier_page_loaded(session, frame != NULL);
+    return 0;
+  }
+  if (op != 2 && op != 3) return -22;
+  mutexLock(&input.lock);
+  if (active && revision == session) finished = op == 2 ? VIEW_CLOSED : VIEW_FAILED;
+  mutexUnlock(&input.lock);
+  return 0;
+}
+#else
 static int connect_view(void) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return -1;
@@ -175,8 +264,13 @@ static void stream(void *unused) {
   finished = result;
 }
 
+#endif
+
 int nier_view_open(void) {
   if (running) return 1;
+#ifdef NIER_STANDALONE
+  mutexLock(&input.lock);
+#else
   if (!nx_net_is_up()) return 0;
   FILE *file = fopen(VIEW_CONFIG, "rb");
   if (!file) return 0;
@@ -190,6 +284,7 @@ int nier_view_open(void) {
   if (!ok || inet_pton(AF_INET, host, &server.sin_addr) != 1) return 0;
   server.sin_port = htons((uint16_t)port);
   snprintf(hello, sizeof hello, "NXUI2 %s", token);
+#endif
   x = WIDTH / 2;
   y = HEIGHT / 2;
   cursor = (WIDTH / 2) | ((HEIGHT / 2) << 16);
@@ -203,6 +298,13 @@ int nier_view_open(void) {
   opened = tick;
   ++revision;
   finished = 0;
+#ifdef NIER_STANDALONE
+  active = 1;
+  opening = revision;
+  closing = 0;
+  condvarWakeOne(&browser_ready);
+  mutexUnlock(&input.lock);
+#else
   /* Idle priority on the main core can starve behind Unity for hundreds
    * of milliseconds. Use the same placement as the video decoder. */
   u64 mask = 0;
@@ -215,6 +317,7 @@ int nier_view_open(void) {
     threadClose(&worker);
     return 0;
   }
+#endif
   running = 1;
   debugPrintf("[bunker] opening Overview\n");
   return 1;
@@ -242,6 +345,9 @@ static void publish(unsigned flags, int wheel, const char *text) {
     }
   }
   input.latest = (Input){ event.x, event.y, 0, htons((uint16_t)(flags & CLICK)) };
+#ifdef NIER_STANDALONE
+  if (input.head != input.tail || input.wheel) condvarWakeOne(&browser_ready);
+#endif
   mutexUnlock(&input.lock);
 }
 
@@ -252,8 +358,10 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   if (!running) return VIEW_OFF;
   int result = finished;
   if (result) {
+#ifndef NIER_STANDALONE
     threadWaitForExit(&worker);
     threadClose(&worker);
+#endif
     running = 0;
     free(atomic_exchange(&pending, NULL));
     if (!atomic_exchange(&active, 0)) return VIEW_OFF;
@@ -264,7 +372,19 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   previous = held;
   if (!(held & HidNpadButton_A)) wait_a = 0;
   if ((down & HidNpadButton_Plus) && !(held & HidNpadButton_Minus)) {
+#ifdef NIER_STANDALONE
+    mutexLock(&input.lock);
+    active = running = 0;
+    opening = 0;
+    input.head = input.tail;
+    input.wheel = 0;
+    closing = 1;
+    free(atomic_exchange(&pending, NULL));
+    condvarWakeOne(&browser_ready);
+    mutexUnlock(&input.lock);
+#else
     active = 0;
+#endif
     debugPrintf("[bunker] view closed\n");
     return VIEW_CLOSED;
   }
@@ -342,7 +462,32 @@ static void upload(GLuint *tex, unsigned char *rgba) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 }
 
+#ifdef NIER_STANDALONE
+/* Unity owns the frame and buttons around its page. Only draw inside the
+ * rectangle that it passed to UniWebView, leaving the game touchable. */
+static void draw_game_page(void) {
+  static GLuint tex;
+  static unsigned shown;
+  BrowserImage *ready = atomic_exchange(&game_frame, NULL);
+  if (ready) {
+    shown = ready->id;
+    upload(&tex, ready->rgba);
+    free(ready);
+  }
+  int left, top, w, h;
+  if (!tex || !nier_page_bounds(shown, &left, &top, &w, &h)) return;
+  if (screen_width <= 0 || screen_height <= 0 || !rd_overlay_begin(screen_width, screen_height)) return;
+  float xy[] = {left,top,left+w,top,left,top+h,left+w,top+h};
+  static const float uv[] = {0,0,1,0,0,1,1,1};
+  rd_overlay_textured(RD_OVERLAY_STRIP, tex, xy, uv, 4, 0, 0, 1);
+  rd_overlay_end();
+}
+#endif
+
 int nier_view_draw(void) {
+#ifdef NIER_STANDALONE
+  if (!active) draw_game_page();
+#endif
   static GLuint tex;
   static unsigned drawn;
   unsigned current = revision;

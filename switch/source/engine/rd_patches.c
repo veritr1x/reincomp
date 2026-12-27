@@ -23,6 +23,7 @@
 #include "rd_perf.h"
 #include "rd_a64.h"
 #include "rd_modimage.h"
+#include "rd_unity_build.h"
 #include "rd_patchsites.h"
 #include "rd_game.h"
 #include "rd_il2cppcopy.h"
@@ -208,10 +209,10 @@ extern int rd_install_mesh_stream(uintptr_t ub);
 static int install_present_clock(uintptr_t ub) {
   rd_image image;
   if (!config.high_frame_rate || rd_image_from_module(&unity_mod, &image) ||
-      image.vaddr || image.nwords * 4 != 0x11e7c94 || unity_mod.load_size <= 0x123db38)
+      image.vaddr || image.nwords * 4 != RD_UNITY_TEXT_SIZE || unity_mod.load_size <= 0x123db38)
     return 0;
-  void *wait = (void *)(ub + 0x22bf64);
-  if (crc32(0, wait, 0x140) != 0xc806f94c) return 0;
+  void *wait = (void *)(ub + RD_UNITY_VALUE(0x22bf64, 0x22e028));
+  if (crc32(0, wait, 0x140) != RD_UNITY_VALUE(0xc806f94c, 0xe31ed9bf)) return 0;
   const uint32_t ret = 0xd65f03c0;
   if (so_patch_code(wait, &ret, sizeof ret)) return 0;
   nx_present_clock = 1;
