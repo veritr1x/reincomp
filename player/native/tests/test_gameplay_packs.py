@@ -58,12 +58,14 @@ class Gameplay(unittest.TestCase):
         spec = {key: True for key in (*effects.SWITCHES, *effects.PLAYER)}
         spec.update(rewardMultiplier=4, expMultiplier=2, hardEnemies=1.5,
                     storyCharacter=24003, storyCharacters={"10113": 0, "-4001001": 10112})
-        self.assertEqual(len(spec), 27)
+        self.assertEqual(len(spec), 31)
         self.assertEqual(set(spec), effects.LABELS.keys())
         for platform in PLATFORMS:
             mod = lib.parse(json.dumps(manifest(effects=spec)), platform)
             doc, player = effects.plan([mod.resolve({}, platform)])
-            self.assertEqual(len(doc["settings"]), 17)
+            self.assertEqual(len(doc["settings"]), 21)
+            for later in ("shopPacksUnlimited", "allInOne", "freeHiddenStories", "hardEnemiesSubjugation"):
+                self.assertIs(doc["settings"][later], True)
             self.assertEqual(player, dict.fromkeys(effects.PLAYER, True))
             self.assertEqual(doc["settings"]["storyCharacters"]["-4001001"], 10112)
             self.assertNotIn("10113", doc["settings"]["storyCharacters"])
@@ -88,7 +90,7 @@ class Gameplay(unittest.TestCase):
                     self.assertEqual(set(mod.effects), {key})
                     self.assertTrue(mod.options)
                     self.assertIn(key, mod.resolve(mod.settings({}), platform)["effects"])
-        self.assertEqual(len(ids), 27)
+        self.assertEqual(len(ids), 31)
 
     def test_costume_picker_and_exclusive_cast(self):
         entry = self.install(mod_examples.example("storyCharacters"))

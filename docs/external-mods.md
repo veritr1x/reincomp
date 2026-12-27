@@ -4,7 +4,7 @@ Open **Bunker → Pod Programs → External Mods** in a local build with mod sup
 
 Windows, Linux, Android and iOS share [one ZIP format](portable-mods.md). Mobile builds need the [mobile integration](portable-mods.md#building-the-mobile-players). The same pack can add in-game stories, images, music, options and table edits. Native plugins require a compatible desktop player. Unity bundle replacements are declared per player, as described in [Replacing Unity assets](#replacing-unity-assets). [Portable 3D quests](portable-fields.md) include their own field program and assets in the ZIP.
 
-See [Gameplay packs and camera profiles](external-gameplay.md) for 27 configurable settings, item conversions, challenge rewards, numeric table edits and a third-person camera. These require a player built with the gameplay extensions.
+See [Gameplay packs and camera profiles](external-gameplay.md) for 31 configurable settings, item conversions, challenge rewards, numeric table edits and a third-person camera. These require a player built with the gameplay extensions.
 
 See [Portable campaigns](portable-campaigns.md) to make new 3D areas, import models, add a character, remember choices, create battles and rewards, or draw your own screens and touch controls. A data-only campaign works without registering a new native stage.
 

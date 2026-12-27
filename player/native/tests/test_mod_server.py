@@ -33,7 +33,7 @@ class Standalone(unittest.TestCase):
 
     def test_every_control(self):
         controls = mod_examples.effects.LABELS
-        self.assertEqual(len(controls), 27)
+        self.assertEqual(len(controls), 31)
         self.assertEqual(len(mod_server.SUPPORTED), 12)
         for key in controls:
             with self.subTest(key=key):

@@ -201,7 +201,7 @@
   },
   "player/native/external_mods/effects.py": {
     "from": "app/external_mods/effects.py",
-    "sha256": "854ad595b56c6fee7865b2bbc9225d7f8aba442527de8b03867c204e4f2b7f5c"
+    "sha256": "c5094c1f0503f0de8e5ef5b5c93c5bcaf14d910e9dd0b810f3cc073a6b059e91"
   },
   "player/native/external_mods/encounters.py": {
     "from": "app/external_mods/encounters.py",
@@ -269,7 +269,7 @@
   },
   "player/native/mod_settings.py": {
     "from": "app/mod_settings.py",
-    "sha256": "c2ac3c4680af4b492d8d31cfac59c0509848b86f70b2b78a47a5bd158670c245"
+    "sha256": "79f6dae043c6d839f7d4f6ea50042bfdec1eb4342fe1f203ef2a25e47c60d0e9"
   },
   "player/native/pad-native.h": {
     "from": "native/pad-native.h",

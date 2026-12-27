@@ -57,10 +57,10 @@ Use a literal value, a compatible toggle or integer slider, or a select with a t
 | --- | --- | --- |
 | Quests | `staminaFree`, `unlimitedDailyPlays`, `freeSkips` | Boolean |
 | Results | `rewardMultiplier`, `expMultiplier` | Integers 1–10 |
-| Items and shops | `staminaItemsToGold`, `ticketsToGems`, `shopUnlimited`, `lostItemGems` | Boolean |
-| Summons | `noDuplicateFourStar`, `pityRewards` | Boolean |
-| World | `storyFriends`, `storyCharacter`, `storyCharacters` | Boolean for friends, one costume and a map for casting |
-| Challenges | `hardEnemies`, `weaknessOnly`, `slowSkills` | Enemy strength 1, 1.5, 2, 3 or 5. The others are booleans |
+| Items and shops | `staminaItemsToGold`, `ticketsToGems`, `shopUnlimited`, `shopPacksUnlimited`, `lostItemGems` | Boolean |
+| Summons | `noDuplicateFourStar`, `pityRewards`, `allInOne` | Boolean |
+| World | `storyFriends`, `freeHiddenStories`, `storyCharacter`, `storyCharacters` | Boolean for friends and Hidden Stories, one costume and a map for casting |
+| Challenges | `hardEnemies`, `hardEnemiesSubjugation`, `weaknessOnly`, `slowSkills` | Enemy strength 1, 1.5, 2, 3 or 5. The others are booleans. `hardEnemiesSubjugation` needs `hardEnemies` above 1 |
 | Combat and camera | `realTimeBattles`, `freeCamera` | Boolean |
 | Startup and interface | `skipStartup`, `skipMamaNews`, `hideRewardCounts`, `hideRoulette` | Boolean |
 | Battle Mods | `noDeath`, `oneHit`, `zeroCooldown` | Boolean. They apply in every battle. `storyBattles` from older packs is accepted and changes nothing |
