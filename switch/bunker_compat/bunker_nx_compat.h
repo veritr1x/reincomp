@@ -8,5 +8,7 @@
 #include <stddef.h>
 #include <stdio.h>
 int bunker_nx_rename(const char *from, const char *to);
+int bunker_nx_page(void *klass, void *summons, void *quests, void **result);
+int bunker_nx_indicators(void *type, void **result);
 #define rename bunker_nx_rename
 #endif

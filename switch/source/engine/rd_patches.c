@@ -196,7 +196,9 @@ static int install_il2cpp_copy_once(uintptr_t ub) {
   return 1;
 }
 
+extern int rd_install_material_lookup(uintptr_t ub);
 static const struct { const char *name; int (*install)(uintptr_t unity_base); } ENGINE_PATCHES[] = {
+  { "Material property lookup", rd_install_material_lookup },
   { "Choreographer SDK gate", install_choreographer_sdk_gate },
 { "Blit type Never", install_blit_type_never },
   { "Unity splash off", install_splash_off },

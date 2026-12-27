@@ -118,9 +118,11 @@ int __system_property_get_fake(const char *name, char *value) {
 unsigned long getauxval_fake(unsigned long type) { (void)type; return 0; }
 
 int gettid_fake(void) {
+  static __thread int cached;
+  if (cached) return cached;
   u64 tid = 1;
   if (R_SUCCEEDED(svcGetThreadId(&tid, CUR_THREAD_HANDLE)) && tid)
-    return (int)(tid & 0x7fffffff);
+    return cached = (int)(tid & 0x7fffffff);
   return 1;
 }
 
@@ -149,10 +151,45 @@ int gettid_fake(void) {
 static Mutex   futex_lock[FUTEX_BUCKETS];   // libnx Mutex/CondVar are u32; 0 == ready
 static CondVar futex_cond[FUTEX_BUCKETS];
 
+#ifdef NIER_EMU
+/* Ryujinx implements address arbitration. A waiter can sleep on the
+ * actual futex word, without waking unrelated workers in a hash bucket.
+ * Preserve the fallback's cap on untimed waits and estimated wake count. */
+static long address_futex(volatile int32_t *word, int cmd, int value, const struct timespec *to) {
+  void *addr = (void *)(uintptr_t)word;
+  if (cmd == FUTEX_WAIT || cmd == FUTEX_WAIT_BITSET) {
+    if (__atomic_load_n(word, __ATOMIC_ACQUIRE) != value) { errno = EAGAIN; return -1; }
+    const s64 ns = to ? (s64)to->tv_sec * 1000000000LL + to->tv_nsec : 16000000LL;
+    if (!to) diag_futex_spin(addr);
+    RD_SYNC_COUNT(futex_waits, 1);
+    Result rc = svcWaitForAddress(addr, ArbitrationType_WaitIfEqual, value, ns);
+    if (R_SUCCEEDED(rc)) return 0;
+    if (rc == KERNELRESULT(TimedOut)) {
+      if (!to) { RD_SYNC_COUNT(futex_capped, 1); return 0; }
+      errno = ETIMEDOUT;
+    } else errno = rc == KERNELRESULT(InvalidState) ? EAGAIN : EINVAL;
+    return -1;
+  }
+  if (cmd == FUTEX_WAKE || cmd == FUTEX_WAKE_BITSET) {
+    if (value <= 0) return 0;
+    RD_SYNC_COUNT(futex_wakes, 1);
+    Result rc = svcSignalToAddress(addr, SignalType_Signal, 0, value);
+    if (R_SUCCEEDED(rc)) return value;
+    errno = EINVAL;
+    return -1;
+  }
+  errno = ENOSYS;
+  return -1;
+}
+#endif
+
 /* FUTEX_WAIT / FUTEX_WAKE over hashed libnx mutex + condvar buckets; waits re-check *uaddr
  * under the bucket lock, infinite waits are capped (see the comment above). */
 static long futex_impl(volatile int32_t *uaddr, int op, int val, const struct timespec *to) {
   const int cmd = op & FUTEX_CMD_MASK;
+#ifdef NIER_EMU
+  if (envIsSyscallHinted(0x34) && envIsSyscallHinted(0x35)) return address_futex(uaddr, cmd, val, to);
+#endif
   const unsigned h = (unsigned)(((uintptr_t)uaddr >> 4) & (FUTEX_BUCKETS - 1));
   if (cmd == FUTEX_WAIT || cmd == FUTEX_WAIT_BITSET) {
     long ret = 0;

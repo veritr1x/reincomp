@@ -1,7 +1,8 @@
 /* nier_bunker_panel.c -- what the game's Bunker button opens on the Switch.
  *
  * On Android the button (Bunker's bunker_button.c) brings up the Bunker launcher app. There
- * is no such app here, so it opens this panel, drawn over the game: Bunker's switches that
+ * is no such app here. An optional browser beside the server provides Pod Programs.
+ * Without it, or on Y, this local panel provides Bunker's switches that
  * live in files beside the saves -- the three battle mods and whether the free camera is
  * allowed. While it is open the controller drives the panel and the game gets no buttons
  * or sticks: Up / Down pick a row, A changes it, B (or +) closes.
@@ -17,6 +18,7 @@
 #include <switch.h>
 
 #include "nier_bunker_nx.h"
+#include "nier_bunker_view.h"
 #include "rd_overlay.h"
 #include "util.h"
 
@@ -61,7 +63,7 @@ static void free_cam_allow(int on) {
     debugPrintf("[bunker] panel: %s could not be written\n", FREE_CAM_CONF);
 }
 
-void nier_bunker_panel_open(void) {
+static void local_open(void) {
   const BattleMods mods = battle_mods_get();
   g_on[ROW_NO_DEATH] = mods.no_death;
   g_on[ROW_ONE_HIT] = mods.one_hit;
@@ -73,6 +75,10 @@ void nier_bunker_panel_open(void) {
   debugPrintf("[bunker] panel: opened\n");
 }
 
+void nier_bunker_panel_open(void) {
+  if (!nier_view_open()) local_open();
+}
+
 static void change(int row) {
   const int on = !g_on[row];
   g_on[row] = on;
@@ -81,11 +87,19 @@ static void change(int row) {
   debugPrintf("[bunker] panel: %s %s\n", ROW_NAME[row], on ? "on" : "off");
 }
 
-int nier_bunker_panel_pad(uint64_t held) {
+int nier_bunker_panel_pad(uint64_t held, float dx, float dy, float scroll) {
+  int view = nier_view_pad(held, dx, dy, scroll);
+  if (view == VIEW_LOCAL) local_open();
+  if (view == VIEW_CLOSED) g_letting_go = held;
+  if (view != VIEW_OFF) return 1;
   if (!g_open) {
     /* the button that closed it is still down: the game is not to see it as its own press */
     if (g_letting_go && !(held & g_letting_go)) g_letting_go = 0;
-    return g_letting_go != 0;
+    if (g_letting_go) return 1;
+    const uint64_t chord = HidNpadButton_Plus | HidNpadButton_Minus;
+    if ((held & chord) != chord) return 0;
+    nier_bunker_panel_open();
+    return 1;
   }
   const uint64_t down = held & ~g_prev;
   g_prev = held;
@@ -130,6 +144,17 @@ static void text(const char *s, float x, float y, float px, float r, float g, fl
 }
 
 void nier_bunker_panel_draw(void) {
+  if (nier_view_draw()) {
+    if (rd_overlay_begin(screen_width, screen_height)) {
+      const float px = 4.f * (float)screen_height / 720.f;
+      const rd_rect bar = {0, 77*px, (float)screen_width, 26*px};
+      rd_overlay_rects(&bar, 1, .07f, .07f, .06f, .95f);
+      text("OPENING POD PROGRAMS", 120*px, 83*px, px, .93f, .89f, .76f);
+      text("Y LOCAL SETTINGS   PLUS CLOSE", 116*px, 93*px, .75f*px, .8f, .8f, .75f);
+      rd_overlay_end();
+    }
+    return;
+  }
   if (!g_open || screen_width <= 0 || screen_height <= 0) return;
   const float px = 4.0f * (float)screen_height / 720.0f;
   const float line = 11.0f * px, w = 132.0f * px, h = (float)(ROWS + 4) * line + 4.0f * px;
@@ -155,6 +180,8 @@ void nier_bunker_panel_draw(void) {
 #else
 #include "nier_bunker_nx.h"
 void nier_bunker_panel_open(void) {}
-int nier_bunker_panel_pad(uint64_t held) { (void)held; return 0; }
+int nier_bunker_panel_pad(uint64_t held, float dx, float dy, float scroll) {
+  (void)held; (void)dx; (void)dy; (void)scroll; return 0;
+}
 void nier_bunker_panel_draw(void) {}
 #endif

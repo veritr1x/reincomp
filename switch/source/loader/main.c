@@ -435,6 +435,32 @@ static void boot_disable_gc(void) {
   }
 }
 
+#ifdef NIER_EMU
+/* Count successful game swaps, independently of the number of engine ticks. Include input,
+ * pacing, and late frames in the denominator. The old [perf] timer missed all three. */
+static void log_cadence(int frame, uint64_t start, uint64_t render, uint64_t done, uint64_t before_sleep) {
+  static uint64_t last, input_ns, engine_ns, sleep_ns, worst_ns;
+  static unsigned prev, over;
+  uint64_t now = rd_now_ns();
+  if (!last) last = start;
+  input_ns += render - start;
+  engine_ns += done - render;
+  sleep_ns += now - before_sleep;
+  if (now - start > worst_ns) worst_ns = now - start;
+  if (now - start >= 20 * RD_NS_PER_MS) over++;
+  if (frame % RD_LOG_FRAME_EVERY) return;
+  unsigned count = __atomic_load_n(&nx_stat_presents, __ATOMIC_RELAXED);
+  double ms = (double)(now - last) / RD_NS_PER_MS;
+  double scale = 1.0 / (RD_LOG_FRAME_EVERY * RD_NS_PER_MS);
+  debugPrintf("[cadence] frame=%d swaps=%u ms=%.2f fps=%.2f input=%.2f engine=%.2f sleep=%.2f max=%.2f over20=%u\n",
+              frame, count - prev, ms, ms > 0 ? (count - prev) * 1000.0 / ms : 0.0,
+              input_ns * scale, engine_ns * scale, sleep_ns * scale, (double)worst_ns / RD_NS_PER_MS, over);
+  last = now;
+  prev = count;
+  input_ns = engine_ns = sleep_ns = worst_ns = over = 0;
+}
+#endif
+
 /* One nativeRender per frame, paced to RD_TARGET_HZ, until the engine or the applet quits.
  * Slow frames log a [perf] line with what happened during them. */
 static void run_main_loop(void) {
@@ -442,11 +468,16 @@ static void run_main_loop(void) {
   uint64_t next_frame_ns = 0;
   next_frame_ns = rd_now_ns();
   while (appletMainLoop() && !jni_quit_requested) {
+#ifdef NIER_EMU
+    const uint64_t frame_start = rd_now_ns();
+#endif
     diag_frame(frame);
+#ifdef NIER_BUNKER_PATCHES
+    if (frame == 90) nier_bunker_init_followers();
+#endif
     g_frame_count++;
     android_native_update_mode();
     android_native_feed_hid();
-
     /* Time the engine's frame. When one blows the budget, print what happened DURING it --
      * the per-frame delta of the shim counters -- plus whether a finger was down. A tap that
      * hitches will show its own cause here (sd=1 -> an SD commit, mmap=N -> heap growth or a
@@ -462,6 +493,9 @@ static void run_main_loop(void) {
                        _gw0 = nx_stat_glwait_ns, _dq0 = nx_stat_dequeue_ns, _fn0 = nx_stat_fence_ns;
     unity_softinput_frame(fake_env, fake_unityplayer_thiz);   /* a keyboard the game asked for */
     int _alive = Unity_nativeRender(fake_env, fake_unityplayer_thiz);
+#ifdef NIER_EMU
+    const uint64_t render_end = rd_now_ns();
+#endif
     g_rd_in_frame = 0;
     if (!_alive) break;
     rd_menu_frame();                                       /* controller menu navigation */
@@ -512,8 +546,13 @@ static void run_main_loop(void) {
      * flood the compositor (an unthrottled present flood crashes vi). */
     next_frame_ns += RD_FRAME_NS;
     uint64_t now = rd_now_ns();
-    if ((int64_t)(next_frame_ns - now) > 0) svcSleepThread(next_frame_ns - now);
-    else next_frame_ns = now;
+    if (now < next_frame_ns) svcSleepThread(next_frame_ns - now);
+    /* Keep the original cadence through small scheduling delays. After a
+     * load or sustained overrun, never try to present a backlog of frames. */
+    else if (now - next_frame_ns > RD_FRAME_NS / 4) next_frame_ns = now;
+#ifdef NIER_EMU
+    if (config.debug_log) log_cadence(frame, frame_start, t0, render_end, now);
+#endif
   }
 }
 

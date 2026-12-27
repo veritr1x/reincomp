@@ -26,6 +26,9 @@ EGLBoolean egl_DestroySurface_keep(EGLDisplay d, EGLSurface s);
 /* eglSwapBuffers: ends a traced frame (debug_gl_trace), draws the overlays (FPS counter,
  * cursor) on the finished frame, then swaps; the swap time goes to nx_stat_swap_ns. */
 EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s);
+#ifdef NIER_EMU
+void nier_request_frame_dump(void);
+#endif
 /* glBufferData timed into nx_stat_glwait_ns (it may wait for the GPU to release the buffer). */
 void timed_glBufferData(GLenum t, GLsizeiptr n, const void *d, GLenum u);
 /* A GL function the engine gets (from our import table or eglGetProcAddress): with

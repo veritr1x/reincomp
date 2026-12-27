@@ -24,8 +24,14 @@
 #define RD_DEV_ISO3_COUNTRY   "USA"
 #define RD_DEV_LOCALE         RD_DEV_LANGUAGE "_" RD_DEV_COUNTRY
 
-/* Homebrew gets CPU cores 0..2. */
+/* Homebrew gets cores 0..2. In Ryujinx Unity's second job worker
+ * contends with its render thread. Request one worker by reporting two
+ * processors to Android. The render thread still has a third core. */
+#ifdef NIER_EMU
+#define RD_DEV_CPU_CORES      2
+#else
 #define RD_DEV_CPU_CORES      3
+#endif
 #define RD_DEV_CPU_MAX_KHZ    "1785000"       /* the Switch's normal CPU clock */
 #define RD_DEV_CPU_MIN_KHZ    "1020000"
 

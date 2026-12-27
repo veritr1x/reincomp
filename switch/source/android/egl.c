@@ -10,6 +10,9 @@
 #include <switch.h>
 #include <stdlib.h>
 #include <stdio.h>
+#ifdef NIER_EMU
+#include <GLES3/gl3.h>
+#endif
 #include "nier_bunker_nx.h"
 #include "nx_pointer.h"
 #include "rd_fps.h"
@@ -132,9 +135,10 @@ static void fps_overlay_draw(void) {
 }
 
 #ifdef NIER_EMU
-/* nier_nx bring-up: what the game really rendered, read back from the back buffer just before
- * a few swaps and saved as frame-<n>.ppm in the game folder (half size). Independent of how the
- * emulator or a capture tool shows its window. */
+/* Read back the back buffer only when asked. Automatic screenshots and their SD writes
+ * distort the timing of whichever frames happen to cross those thresholds. */
+static int dump_requested;
+void nier_request_frame_dump(void) { __atomic_store_n(&dump_requested, 1, __ATOMIC_RELAXED); }
 static void nier_dump_frame(EGLDisplay d, EGLSurface s, unsigned n) {
   (void)d; (void)s;
   u32 uw = 0, uh = 0;
@@ -143,25 +147,74 @@ static void nier_dump_frame(EGLDisplay d, EGLSurface s, unsigned n) {
   if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return;
   uint8_t *px = malloc((size_t)w * h * 4);
   if (!px) return;
-  GLint fbo = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  GLint fbo, pbo, alignment, row_length, skip_rows, skip_pixels;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &fbo);
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pbo);
+  glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+  glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
+  glGetIntegerv(GL_PACK_SKIP_ROWS, &skip_rows);
+  glGetIntegerv(GL_PACK_SKIP_PIXELS, &skip_pixels);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  /* A single large read returns partial rows under Ryujinx, as for the menu below. */
+  for (int y = 0; y < h; y += 16)
+    glReadPixels(0, y, w, h - y < 16 ? h - y : 16, GL_RGBA, GL_UNSIGNED_BYTE, px + (size_t)y * w * 4);
   const GLenum err = glGetError();
-  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+  glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
+  glPixelStorei(GL_PACK_SKIP_ROWS, skip_rows);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, skip_pixels);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)pbo);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)fbo);
   size_t lit = 0;
   for (size_t i = 0; i < (size_t)w * h; i++) if (px[i * 4] > 8 || px[i * 4 + 1] > 8 || px[i * 4 + 2] > 8) lit++;
   char path[96]; snprintf(path, sizeof path, "sdmc:/switch/nier_nx/frame-%u.ppm", n);
   FILE *f = fopen(path, "wb");
   if (f) {
-    fprintf(f, "P6\n%d %d\n255\n", w / 2, h / 2);
-    for (int y = h / 2 - 1; y >= 0; y--)            /* GL rows are bottom-up */
-      for (int x = 0; x < w / 2; x++) fwrite(px + ((size_t)(y * 2) * w + (size_t)x * 2) * 4, 1, 3, f);
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = h - 1; y >= 0; y--) {           /* GL rows are bottom-up */
+      uint8_t *row = px + (size_t)y * w * 4;
+      for (int x = 0; x < w; x++) memmove(row + 3 * x, row + 4 * x, 3);
+      fwrite(row, 3, w, f);
+    }
     fclose(f);
   }
   debugPrintf("[gfx] frame dump #%u: %dx%d, %zu of %zu pixels lit (%.1f%%), glerr=0x%x -> %s\n",
               n, w, h, lit, (size_t)w * h, 100.0 * (double)lit / ((double)w * h), err, f ? path : "(not saved)");
   free(px);
+}
+
+static int compare_us(const void *a, const void *b) {
+  const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+  return (x > y) - (x < y);
+}
+
+/* Actual intervals between successful game presents. Include time spent
+ * blocking, sleeping and loading, independent of the engine's frame clock. */
+static void log_present(uint64_t now) {
+  static uint64_t last, start;
+  static uint32_t us[RD_LOG_FRAME_EVERY];
+  static unsigned count, over;
+  unsigned n = __atomic_add_fetch(&nx_stat_presents, 1, __ATOMIC_RELAXED);
+  if (!config.debug_log) return;
+  if (!last) { last = start = now; return; }
+  const uint64_t ns = now - last;
+  last = now;
+  if (ns > RD_SLOW_FRAME_MS * RD_NS_PER_MS) over++;
+  us[count++] = (uint32_t)(ns / 1000);
+  if (count < RD_LOG_FRAME_EVERY) return;
+  qsort(us, count, sizeof us[0], compare_us);
+  double ms = (double)(now - start) / RD_NS_PER_MS;
+  debugPrintf("[present] n=%u swaps=%u ms=%.3f fps=%.2f p50=%.3f p95=%.3f p99=%.3f max=%.3f over20=%u\n",
+              n, count, ms, ms > 0 ? count * 1000.0 / ms : 0.,
+              us[(count - 1) / 2] / 1000., us[(count * 95 - 1) / 100] / 1000.,
+              us[(count * 99 - 1) / 100] / 1000., us[count - 1] / 1000., over);
+  start = now;
+  count = over = 0;
 }
 #endif
 
@@ -169,10 +222,6 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
   /* Re-assert the nwindow transform for the first few frames while mesa settles its swapchain. */
   static unsigned frame = 0;
   if (frame < 5) { frame++; nx_window_reassert(); }
-#ifdef NIER_EMU
-  { static unsigned swaps; swaps++;
-    if (swaps == 300 || swaps == 600 || swaps == 900 || swaps == 1300 || swaps == 1800 || swaps == 2400) nier_dump_frame(d, s, swaps); }
-#endif
   if (config.debug_gl_trace) {   /* before the overlays: the game's frame only */
     static unsigned traced;
     if (++traced % RD_GLTRACE_PERIOD_FRAMES == 0) rd_gltrace_arm("every 10 s");
@@ -186,8 +235,15 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
   nxp_draw();   /* on-screen cursor overlay; saves/restores all GL state */
   rd_menu_draw();   /* menu navigation focus frame */
   nier_bunker_panel_draw();   /* the Bunker button's panel */
+#ifdef NIER_EMU
+  if (__atomic_exchange_n(&dump_requested, 0, __ATOMIC_RELAXED))
+    nier_dump_frame(d, s, __atomic_load_n(&nx_stat_presents, __ATOMIC_RELAXED) + 1);
+#endif
   const uint64_t t0 = rd_now_ns();
   const EGLBoolean r = eglSwapBuffers(d, s);
+#ifdef NIER_EMU
+  if (r) log_present(rd_now_ns());
+#endif
   __atomic_add_fetch(&nx_stat_swap_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);
   return r;
 }

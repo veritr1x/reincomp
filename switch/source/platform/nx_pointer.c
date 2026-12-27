@@ -75,7 +75,7 @@ static void read_pad(void) {
     s_held |= s_test_buttons;
     for (int i = 0; i < 2; i++) { s_stick[i][0] = s_test_stick[i][0]; s_stick[i][1] = s_test_stick[i][1]; }
   }
-  if (nier_bunker_panel_pad(s_held)) {   /* the Bunker panel is open: the pad is its own */
+  if (nier_bunker_panel_pad(s_held, s_stick[0][0], s_stick[0][1], s_stick[1][1])) {
     s_held = 0;
     memset(s_stick, 0, sizeof s_stick);
   }

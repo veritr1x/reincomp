@@ -140,6 +140,10 @@ void diag_set_name(void *target_pthread, const char *name) {
   if (!t) return;
   strncpy(t->name, name, sizeof(t->name) - 1);
   t->name[sizeof(t->name) - 1] = 0;
+#ifdef NIER_EMU
+  if (!strncmp(t->name, "Unity", 5) || !strncmp(t->name, "Job.Worker", 10))
+    debugPrintf("[thread] %llu %s\n", (unsigned long long)t->tid, t->name);
+#endif
 }
 
 void diag_wait_enter(int kind, const void *obj) {

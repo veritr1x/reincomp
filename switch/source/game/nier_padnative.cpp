@@ -17,15 +17,12 @@ unsigned port_frame_count(void);
 namespace {
 
 constexpr unsigned kStartFrame = 90;    // the game's code is loaded well before this many frames
-constexpr unsigned kScreenEvery = 10;   // frames between looks at which screen shows
-// What the controller code costs with nothing pressed, measured in the emulator on the field: Bunker's
-// looks at the screen (twelve a second, each walking the scene) 4.5-5.5 ms a frame, and the field's
-// focus question (ten times a second it tests five points of the screen for a menu over the walk)
-// 2.4 ms a frame, of a frame of about 33 ms. A file named no-pad-rest in the game folder asks both
-// every frame as before, to compare.
-constexpr uint64_t kRestMs = 500;       // nothing held or pushed for this long: Bunker is not asked what shows
-constexpr uint64_t kRestFocusMs = 400;  // at rest on the field, the focus is asked this often
+// Keep scanning long enough to finish a focus move after the button is released.
+// A file named no-pad-rest in the game folder restores continuous scans for comparison.
+constexpr uint64_t kRestMs = 500;
 
+#ifndef NIER_BUNKER_PAD
+constexpr unsigned kScreenEvery = 10;   // frames between looks at which screen shows
 using pad_native_game::P;
 
 // Whether any live, enabled component of the class is there (and, with `shown`, has that flag set).
@@ -56,6 +53,7 @@ int lookScreen() {
     if (anyActive("Dark.View.HeadUpDisplay.Footer", "FooterAction", "_isIn")) return pad_native::Menus;
     return pad_native::Field;
 }
+#endif
 
 }  // namespace
 
@@ -94,10 +92,13 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     }
     static int screen = pad_native::Field;
     int now = screen;
-    // At rest: nothing held, pushed or touched for kRestMs.
+    // Keep feeding the movement controller every frame. While it owns the stick, a
+    // direction change alone doesn't need a fresh search of all the UI controls.
+    static bool fieldMoving = false;
     static uint64_t activeAt = 0;
     const uint64_t ms = pad_native_game::GetTickCount64();
-    if (!activeAt || in->buttons || in->x != 0 || in->y != 0 || in->finger || in->aiming) activeAt = ms;
+    const bool stick = in->x != 0 || in->y != 0;
+    if (!activeAt || in->buttons || (stick && !fieldMoving) || in->finger || in->aiming) activeAt = ms;
     const bool atRest = !restOff && ms - activeAt >= kRestMs;
 #ifdef NIER_BUNKER_PAD
     // Bunker looks at the screen only while it is asked what shows, and for two seconds after. With the
@@ -139,12 +140,9 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     i.ringX = in->ring_x; i.ringY = in->ring_y;
     unsigned buttons = i.buttons;
     pad_native::Output o;
-    // On the field the focus question finds a menu or question that paused the walk, and keeps what it
-    // knows of the controls there fresh. At rest it is asked less often; a press ends the rest, and the
-    // frames after one are asked each, as a move may wait for a look that takes several.
-    static uint64_t focusAt = 0;
-    if (screen != pad_native::Field || !atRest || ms >= focusAt) {
-        focusAt = ms + kRestFocusMs;
+    // Testing for a modal over the field raycasts five points through the whole UI.
+    // A fresh press wakes this path before focus is routed on that same frame.
+    if (screen != pad_native::Field || !atRest) {
         router.focus(game, i, buttons, o);
     }
     if (o.park) { out->park = 1; out->park_x = o.parkX; out->park_y = o.parkY; }
@@ -211,6 +209,7 @@ void nier_padnative_frame(const NierPadIn *in, NierPadOut *out) {
     i.x = x; i.y = y;
     i.buttons = buttons;
     router.move(game, i, buttons, o);
+    fieldMoving = screen == pad_native::Field && o.stickTaken;
     out->taken = (in->buttons & routed) & ~buttons;
     out->stick_taken = o.stickTaken || scrolling;
     out->screen = screen;

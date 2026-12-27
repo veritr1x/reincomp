@@ -53,9 +53,26 @@ typedef struct lx_addrinfo {
 static int g_net_up;
 #define NX_SOCK_FDS 1024
 static uint8_t g_is_sock[NX_SOCK_FDS];
+#ifdef NIER_EMU
+/* Eden accepts these switches but returns zero on readback. gRPC verifies both
+ * before connect. Leave SO_ERROR and other live socket state with BSD. */
+static struct { uint8_t nodelay, reuseaddr; } g_options[NX_SOCK_FDS];
+static uint8_t *saved_option(int fd, int level, int name) {
+  if (fd < 0 || fd >= NX_SOCK_FDS || !g_is_sock[fd]) return NULL;
+  if (level == IPPROTO_TCP && name == TCP_NODELAY) return &g_options[fd].nodelay;
+  if (level == SOL_SOCKET && name == SO_REUSEADDR) return &g_options[fd].reuseaddr;
+  return NULL;
+}
+#endif
 
 static int is_sock(int fd) { return fd >= 0 && fd < NX_SOCK_FDS && g_is_sock[fd]; }
-void nx_net_forget(int fd) { if (fd >= 0 && fd < NX_SOCK_FDS) g_is_sock[fd] = 0; }
+void nx_net_forget(int fd) {
+  if (fd < 0 || fd >= NX_SOCK_FDS) return;
+  g_is_sock[fd] = 0;
+#ifdef NIER_EMU
+  memset(&g_options[fd], 0, sizeof g_options[fd]);
+#endif
+}
 
 /* newlib error number -> Linux error number (the libraries read errno as Linux values). */
 static int lx_errno(int e) {
@@ -159,7 +176,11 @@ int nx_net_connect(int fd, const void *addr, unsigned len) {
   const socklen_t al = to_bsd(addr, len, &a);
   if (!al) { errno = 97; return -1; }
   const int r = connect(fd, (struct sockaddr *)&a, al);
-  const int e = errno;
+  int e = errno;
+#ifdef NIER_EMU
+  /* Nonblocking connects on a Windows socket backend may report WSAEWOULDBLOCK. */
+  if (r < 0 && e == EWOULDBLOCK) e = EINPROGRESS;
+#endif
   debugPrintf("[net] connect(fd %d, %s) -> %d%s\n", fd, ip_text(&a, t, sizeof t), r,
               r < 0 ? (e == EINPROGRESS ? " (in progress)" : " (failed)") : "");
   errno = e;
@@ -280,6 +301,14 @@ int nx_net_setsockopt(int fd, int level, int name, const void *val, unsigned len
   if (!map_opt(level, name, &bl, &bn)) return 0;
   if (setsockopt(fd, bl, bn, val, len) < 0)
     debugPrintf("[net] setsockopt(fd %d, level %d, option %d) refused (errno %d); ignored\n", fd, level, name, errno);
+#ifdef NIER_EMU
+  else if (val && len >= sizeof(int)) {
+    uint8_t *saved = saved_option(fd, bl, bn);
+    int value;
+    memcpy(&value, val, sizeof value);
+    if (saved) *saved = value ? 2 : 1;
+  }
+#endif
   return 0;
 }
 int nx_net_getsockopt(int fd, int level, int name, void *val, unsigned *len) {
@@ -288,6 +317,15 @@ int nx_net_getsockopt(int fd, int level, int name, void *val, unsigned *len) {
     if (val && len && *len >= sizeof(int)) { memset(val, 0, *len); *len = sizeof(int); }
     return 0;
   }
+#ifdef NIER_EMU
+  const uint8_t *saved = saved_option(fd, bl, bn);
+  if (saved && *saved && val && len && *len >= sizeof(int)) {
+    const int value = *saved - 1;
+    memcpy(val, &value, sizeof value);
+    *len = sizeof value;
+    return 0;
+  }
+#endif
   socklen_t l = len ? *len : 0;
   if (getsockopt(fd, bl, bn, val, &l) < 0) return (int)fail();
   if (len) *len = l;

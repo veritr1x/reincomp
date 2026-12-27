@@ -68,15 +68,19 @@ static int text_from_test_file(char *out, size_t cap) {
 
 /* The Switch software keyboard. 1 with `out` set if the player confirmed, 0 if cancelled or
  * the keyboard could not be shown. */
-static int text_from_keyboard(char *out, size_t cap) {
+int nx_keyboard_text(char *out, size_t cap, const char *initial, const char *guide, int limit, int secure) {
+  if (!out || cap < 2) return 0;
+#ifdef NIER_EMU
+  if (text_from_test_file(out, cap)) return 1;
+#endif
   SwkbdConfig kbd;
   Result rc = swkbdCreate(&kbd, 0);
   if (R_FAILED(rc)) { debugPrintf("[keyboard] not available (rc=0x%x)\n", (unsigned)rc); return 0; }
-  if (g_request.secure) swkbdConfigMakePresetPassword(&kbd);
+  if (secure) swkbdConfigMakePresetPassword(&kbd);
   else swkbdConfigMakePresetDefault(&kbd);
-  swkbdConfigSetInitialText(&kbd, g_request.initial);
-  if (g_request.placeholder[0]) swkbdConfigSetGuideText(&kbd, g_request.placeholder);
-  swkbdConfigSetStringLenMax(&kbd, (u32)(g_request.limit > 0 ? g_request.limit : SOFTINPUT_NO_LIMIT));
+  swkbdConfigSetInitialText(&kbd, initial);
+  if (guide[0]) swkbdConfigSetGuideText(&kbd, guide);
+  swkbdConfigSetStringLenMax(&kbd, (u32)(limit > 0 ? limit : SOFTINPUT_NO_LIMIT));
   out[0] = 0;
   rc = swkbdShow(&kbd, out, cap);
   swkbdClose(&kbd);
@@ -106,12 +110,8 @@ void unity_softinput_frame(void *env, void *player) {
   if (!set_text || !closed) { debugPrintf("[keyboard] the engine has no text callbacks\n"); return; }
 
   static char text[SOFTINPUT_TEXT_MAX];
-  int ok = 0;
-#ifdef NIER_EMU
-  ok = text_from_test_file(text, sizeof text);
-  if (!ok)
-#endif
-  ok = text_from_keyboard(text, sizeof text);
+  int ok = nx_keyboard_text(text, sizeof text, g_request.initial, g_request.placeholder,
+                            g_request.limit, g_request.secure);
   if (ok) set_text(env, player, jni_make_string(text));
   else if (canceled) canceled(env, player);
   closed(env, player);

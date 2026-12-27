@@ -4,6 +4,10 @@
 /* Applies Bunker's patches to the loaded game library. Call once libil2cpp is mapped and
  * before the engine starts. Logs what did not apply. */
 void nier_bunker_patches_apply(void);
+void nier_bunker_init_followers(void);
+int bunker_nx_page(void *klass, void *summons, void *quests, void **result);
+int bunker_nx_indicators(void *type, void **result);
+int bunker_nx_controls(const char *name, void *type, void **result);
 
 /* Where Bunker's settings files live (battle_mods.conf, free_cam.conf, ...). */
 #define NIER_BUNKER_FOLDER "sdmc:/switch/nier_nx/bunker"
@@ -16,6 +20,6 @@ void nier_bunker_patches_apply(void);
  *  draw: before the swap, with the engine's GL context current. */
 #include <stdint.h>
 void nier_bunker_panel_open(void);
-int  nier_bunker_panel_pad(uint64_t held);
+int  nier_bunker_panel_pad(uint64_t held, float dx, float dy, float scroll);
 void nier_bunker_panel_draw(void);
 #endif

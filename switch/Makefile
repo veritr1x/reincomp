@@ -96,9 +96,9 @@ nier_bunker_core.o nier_bunker_rules.o: CFLAGS := $(filter-out $(WARNINGS),$(CFL
 # (built above), the second-screen output (Android surfaces; nier_bunker_nx.c answers for it)
 # and display_patch.c itself, built from a copy whose two in-place code writes go through the
 # loader's patcher (game code is never writable in place on the Switch).
-BUNKER_SKIP  := controller_actions.c controller_rules.c scene_output.c display_patch.c
+BUNKER_SKIP  := controller_actions.c controller_rules.c scene_output.c display_patch.c bunker_button.c notice_dots.c
 BUNKER_CFILES := $(filter-out $(BUNKER_SKIP),$(notdir $(wildcard $(BUNKER_CORE)/*.c)))
-BUNKER_OFILES := $(BUNKER_CFILES:.c=.o) bunker_display_patch.o
+BUNKER_OFILES := $(BUNKER_CFILES:.c=.o) bunker_display_patch.o bunker_nx_button.o bunker_nx_dots.o
 BUNKER_CFLAGS := $(filter-out $(WARNINGS),$(CFLAGS)) -w -DNIER_BUNKER_PATCHES -include bunker_nx_compat.h
 CFLAGS   += -DNIER_BUNKER_PATCHES
 $(BUNKER_OFILES): CFLAGS := -I$(TOPDIR)/bunker_compat $(BUNKER_CFLAGS)
@@ -121,7 +121,7 @@ LDFLAGS  += -Wl,--wrap=fsFsCleanDirectoryRecursively -Wl,--wrap=fsFsRenameDirect
 LDFLAGS  += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit -Wl,--wrap=raise
 
 # mesa GLES3 + EGL + nouveau (force the GLES path); SDL2 for window/HID/audio; zlib.
-LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lSDL2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz -lnx -lm
+LIBS := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lSDL2 -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
 
 LIBDIRS := $(PORTLIBS) $(LIBNX)
 
@@ -165,6 +165,25 @@ main.o : $(filter-out main.o,$(OFILES))
 ifneq ($(BUNKER),)
 # rebuilt when the stand-in header or the flags change
 $(BUNKER_OFILES): $(TOPDIR)/bunker_compat/bunker_nx_compat.h $(TOPDIR)/Makefile
+
+# Keep the page helpers running, including while the controller is idle.
+# Only their global searches change. See nier_bunker_nx.c for the scopes.
+bunker_nx_button.c: $(BUNKER_CORE)/bunker_button.c bunker_nx_filter.h $(TOPDIR)/Makefile
+	@grep -Fxc '#include "in_game_filter.h"' $< | grep -qx 1 || { echo "bunker_button.c: include changed"; exit 1; }
+	@sed 's/"in_game_filter.h"/"bunker_nx_filter.h"/' $< > $@
+
+bunker_nx_filter.h: $(BUNKER_CORE)/in_game_filter.h $(TOPDIR)/Makefile
+	@grep -Fc 'void *result = filter_invoke(search_ui.find,' $< | grep -qx 1 || { echo "in_game_filter.h: lookup changed"; exit 1; }
+	@sed 's/void \*result = filter_invoke(search_ui.find,/void *result; if (!bunker_nx_page(klass, search_ui.summons, search_ui.quests, \&result)) result = filter_invoke(search_ui.find,/' $< > $@
+
+bunker_nx_dots.c: $(BUNKER_CORE)/notice_dots.c $(TOPDIR)/Makefile
+	@grep -Fc 'void *found = call(m_find,' $< | grep -qx 1 || { echo "notice_dots.c: lookup changed"; exit 1; }
+	@sed 's/void \*found = call(m_find,/void *found; if (!bunker_nx_indicators(type, \&found)) found = call(m_find,/' $< > $@
+
+nier_bunker_core.o: bunker_nx_controller.h
+bunker_nx_controller.h: $(BUNKER_CORE)/controller_actions.c $(TOPDIR)/Makefile
+	@grep -Fc 'if (type) invoke(klass("UnityEngine","Object"), NULL, "FindObjectsOfType"' $< | grep -qx 1 || { echo "controller_actions.c: lookup changed"; exit 1; }
+	@sed 's/if (type) invoke(klass("UnityEngine","Object"), NULL, "FindObjectsOfType"/if (type \&\& !(looking \&\& bunker_nx_controls(name, type, \&result))) invoke(klass("UnityEngine","Object"), NULL, "FindObjectsOfType"/' $< > $@
 
 bunker_display_patch.c: $(BUNKER_CORE)/display_patch.c $(TOPDIR)/source/game/nier_bunker_tail.inc $(TOPDIR)/Makefile
 	@grep -c 'volatile uint32_t \*)address = value;' $< | grep -qx 1 || { echo "display_patch.c: write_word changed"; exit 1; }

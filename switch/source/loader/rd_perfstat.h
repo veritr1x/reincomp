@@ -30,6 +30,9 @@ extern volatile unsigned long long nx_stat_cache_hit, nx_stat_cache_miss;
 extern volatile unsigned long long nx_stat_readlog_hit;
 /* Time in eglSwapBuffers, and in GL calls that can wait for the GPU (android/egl). */
 extern volatile unsigned long long nx_stat_swap_ns, nx_stat_glwait_ns;
+#ifdef NIER_EMU
+extern unsigned nx_stat_presents;
+#endif
 /* Time mesa waits for a free window buffer / for GPU fences (platform/rd_gpuwait.c). */
 extern volatile unsigned long long nx_stat_dequeue_ns, nx_stat_fence_ns;
 /* debug_threads (rd_thrstat.h): waits and wakes in the pthread / futex shims (bionic/), bumped

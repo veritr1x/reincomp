@@ -14,8 +14,10 @@
 #include <stdio.h>
 
 #include "unity_input_hook.h"
+#include "nier_bunker_view.h"
 #ifdef NIER_EMU
 #include "nx_pointer.h"         /* nxp_test_pad */
+#include "egl.h"
 #endif
 
 int   debugPrintf(char *fmt, ...);
@@ -136,7 +138,7 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
    * down at x,y, moves to x2,y2 over 10 frames and stays there until <frames> have passed.
    * "pad <buttons, hex> <lx> <ly> <rx> <ry> <frames>" holds controller buttons (HidNpadButton
    * bits) and the sticks (-1..1) for that many frames instead.
-   * The file is looked for every 10 frames and removed once read. */
+   * "shot" saves the next present to frame-<n>.ppm. The file is checked every 10 frames. */
   { static unsigned f; static int held, total;
     static float x0, y0, x1, y1;
     if (held) {
@@ -155,7 +157,9 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
         fclose(t); remove("sdmc:/switch/nier_nx/tap");
         int got = 0;
         unsigned long long buttons = 0;
-        if (sscanf(line, "pad %llx %f %f %f %f %f", &buttons, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6) {
+        if (!strncmp(line, "shot", 4)) {
+          nier_request_frame_dump();
+        } else if (sscanf(line, "pad %llx %f %f %f %f %f", &buttons, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6) {
           nxp_test_pad(buttons, v[0], v[1], v[2], v[3], (int)v[4]);
           debugPrintf("[input] test pad %llx, sticks %.2f,%.2f %.2f,%.2f for %d frames\n", buttons,
                       v[0], v[1], v[2], v[3], (int)v[4]);
@@ -181,6 +185,7 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
     with_synth[n++] = g_synth;
     in = with_synth;
   }
+  if (nier_view_touch(n > 0, n > 0 ? in[0].x : 0, n > 0 ? in[0].y : 0)) n = 0;
   static HookTouch prev[NX_MAX_TOUCH];
   static int prev_n = 0;
   HookTouch cur[NX_MAX_TOUCH];

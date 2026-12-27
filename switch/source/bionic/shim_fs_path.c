@@ -119,10 +119,13 @@ const char *synthetic_proc(const char *path) {
            "Cached:               0 kB\n"
            "SwapTotal:            0 kB\n"
            "SwapFree:             0 kB\n";
-  _Static_assert(RD_DEV_CPU_CORES == 3, "update the cpuinfo / cpu range strings below");
+  _Static_assert(RD_DEV_CPU_CORES == 2 || RD_DEV_CPU_CORES == 3, "update cpuinfo and the cpu range");
   _Static_assert(RD_DEV_MEM_KB > 0 && RD_DEV_MEM_FREE_KB > 0, "rd_device.h not included?");
   if (!strcmp(path, "/proc/cpuinfo"))
-    return "processor\t: 0\nprocessor\t: 1\nprocessor\t: 2\n"
+    return "processor\t: 0\nprocessor\t: 1\n"
+#if RD_DEV_CPU_CORES == 3
+           "processor\t: 2\n"
+#endif
            "Features\t: fp asimd aes pmull sha1 sha2 crc32\n"
            "CPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x1\n"
            "CPU part\t: 0xd07\nCPU revision\t: 1\n";
@@ -130,7 +133,7 @@ const char *synthetic_proc(const char *path) {
   if (strstr(path, "cpuinfo_max_freq") || strstr(path, "scaling_max_freq")) return RD_DEV_CPU_MAX_KHZ "\n";
   if (strstr(path, "cpuinfo_min_freq") || strstr(path, "scaling_min_freq")) return RD_DEV_CPU_MIN_KHZ "\n";
   if (strstr(path, "/cpu/possible") || strstr(path, "/cpu/present") || strstr(path, "/cpu/online"))
-    return "0-2\n";
+    return RD_DEV_CPU_CORES == 2 ? "0-1\n" : "0-2\n";
   if (!strncmp(path, "/proc/", 6) || !strncmp(path, "/sys/", 5)) return ""; // empty for the rest
   return NULL;
 }

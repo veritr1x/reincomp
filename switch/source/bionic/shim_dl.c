@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "nier_server.h"
+#include "nier_field_cache.h"
 #include "nier_firebase.h"
 #include "nier_avpro.h"
 #include "util.h"
@@ -63,11 +64,12 @@ void *dlsym_fake(void *handle, const char *symbol) {
    * our wrapper so UnityEngine.Input icalls are replaced and the particle Emit icall is
    * wrapped by name (rd_icall.h). */
   if (p && !strcmp(symbol, "il2cpp_add_internal_call")) {
-    static const rd_icall_override *tables[3];
+    static const rd_icall_override *tables[4];
     tables[0] = nx_input_icall_table();
     tables[1] = rd_smoke_icall_table();
     tables[2] = rd_menu_icall_table();
-    rd_icall_setup(tables, 3, (rd_add_icall_fn)p);
+    tables[3] = nier_field_cache_icalls();
+    rd_icall_setup(tables, 4, (rd_add_icall_fn)p);
     debugPrintf("[input] dlsym(il2cpp_add_internal_call) -> icall override wrapper\n");
     return (void *)rd_add_internal_call;
   }

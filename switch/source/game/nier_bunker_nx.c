@@ -15,6 +15,7 @@
 #include "config.h"
 #include "libc_shim.h"
 #include "nier_bunker_nx.h"
+#include "rd_il2cpp.h"
 #include "so_util.h"
 #include "util.h"
 
@@ -86,6 +87,67 @@ void nier_bunker_patches_apply(void) {
   const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, config.high_frame_rate ? 60 : 0, 0, 0);
   debugPrintf("[bunker] game patches: %s (%s frames a second)\n", result && result[0] ? result : "applied",
               config.high_frame_rate ? "60" : "30");
+}
+
+/* On this Unity build an IL2CPP static field can read as zero until the
+ * class constructor runs. Bunker's first 60 Hz movement update needs the
+ * initialized movement thresholds for both follower strategies. */
+void nier_bunker_init_followers(void) {
+  if (!config.high_frame_rate) return;
+  void (*init)(void *) = bunker_nx_dlsym(&il2cpp_mod, "il2cpp_runtime_class_init");
+  if (!init) return;
+  const char *names[] = {"MovementStrategyFollowingActorByAgent", "MovementStrategyAttachingActorByAgent"};
+  for (unsigned i = 0; i < 2; i++) {
+    void *klass = rd_il2cpp_class(&g_il2cpp, "Assembly-CSharp", "Dark.Animation.Actor.Strategy", names[i]);
+    if (klass) init(klass);
+  }
+}
+
+/* A global FindObjectsOfType for a script walks thousands of unrelated
+ * behaviours. Unity already groups the live pages below window_system,
+ * including Mama's notices. Look there at the original poll rate so taps
+ * and transitions work even if the controller hasn't moved. Never retain a
+ * managed object across frames. Return 0 to use the upstream search. */
+static int scoped_components(const char *path, void *type, void **result) {
+  static void *(*find)(void *);
+  static void *(*components)(void *, void *, uint8_t, uint8_t, uint8_t, uint8_t, void *);
+  if (!type || !g_il2cpp.resolve_icall) return 0;
+  if (!find) find = g_il2cpp.resolve_icall("UnityEngine.GameObject::Find");
+  if (!components) components = g_il2cpp.resolve_icall("UnityEngine.GameObject::GetComponentsInternal");
+  if (!find || !components) return 0;
+  void *name = g_il2cpp.string_new(path);
+  void *root = name ? find(name) : NULL;
+  if (!root) return 0;
+  *result = components(root, type, 1, 1, 0, 0, NULL);
+  return *result != NULL;
+}
+
+#define NX_WINDOWS "/containers/window_system"
+
+int bunker_nx_page(void *klass, void *summons, void *quests, void **result) {
+  if (!klass || (klass != summons && klass != quests)) return 0; /* dialogs use another root */
+  void *type = g_il2cpp.type_get_object(g_il2cpp.class_get_type(klass));
+  void *pages;
+  if (!scoped_components(NX_WINDOWS, type, &pages)) return 0;
+  uint32_t n = g_il2cpp.array_length(pages);
+  if (n > 1) return 0; /* preserve Unity's choice if multiple copies are open */
+  *result = n ? rd_il2cpp_array_at(pages, 0) : NULL;
+  return 1;
+}
+
+int bunker_nx_indicators(void *type, void **result) {
+  return scoped_components(NX_WINDOWS, type, result);
+}
+
+/* Background controller scans only. A real button press still performs
+ * the original ordered search when deciding which object to act on. */
+int bunker_nx_controls(const char *name, void *type, void **result) {
+  if (!strcmp(name, "FooterAction") || !strcmp(name, "AccessIconAction"))
+    return scoped_components("/containers/headupdisplay", type, result);
+  if (!strcmp(name, "BattleSystemMenuPresenter") || !strcmp(name, "VariableChoicesParameter") ||
+      !strcmp(name, "PopoverAction") || !strcmp(name, "AttributePopoverAction"))
+    return scoped_components("/containers", type, result);
+  return 0;
 }
 #else
 typedef int nier_bunker_nx_unused;
