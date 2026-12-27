@@ -136,11 +136,12 @@ ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 # mesa's display/GPU waits, timed in source/platform/rd_gpuwait.c
 LDFLAGS  += -Wl,--wrap=nwindowDequeueBuffer -Wl,--wrap=nvFenceWait -Wl,--wrap=nwindowSetSwapInterval
+MESA_ROOT := $(or $(MESA_PREFIX),$(PORTLIBS))
 ifneq ($(EMU),)
 # The compute descriptor layout is private to this switch-mesa release.
 # Other versions and CPU_SKINNING=1 retain the ES 3.0 compatibility path.
 ifeq ($(CPU_SKINNING),)
-ifeq ($(shell grep -sxF 'Version: 20.1.0-rc3' $(DEVKITPRO)/portlibs/switch/lib/pkgconfig/egl.pc),Version: 20.1.0-rc3)
+ifeq ($(shell grep -sxF 'Version: 20.1.0-rc3' $(MESA_ROOT)/lib/pkgconfig/egl.pc),Version: 20.1.0-rc3)
 CFLAGS   += -DNIER_MESA_SKINNING
 LDFLAGS  += -Wl,--wrap=nv50_ir_generate_code
 LDFLAGS  += -Wl,--wrap=nve4_launch_grid -Wl,--wrap=nouveau_scratch_get -Wl,--wrap=nouveau_pushbuf_space
@@ -168,9 +169,16 @@ FFMPEG := $(addprefix $(FFMPEG_PREFIX)/lib/lib,avformat.a avcodec.a swscale.a sw
 else
 FFMPEG := -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2
 endif
-LIBS := $(FFMPEG) -lGLESv2 -lEGL -lglapi -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
+# Optional switch-mesa build with GL program binaries. Unity owns the
+# application cache and recompiles from source on a miss.
+ifneq ($(MESA_PREFIX),)
+MESA := $(addprefix $(MESA_PREFIX)/lib/lib,GLESv2.a EGL.a glapi.a)
+else
+MESA := -lGLESv2 -lEGL -lglapi
+endif
+LIBS := $(FFMPEG) $(MESA) -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
 
-LIBDIRS := $(FFMPEG_PREFIX) $(PORTLIBS) $(LIBNX)
+LIBDIRS := $(FFMPEG_PREFIX) $(MESA_PREFIX) $(PORTLIBS) $(LIBNX)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 export OUTPUT  := $(CURDIR)/$(TARGET)
@@ -206,6 +214,9 @@ all : $(OUTPUT).nro
 $(OUTPUT).nro : $(OUTPUT).elf $(OUTPUT).nacp
 ifneq ($(FFMPEG_PREFIX),)
 $(OUTPUT).elf: $(FFMPEG)
+endif
+ifneq ($(MESA_PREFIX),)
+$(OUTPUT).elf: $(MESA)
 endif
 $(OUTPUT).elf : $(OFILES)
 # main.c logs __DATE__/__TIME__ as the build stamp -- rebuild it whenever
