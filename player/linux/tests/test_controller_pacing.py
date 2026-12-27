@@ -1,6 +1,7 @@
 """Exercise the pinned desktop controller against Bunker's mock Unity scene."""
 import ast
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -243,6 +244,9 @@ def main(bunker):
         core = dest / "bunker-native"
         subprocess.run([sys.executable, bunker / "scripts/flat_native.py", core], check=True)
         stage_desktop(core, dest)
+        # Bunker's test names each file with its folder in native/; the copy has them side by side.
+        instrument = re.sub(r'#include "(?:\w+/)+([^"/]+)"',
+                            lambda found: f'#include "{found[1]}"' if (core / found[1]).is_file() else found[0], instrument)
         (dest / "test.c").write_text(instrument.replace("%s\nreturn 0;", BODY + "\nreturn 0;"))
         subprocess.run(["cc", "-std=gnu11", "-O2", "-Dclock_gettime=test_clock", "-I", core,
                         dest / "test.c", dest / "controller_actions.c", core / "controller_rules.c",
