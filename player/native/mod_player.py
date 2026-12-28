@@ -74,11 +74,14 @@ def skip_destroyed_badges(folder):
     for its object, which happened on every frame there. Ask only a live one (m_CachedPtr is cleared then)."""
     path = folder/'controller_actions.c'
     source = path.read_text(encoding='utf-8')
-    if 'm_CachedPtr' in source:
-        return
     start = 'static int hide_component(void *component) {\n'
     if source.count(start) != 1:
         raise ValueError(f'Bunker controller_actions.c changed at {start!r}')
+    # Older releases test m_CachedPtr in the controller search cache only.
+    # A cached search does not cover the header's own badge references.
+    body = source.split(start, 1)[1].split('\n}', 1)[0]
+    if 'destroyed(component)' in body or 'field(component, "m_CachedPtr")' in body:
+        return
     path.write_text(source.replace(start, start + '    if (!field(component, "m_CachedPtr")) return 0;\n'),
                     encoding='utf-8', newline='\n')
 

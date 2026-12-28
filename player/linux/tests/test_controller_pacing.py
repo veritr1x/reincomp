@@ -226,7 +226,10 @@ def main(bunker):
     }
     if (obj == &splash &&''', 1)
     instrument = instrument.replace('if (obj == &table &&', '''
-    if ((obj == &gift || obj == &mission) && !strcmp(f, "m_CachedPtr")) *(void **)out = gone ? NULL : obj;
+    if ((obj == &gift || obj == &mission) && !strcmp(f, "m_CachedPtr")) {
+        *(void **)out = gone ? NULL : obj;
+        return;
+    }
     if (obj == &left || obj == &right) {
         if (!strcmp(f, "_isAlive")) *(uint8_t *)out = obj == &left || !dead;
         if (!strcmp(f, "_actorIndex")) *(int *)out = obj == &left ? 1 : 2;
