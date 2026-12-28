@@ -39,7 +39,7 @@ $flags = @('--no-gui','--audio-volume','0','--enable-keyboard','--disable-warnin
 
 function Set-GuestThreadPlacement([System.Diagnostics.Process]$App, [long]$Offset) {
     # The masks below are for one eight-core 7800X3D with SMT.
-    $cpu = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').ProcessorNameString
+    $cpu = Get-ItemPropertyValue -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name ProcessorNameString
     if ($cpu -notmatch '7800X3D' -or $App.ProcessorAffinity.ToInt64() -ne 65535) { return }
     $log = Join-Path $game 'debug.log'
     $start = $App.StartTime.ToUniversalTime()
