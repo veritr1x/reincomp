@@ -187,8 +187,9 @@ def deploy(repo, tag, jp, gh, wait_for, live):
     def run_id():
         runs = json.loads(gh("run", "list", "-R", repo, "-w", "jp-pages.yml", "-e", "workflow_dispatch",
                              "--json", "databaseId,displayTitle,createdAt").stdout)
-        return next((r["databaseId"] for r in runs if r["displayTitle"] == f"JP desktop files for {tag}"
-                     and r["createdAt"] >= started), None)
+        title = f"JP desktop and Switch files for {tag}"
+        return next((r["databaseId"] for r in runs
+                     if r["displayTitle"] == title and r["createdAt"] >= started), None)
     run = wait_for("the JP companion deployment", run_id, 300, 10)
     if gh("run", "watch", str(run), "-R", repo, "--exit-status", check=False).returncode:
         raise SystemExit(f"JP deployment failed: https://github.com/{repo}/actions/runs/{run}")

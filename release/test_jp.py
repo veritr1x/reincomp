@@ -8,7 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +164,31 @@ class Guest(unittest.TestCase):
 
 
 class Publishing(unittest.TestCase):
+    def test_deploy_watches_the_current_jp_workflow_for_this_tag(self):
+        repo, tag = "example/reincomp", "v1.2.0"
+        workflow = (ROOT / ".github/workflows/jp-pages.yml").read_text(encoding="utf-8")
+        title = re.search(r"^run-name: (.+)$", workflow, re.MULTILINE).group(1)
+        title = title.replace("${{ inputs.tag }}", tag)
+        runs = [
+            {"databaseId": 1, "displayTitle": title + "1", "createdAt": "2026-01-02T00:00:00Z"},
+            {"databaseId": 2, "displayTitle": title, "createdAt": "2025-12-31T00:00:00Z"},
+            {"databaseId": 3, "displayTitle": title, "createdAt": "2026-01-02T00:00:00Z"},
+        ]
+        gh = Mock(return_value=Mock(returncode=0, stdout=json.dumps(runs)))
+        jp = {"portable": {"runtimeManifestSHA256": hashlib.sha256(b"runtime").hexdigest()},
+              "linuxRuntime": {"reincompVersion": "1.2.0"}}
+        site = {"desktop-jp.json": json.dumps(jp_pages.feed(jp)).encode(),
+                "windows-jp/runtime/runtime.json": b"runtime"}
+
+        def wait_for(what, check, *args):
+            result = check()
+            self.assertTrue(result, what)
+            return result
+
+        with patch.object(jp_pages.time, "strftime", return_value="2026-01-01T00:00:00Z"):
+            jp_pages.deploy(repo, tag, jp, gh, wait_for, lambda url: site.__getitem__)
+        gh.assert_any_call("run", "watch", "3", "-R", repo, "--exit-status", check=False)
+
     def test_offline_builder_carries_everything_its_page_loads(self):
         page = (ROOT / "build/offline_builder/page/builder.js").read_text(encoding="utf-8")
         modules = set(re.findall(r'(?:from |import\()"\./([\w-]+\.js)"', page))
