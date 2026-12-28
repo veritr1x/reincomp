@@ -3,17 +3,17 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.14.0 (2026-12-28)
 
-This build includes [Bunker 2.15.1](https://github.com/veritr1x/bunker/releases/tag/v2.15.1). The web builder supports Android, iPhone/iPad/Mac, Windows, Linux and Switch.
+This build includes [Bunker 2.15.1](https://github.com/veritr1x/bunker/releases/tag/v2.15.1). The [web builder](https://veritr1x.github.io/bunker/) now supports Android, iPhone/iPad/Mac, Windows, Linux and Switch.
 
 ### Switch homebrew
 
-- Added an experimental [Switch player](switch/README.md) for Global and Japanese game files. Pair the NRO with the extracted assets from the same edition. Each edition keeps its own saves.
+- To try the experimental [Switch player](https://github.com/veritr1x/reincomp/blob/v1.14.0/switch/README.md), choose **Switch** in the web builder and select your original Global or Japanese APK and matching master file. Put the resulting NRO beside the extracted `revision/0` folder from that edition. The `.nro.bin` downloads below are empty templates for the builder.
 - Tap the Bunker icon or press **+ and − together** to open the original Overview page. From there, open Pod Programs, Display or Archive.
-- Added 30 FPS, 60 FPS and Unlimited settings and resolutions up to 1080p. First launch prepares the shader cache. Actual frame rates depend on the scene and device.
+- Added 30 FPS, 60 FPS and Unlimited settings and resolutions up to 1080p. First launch prepares the shader cache. Press **B** to play early and resume preparation on the next launch. Actual frame rates depend on the scene and device.
 - Reused the open game archive during scene changes so readers can load different parts of the APK without reopening it.
-- Tested in Ryujinx. The system browser and performance on physical hardware still need verification.
+- Tested in Ryujinx. Some scenes dip below 60 FPS. The browser and performance on physical Switch hardware still need verification.
 
 ### Graphics
 
