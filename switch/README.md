@@ -82,6 +82,8 @@ python3 switch/tools/field_cache.py --assets "$bundles" --bunker "$bunker" --sd 
 
 The verifier checks the merged meshes, indices, vertices, materials and renderer settings against the source scenes. The cache batches compatible baked geometry in `tw001004`, `tw001008` and `tw002001`. The last scene retains the baked visibility data. The original bundles stay unchanged.
 
+The emulator also checks the static visibility query in `tw002001`. A repeated camera, projection, bounds and gate state can reuse a verified result from the previous frame. Each job keeps a separate copy of the visible IDs and depth values. Unity still builds the current frame header and tests moving objects. The first repeated view and every 61st repeat run the engine query again. A disagreement disables reuse for that job. Unrecognized scene layouts use the game’s own query.
+
 ## Browser and hosted development mode
 
 Both editions serve the player's `resource-setup.html`, `mobile.LauncherHome` and Bunker's own routes, templates and web assets. The game keeps its server on loopback. The launcher supplies local preferences and status, with a consistent database snapshot for the tools. Desktop server reconfiguration, deployment, OS file dialogs and automatic updates are unavailable while running on Switch. [Go WebEngine](https://github.com/go-webengine/engine) only renders the game's plain in-game notices.
@@ -138,6 +140,8 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic switch/tools/tests/test_skinnin
 ./test_skinning.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_material_packets.c -o test_material_packets.exe
 ./test_material_packets.exe
+gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_portal_cache.c -o test_portal_cache.exe
+./test_portal_cache.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_shader_map.c -o test_shader_map.exe -lz
 ./test_shader_map.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_program_index.c -o test_program_index.exe -lz

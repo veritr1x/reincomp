@@ -203,6 +203,7 @@ static int install_il2cpp_copy_once(uintptr_t ub) {
 extern int rd_install_material_lookup(uintptr_t ub);
 #ifdef NIER_EMU
 extern int rd_install_mesh_stream(uintptr_t ub);
+extern int rd_install_portal_cache(uintptr_t ub);
 extern int rd_install_transform_changes(uintptr_t ub);
 extern int rd_install_transform_visit(uintptr_t ub);
 
@@ -248,6 +249,7 @@ static const struct { const char *name; int (*install)(uintptr_t unity_base); } 
   { "Transform hierarchy scans", rd_install_transform_changes },
   { "Transform subtree visits", rd_install_transform_visit },
   { "Two portal culling jobs", install_portal_jobs },
+  { "Static portal visibility", rd_install_portal_cache },
   { "60 Hz presentation clock", install_present_clock },
 #endif
   { "Choreographer SDK gate", install_choreographer_sdk_gate },
