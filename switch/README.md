@@ -134,6 +134,8 @@ Run host tests from the repository root.
 python -m unittest discover -s switch/tools/tests
 gcc -std=c11 -O2 -Wall -Wextra -Werror -pedantic switch/tools/tests/test_skinning.c -o test_skinning.exe
 ./test_skinning.exe
+gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_material_packets.c -o test_material_packets.exe
+./test_material_packets.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_shader_map.c -o test_shader_map.exe -lz
 ./test_shader_map.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_program_index.c -o test_program_index.exe -lz

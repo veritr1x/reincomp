@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <zlib.h>
 #include "rd_a64.h"
+#include "rd_material_packets.h"
 #include "rd_modimage.h"
 #include "rd_unity_build.h"
 #include "util.h"
@@ -19,17 +20,6 @@ typedef struct {
   uint32_t count;
   uint32_t source;
 } Value;
-
-typedef struct {
-  int32_t ranges[12];
-  const uint32_t *keys;
-  uint64_t reserved38;
-  uint64_t length;
-  uint64_t reserved48;
-  const uint32_t *entries;
-  uint64_t reserved58[3];
-  const uint8_t *bytes;
-} Props;
 typedef Value (*Lookup)(const Props *, const Props *, uint32_t);
 static Lookup engine[2];
 static const uint8_t *volatile *missing;
@@ -45,9 +35,11 @@ static inline __attribute__((always_inline)) int index_for(const Props *p, const
    * Draws sharing a shader often put that key at the same index. The
    * hint may be stale or collide, so validate both bounds and the live
    * ID. Never retain the source, data pointer or value across draws. */
-  static _Thread_local uint16_t last[4][256];
-  uint16_t *hint = &last[source * 2 + k - 4][id & 255];
-  int candidate = *hint;
+  /* Only the hint is shared. A concurrent writer may replace it at
+   * any time. Every read still checks the caller's live property table. */
+  static uint16_t last[4][1024];
+  uint16_t *hint = &last[source * 2 + k - 4][id & 1023];
+  int candidate = __atomic_load_n(hint, __ATOMIC_RELAXED);
   if (candidate >= i && candidate < end && q[candidate] == id) return candidate;
 #else
   (void)source;
@@ -59,10 +51,18 @@ static inline __attribute__((always_inline)) int index_for(const Props *p, const
     uint64x2_t r = vreinterpretq_u64_u32(vorrq_u32(vorrq_u32(a, b), vorrq_u32(c, d)));
     if (vgetq_lane_u64(r, 0) | vgetq_lane_u64(r, 1)) break;
   }
+#ifdef NIER_EMU
+  /* Negative lookups often end twelve entries past a 16-key block.
+   * Only fall through to the scalar walk if a possible match remains. */
+  for (; i + 4 <= end; i += 4) {
+    uint64x2_t r = vreinterpretq_u64_u32(vceqq_u32(test, vld1q_u32(q + i)));
+    if (vgetq_lane_u64(r, 0) | vgetq_lane_u64(r, 1)) break;
+  }
+#endif
   for (; i < end; i++)
     if (q[i] == id) {
 #ifdef NIER_EMU
-      *hint = (uint16_t)i;
+      __atomic_store_n(hint, (uint16_t)i, __ATOMIC_RELAXED);
 #endif
       return i;
     }
@@ -97,18 +97,6 @@ static Value query1(const Props *a, const Props *b, uint32_t id) { return query(
  * changes only on success. If the buffer must grow or tracking is active,
  * the engine writes the whole packet starting at the unchanged size. */
 #include <stddef.h>
-typedef struct {
-  uint32_t id, unused, count, reserved[2];
-} Parameter;
-typedef struct {
-  uint8_t *data;
-  size_t pad, size, capacity;
-} Packet;
-typedef struct {
-  const Props *a, *b;
-  void *track;
-  size_t base;
-} Sources;
 typedef void (*WritePacket)(Parameter **, unsigned, unsigned, unsigned, Packet *, const Sources *);
 static WritePacket original;
 static Lookup matrix;
@@ -182,6 +170,46 @@ static void write_packet(Parameter **params, unsigned scalars, unsigned vectors,
   if (!scalars && vectors == 15 && !matrices && budget >= 320 && nx_light_vectors(key, data)) {
     dest->size = start + 320;
     return;
+  }
+  if (!count) {
+    uint32_t term = 0xffff;
+    memcpy(data, &term, sizeof term);
+    dest->size = start + 4;
+    return;
+  }
+  if (!scalars && !vectors && matrices == 1 && budget >= 72 &&
+      key->id == 0x80000003u && !key->count) {
+    const uint8_t *base = builtin_base();
+    if (base && *builtin_types) {
+      Value v = builtin(base, key->id);
+      if (v.count) {
+        uint32_t h = 0x10000, term = 0xffff;
+        memcpy(data, &h, 4);
+        memcpy(data + 4, v.data, 64);
+        memcpy(data + 68, &term, 4);
+        dest->size = start + 72;
+        return;
+      }
+    }
+  }
+  if (!matrices && ((scalars == 7 && vectors == 4) || (scalars == 8 && vectors == 5))) {
+    unsigned total = 8 * scalars + 20 * vectors + 4;
+    if (budget >= total && (scalars == 7 ? nx_opaque(key, src->a, data, 0) : nx_opaque(key, src->a, data, 1))) {
+      dest->size = start + total;
+      return;
+    }
+  }
+  if (!matrices && scalars == 4 && vectors == 1 && budget >= 56 && nx_global_floats(key, src, data)) {
+    dest->size = start + 56;
+    return;
+  }
+  if (!scalars && matrices == 1 && (vectors == 13 || vectors == 14)) {
+    /* Four light arrays each have 15 more elements than a single vector. */
+    size_t total = 20 * vectors + 4 * 15 * 16 + 72;
+    if (budget >= total && nx_light_lists(key, src, vectors == 14, data, builtin_base, builtin_types)) {
+      dest->size = start + total;
+      return;
+    }
   }
   uint8_t *dst = data;
   const uint8_t *builtins = NULL;
