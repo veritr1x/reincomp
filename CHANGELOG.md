@@ -3,6 +3,23 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.15.0 (2026-12-28)
+
+This release includes [Bunker 2.16.0](https://github.com/veritr1x/bunker/releases/tag/v2.16.0). Build your edition with the [five-platform web builder](https://veritr1x.github.io/bunker/).
+
+### Filters and story
+
+- On desktop and Switch, search, sort and pin favorites in Subquests, Premium Summons, Premium Shop and Exchange. Choose **Original release** or **This run** to tell a first appearance from a rerun. [See the filter guide](https://github.com/veritr1x/reincomp/blob/v1.15.0/docs/playing.md#filtering-and-sorting).
+- **Story Jump** can now rewind the main story. From Season 3 you can play the other route of **The Sun and the Moon**. Switching routes replaces your Season 2 progress. You keep your inventory and level, and first-clear rewards stay claimed. Check the preview before confirming. You can restore the pre-rewind snapshot in **Save data**.
+- Deck Builder previews up to three ranked lineups and remembers your selection when you return from the Archive.
+
+### Desktop fixes
+
+- Fixed a green tint in warm shadows when texture compression is enabled on Windows and Linux. The player rebuilds affected caches and preserves the original lighting colors.
+- Sorting Subquests keeps offscreen artwork inactive. Linux builds now pick up changes to the filter list automatically.
+- Updated the Windows and Linux build tools to include the new Story Rewind service even when reusing a previous build cache.
+
+
 ## 1.14.0 (2026-12-28)
 
 This build includes [Bunker 2.15.1](https://github.com/veritr1x/bunker/releases/tag/v2.15.1). The [web builder](https://veritr1x.github.io/bunker/) now supports Android, iPhone/iPad/Mac, Windows, Linux and Switch.
