@@ -71,25 +71,36 @@ def overlay(root: Path, work: Path, test_only: bool = False) -> Path:
     ready = "prepareSwitchFields(*assets)\n\tgo runSwitchBrowser(*data, *assets)\n\t"
     (work / "main.go").write_text(main.replace(start, ready + start), encoding="utf-8")
     paths[str(cmd / "main.go")] = str(work / "main.go")
-    # Notify the browser after the account and first playable chapter are
-    # saved. Only the Switch overlay contains this hook.
-    for filename, response, quest in (
-        ("user.go", "SetUserName", False),
-        ("quest_main.go", "StartMainQuest", True),
+    # Refresh the in-game browser on login, player creation and the first
+    # quest. A page prepared before Auth can still have the guest profile.
+    for filename, responses, quest in (
+        ("user.go", ("AuthUser", "SetUserName"), False),
+        ("quest_main.go", ("StartMainQuest",), True),
     ):
         service = Path.cwd() / "internal/service" / filename
         text = service.read_text(encoding="utf-8")
-        saved = "return &pb." + response + "Response{"
-        if text.count(saved) != 1:
-            raise RuntimeError(f"Check the successful {response} response")
         event = "true" if quest else "false"
         notify = f"if SwitchPlayerSaved != nil {{ SwitchPlayerSaved({event}) }}\n\t"
-        text = text.replace(saved, notify + saved)
+        for response in responses:
+            saved = "return &pb." + response + "Response{"
+            if text.count(saved) != 1:
+                raise RuntimeError(f"Check the successful {response} response")
+            text = text.replace(saved, notify + saved)
         if not quest:
             text += "\nvar SwitchPlayerSaved func(quest bool)\n"
         (work / filename).write_text(text, encoding="utf-8")
         paths[str(service)] = str(work / filename)
     overview = Path.cwd() / "mobile/overview"
+    # Cold Go translation and the first SD reads can exceed the desktop
+    # two-second deadline. Keep the read bounded and avoid caching a guest
+    # page when an existing player's save was merely slow to read.
+    profile = overview / "profile.go"
+    text = profile.read_text(encoding="utf-8")
+    limit = "context.WithTimeout(context.Background(), 2*time.Second)"
+    if text.count(limit) != 1:
+        raise RuntimeError("Check Overview's save read timeout")
+    (work / "profile.go").write_text(text.replace(limit, limit.replace("2*", "12*")), encoding="utf-8")
+    paths[str(profile)] = str(work / "profile.go")
     page = overview / "page.go"
     text = page.read_text(encoding="utf-8")
     if text.count("p.Art = images(") != 1:
