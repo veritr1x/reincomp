@@ -92,10 +92,33 @@ def pinned_bunker(work, given=None, offline=False):
     return cached
 
 
+def server_protos(server):
+    """Follow the literal PROTO_USED list and additions in Bunker's Makefile."""
+    protos = []
+    for line in (server/'Makefile').read_text(encoding='utf-8').splitlines():
+        assignment = re.match(r'^\s*PROTO_USED\s*(\+?=)(.*)', line.partition('#')[0])
+        if assignment:
+            if assignment[1] == '=':
+                protos.clear()
+            protos.extend(assignment[2].split())
+    if not protos:
+        raise ValueError(f'No PROTO_USED entries in {server / "Makefile"}')
+    return protos
+
+
+def server_protos_ready(server):
+    # An older cache can have all the original services but lack Story Rewind.
+    for proto in server_protos(server):
+        base = proto.removesuffix('.proto')
+        if not all((server/'gen'/(base+suffix)).is_file() for suffix in ('.pb.go', '_grpc.pb.go')):
+            return False
+    return True
+
+
 def archive_server_source(a, bunker, work, go):
     """Prepare the pinned Go module shared by Bunker's server and Archive."""
     server = bunker/'server'
-    if (server/'gen/proto/gacha.pb.go').is_file() and (server/'mobile').is_dir():
+    if (server/'mobile').is_dir() and server_protos_ready(server):
         return server
     if a.no_download and not (server/'mobile').is_dir():
         raise ValueError('Supply a prepared Bunker server checkout with --bunker for an offline build')
@@ -118,7 +141,7 @@ def archive_server_source(a, bunker, work, go):
         run(sys.executable, '-X', 'utf8', '-c',
             'import runpy,sys; from pathlib import Path; sys.path.insert(0,str(Path(sys.argv[1]).parent)); '
             'runpy.run_path(sys.argv[1],run_name="__main__")', bunker/'scripts/prepare.py', cwd=bunker, env=git_env)
-    if not (server/'gen/proto/gacha.pb.go').is_file():
+    if not server_protos_ready(server):
         protoc = shutil.which('protoc')
         if not protoc:
             raise ValueError('Install protoc on PATH, or supply a prepared Bunker server with --bunker')
@@ -134,9 +157,7 @@ def archive_server_source(a, bunker, work, go):
             if not (plugins/(name+'.exe')).exists() and not shutil.which(name):
                 run(go,'install',pkg,env=env)
         env['PATH'] = str(plugins)+os.pathsep+env['PATH']
-        manifest = (server/'Makefile').read_text(encoding='utf-8').splitlines()
-        protos, = [line.partition('=')[2].split() for line in manifest if line.startswith('PROTO_USED =')]
-        run(protoc, '-I', '.', *protos, '--go_out=.', '--go_opt=module=lunar-tear/server',
+        run(protoc, '-I', '.', *server_protos(server), '--go_out=.', '--go_opt=module=lunar-tear/server',
             '--go-grpc_out=.', '--go-grpc_opt=module=lunar-tear/server', cwd=server, env=env)
     return server
 
