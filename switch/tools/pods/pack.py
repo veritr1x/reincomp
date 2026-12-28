@@ -25,6 +25,10 @@ PACKAGES = (
 SKIP = {"__pycache__", ".git", ".pytest_cache", "tests", "test"}
 HERE = Path(__file__).resolve().parent
 
+# Archive reads its schedules relative to the Python modules and discovers
+# regional artwork by extension. Keep both outside the compiled module cache.
+RESOURCES = {".css", ".csv", ".html", ".jpg", ".js", ".json", ".png", ".txt", ".webp", ".woff2", ".z"}
+
 
 def package_notices(bunker: Path, dest: Path) -> None:
     dest.mkdir(exist_ok=True)
@@ -86,6 +90,20 @@ def compile_templates(app: Path, target: Path) -> None:
         sys.path.pop(0)
 
 
+def package_app(app: Path, output: Path, add) -> None:
+    """Compile modules and preserve paths for resources opened directly at runtime."""
+    for file in sorted(app.rglob("*")):
+        rel = file.relative_to(app)
+        if SKIP.intersection(rel.parts) or not file.is_file():
+            continue
+        if file.suffix == ".py":
+            add(rel.as_posix(), file.read_bytes())
+        elif file.name == "LICENSE" or file.suffix.lower() in RESOURCES:
+            dst = output / "app" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, dst)
+
+
 def compile_package(bunker: Path, output: Path) -> None:
     if sys.version_info[:2] != (3, 11):
         raise RuntimeError("Build Pod Programs with Python 3.11.")
@@ -126,16 +144,7 @@ def compile_package(bunker: Path, output: Path) -> None:
     add("lz4/block.py", "from _block import compress, decompress, LZ4BlockError")
     add("Crypto/Cipher/__init__.py", "")
     add("Crypto/Cipher/AES.py", (HERE / "cipher.py").read_bytes())
-    for file in sorted(app.rglob("*")):
-        rel = file.relative_to(app)
-        if SKIP.intersection(rel.parts) or not file.is_file():
-            continue
-        if file.suffix == ".py":
-            add(rel.as_posix(), file.read_bytes())
-        elif file.name == "LICENSE" or file.suffix in (".woff2", ".html", ".css", ".js", ".json", ".png", ".jpg", ".z", ".txt"):
-            dst = output / "app" / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(file, dst)
+    package_app(app, output, add)
     for region in ("jp", "global"):
         plan = zlib.decompress((HERE.parent / "shaders" / (region + ".idx.z")).read_bytes())
         (output / (region + ".gles")).write_bytes(plan)
