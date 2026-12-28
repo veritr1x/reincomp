@@ -1,7 +1,9 @@
 """Bunker serves its real pages. Only their static dependencies may be cached."""
+import base64
 import io
 import json
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import unittest
@@ -94,3 +96,47 @@ class LauncherTests(unittest.TestCase):
         app.route(route)
         self.assertTrue(app.closing)
         route.continue_.assert_not_called()
+
+    def test_pipelined_frames_acknowledge_all_images_and_keep_taps(self):
+        browser = MagicMock()
+        page = browser.new_context.return_value.new_page.return_value
+        page.screenshot.return_value = b"initial"
+        with patch.object(view.WebView, "open_home"):
+            app = view.WebView(browser, 31111, None, "cd" * 24, 42222)
+
+        def image(session_id, content):
+            app.frame({"data": base64.b64encode(content), "sessionId": session_id})
+
+        acks = []
+
+        def send(method, args):
+            if method == "Page.startScreencast":
+                image(10, b"old")
+                image(11, b"latest")
+            elif method == "Page.screencastFrameAck":
+                acks.append(args["sessionId"])
+                if args["sessionId"] == 11:
+                    # A callback during an acknowledgement belongs to the next batch.
+                    image(12, b"latest")
+
+        app.cdp.send.side_effect = send
+        # The guest can request the next frame before decoding the previous
+        # one. Intervening input-only packets must never receive a reply.
+        guest, host = socket.socketpair()
+        with guest, host:
+            guest.settimeout(2)
+            host.settimeout(2)
+            flags = [0, 1 | view.INPUT_ONLY, view.INPUT_ONLY, 0, 0, 0x8000]
+            guest.sendall(b"".join(view.INPUT.pack(120, 40, 0, f) for f in flags))
+            app.run(host)
+            host.shutdown(socket.SHUT_WR)
+            for expected in (b"initial", b"latest", b""):
+                size, = view.SIZE.unpack(view.read_exact(guest, view.SIZE.size))
+                self.assertEqual(size, len(expected))
+                self.assertEqual(view.read_exact(guest, size), expected)
+            self.assertEqual(guest.recv(1), b"")
+
+        self.assertEqual(acks, [10, 11, 12])
+        page.mouse.down.assert_called_once_with()
+        page.mouse.up.assert_called_once_with()
+        page.wait_for_timeout.assert_not_called()

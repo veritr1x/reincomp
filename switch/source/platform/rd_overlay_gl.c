@@ -42,7 +42,7 @@ static int gl_init(void) {
   static const char *vs =
     "attribute vec2 aPos;\n"
     "attribute vec2 aUV;\n"
-    "varying vec2 vUV;\n"
+    "varying highp vec2 vUV;\n"
     "uniform vec2 uScreen;\n"
     "uniform vec2 uOrigin;\n"
     "uniform float uScale;\n"
@@ -53,7 +53,7 @@ static int gl_init(void) {
     "}\n";
   static const char *fs =
     "precision mediump float;\n"
-    "varying vec2 vUV;\n"
+    "varying highp vec2 vUV;\n"
     "uniform vec4 uColour;\n"
     "uniform sampler2D uTex;\n"
     "uniform float uUseTex;\n"
@@ -61,6 +61,18 @@ static int gl_init(void) {
     /* Branch on a uniform (uniform control flow -- always safe in GLES2) so the solid
      * path never samples a texture. That means we don't have to bind or disturb ANY
      * texture state unless a textured draw (custom cursor.png) is made. */
+#ifdef NIER_EMU
+    /* One R8 texture holds the JPEG Y plane above side-by-side U and V.
+     * Use full-range JPEG colour conversion at the original pixel centres. */
+    "  if (uUseTex > 1.5) {\n"
+    "    highp vec2 luma = vec2(vUV.x, vUV.y * (2.0/3.0));\n"
+    "    highp vec2 uv = luma * 0.5 + vec2(0.0, 2.0/3.0);\n"
+    "    highp float y = texture2D(uTex, luma).r;\n"
+    "    highp float u = texture2D(uTex, uv).r - 128.0/255.0;\n"
+    "    highp float v = texture2D(uTex, uv + vec2(0.5, 0.0)).r - 128.0/255.0;\n"
+    "    gl_FragColor = vec4(y+1.402*v, y-0.344136*u-0.714136*v, y+1.772*u, 1.0);\n"
+    "  } else\n"
+#endif
     "  if (uUseTex > 0.5) gl_FragColor = texture2D(uTex, vUV);\n"
     "  else               gl_FragColor = uColour;\n"
     "}\n";
@@ -220,7 +232,7 @@ void rd_overlay_solid(int prim, const float *xy, int verts, float ox, float oy, 
   glDrawArrays(PRIM[prim], 0, verts);
 }
 
-void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *uv, int verts,
+static void texture_draw(float layout, int prim, unsigned tex, const float *xy, const float *uv, int verts,
                          float ox, float oy, float scale) {
   /* Texture units: read the ACTIVE unit first, then switch to unit 0 and read
    * ITS binding. (Reading GL_TEXTURE_BINDING_2D before switching gives you the
@@ -239,7 +251,7 @@ void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *u
 
   glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
   glUniform1i(s_u_tex, 0);
-  glUniform1f(s_u_use_tex, 1.0f);
+  glUniform1f(s_u_use_tex, layout);
   glUniform2f(s_u_origin, ox, oy);
   glUniform1f(s_u_scale, scale);
   glUniform4f(s_u_colour, 1, 1, 1, 1);
@@ -249,6 +261,17 @@ void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *u
   if (sampler) glBindSampler(0, (GLuint)sampler);
   glActiveTexture((GLenum)prev_active);                /* then the active unit */
 }
+
+void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *uv, int verts,
+                         float ox, float oy, float scale) {
+  texture_draw(1.0f, prim, tex, xy, uv, verts, ox, oy, scale);
+}
+
+#ifdef NIER_EMU
+void rd_overlay_yuv420(unsigned tex, const float *xy, const float *uv) {
+  texture_draw(2.0f, RD_OVERLAY_STRIP, tex, xy, uv, 4, 0, 0, 1);
+}
+#endif
 
 void rd_overlay_rects(const rd_rect *rects, int n, float r, float g, float b, float a) {
   static float v[RD_OVERLAY_MAX_RECTS * RD_OVERLAY_RECT_FLOATS];   /* render thread only */

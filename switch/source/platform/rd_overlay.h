@@ -39,6 +39,11 @@ void rd_overlay_solid(int prim, const float *xy, int verts, float ox, float oy, 
 void rd_overlay_textured(int prim, unsigned tex, const float *xy, const float *uv, int verts,
                          float ox, float oy, float scale);
 
+#ifdef NIER_EMU
+/* Full-range JPEG 4:2:0 in one R8 texture, Y above side-by-side U and V. */
+void rd_overlay_yuv420(unsigned tex, const float *xy, const float *uv);
+#endif
+
 /* Solid rectangles in one colour (at most RD_OVERLAY_MAX_RECTS). */
 void rd_overlay_rects(const rd_rect *rects, int n, float r, float g, float b, float a);
 

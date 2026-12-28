@@ -240,6 +240,11 @@ class WebView:
         # Closing the page while a callback is suspended strands its reply.
         self.acks.append(event["sessionId"])
 
+    def ack_frames(self):
+        pending, self.acks = self.acks, []
+        for session_id in pending:
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
+
     def run(self, peer: socket.socket):
         page = self.page
         previous = None
@@ -251,10 +256,13 @@ class WebView:
             # consuming a frame. Otherwise a large Archive transfer can
             # stall both the input socket and its own pending web requests.
             deadline = time.monotonic() + 45
-            while not select.select([peer], [], [], 0.003)[0]:
+            while not select.select([peer], [], [], 0.001)[0]:
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Browser peer stalled")
-                page.wait_for_timeout(8)
+                if self.acks:
+                    self.ack_frames()
+                else:
+                    page.wait_for_timeout(3)
             x, y, wheel, flags = INPUT.unpack(read_exact(peer, INPUT.size))
             if flags & 0x8000:
                 return
@@ -293,11 +301,8 @@ class WebView:
                 continue
             # Dispatch compositor events even with a stationary pointer. Returning a
             # zero-length reply lets the handheld send a new input immediately.
-            if not first:
-                page.wait_for_timeout(8)
-            pending, self.acks = self.acks, []
-            for session_id in pending:
-                self.cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
+            if not first and self.image is None and not self.closing:
+                page.wait_for_timeout(4)
             if self.closing:
                 peer.sendall(SIZE.pack(END))
                 return
@@ -315,6 +320,9 @@ class WebView:
                     "format": "jpeg", "quality": 85, "maxWidth": WIDTH, "maxHeight": HEIGHT,
                     "everyNthFrame": 1,
                 })
+            else:
+                # Acknowledgements can overlap the client's JPEG decode.
+                self.ack_frames()
 
 
 def session(peer: socket.socket, browser, port: int, overview: Overview | None, prepared: WebView | None = None) -> None:

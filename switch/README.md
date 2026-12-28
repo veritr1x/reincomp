@@ -114,7 +114,7 @@ Tap **Bunker** in the game header, press **+ and − together**, or use **Ctrl+B
 
 ### Browser options
 
-In both emulator modes the client and the host renderer can be updated independently. The relay preserves Bunker's CSS layout, scripts, art, form handling and messaging between the launcher and its pages. The emulator NRO decodes the JPEG frames and draws the browser texture.
+In both emulator modes the client and the host renderer can be updated independently. The relay preserves Bunker's CSS layout, scripts, art, form handling and messaging between the launcher and its pages. The emulator NRO keeps at most one browser request outstanding while decoding a complete JPEG. For 4:2:0 images it uploads the luma and chroma planes in a single texture and converts to RGB in the overlay shader. Other JPEG formats use RGBA. The browser and game have independent frame rates.
 
 | Option | What works | Remaining work |
 | --- | --- | --- |

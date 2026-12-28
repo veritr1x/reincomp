@@ -47,7 +47,11 @@ extern int screen_width, screen_height;
 static Thread worker;
 static int running;
 static atomic_int active, finished;
-static _Atomic(unsigned char *) pending, spare;
+typedef struct {
+  int planar;
+  unsigned char pixels[];
+} WebFrame;
+static _Atomic(WebFrame *) pending, spare;
 static atomic_uint revision;
 static atomic_uint_fast64_t opened;
 static atomic_uint cursor;
@@ -203,6 +207,42 @@ static int send_input(int fd, int request_frame) {
   return 1;
 }
 
+/* Decode directly into one upload. Chromium normally supplies JPEG 4:2:0.
+ * The other encodings use the regular RGBA path. Keep switching formats
+ * safe even if the next request comes from a different browser build. */
+static WebFrame *decode_frame(tjhandle decoder, unsigned char *encoded, unsigned size,
+                              int subsample, int colorspace) {
+  int planar = 0;
+#ifdef NIER_EMU
+  planar = subsample == TJSAMP_420 && colorspace == TJCS_YCbCr;
+#else
+  (void)subsample;
+  (void)colorspace;
+#endif
+  WebFrame *image = atomic_exchange(&spare, NULL);
+  if (image && image->planar != planar) {
+    free(image);
+    image = NULL;
+  }
+  if (!image) {
+    image = malloc(sizeof *image + WIDTH * HEIGHT * (planar ? 3 : 8) / 2);
+    if (!image) return NULL;
+    image->planar = planar;
+  }
+  int rc;
+  if (planar) {
+    unsigned char *luma = image->pixels, *u = luma + WIDTH * HEIGHT;
+    unsigned char *planes[] = { luma, u, u + WIDTH / 2 };
+    int strides[] = { WIDTH, WIDTH, WIDTH };
+    rc = tjDecompressToYUVPlanes(decoder, encoded, size, planes, WIDTH, strides, HEIGHT, TJFLAG_FASTDCT);
+  } else {
+    rc = tjDecompress2(decoder, encoded, size, image->pixels, WIDTH, 0, HEIGHT,
+                       TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE);
+  }
+  if (rc) { free(image); return NULL; }
+  return image;
+}
+
 static void stream(void *unused) {
   (void)unused;
   int fd = connect_view(), result = VIEW_FAILED;
@@ -214,26 +254,29 @@ static void stream(void *unused) {
   }
   uint64_t connected = now_ms(), start = connected;
   unsigned frames = 0, responses = 0;
-  int first = 1;
+  int first = 1, requested = 0;
   while (active && decoder && encoded) {
     uint32_t size;
-    if (!send_input(fd, 1) || !transfer(fd, &size, sizeof size, 0)) break;
+    if (!requested && !send_input(fd, 1)) break;
+    requested = 0;
+    if (!transfer(fd, &size, sizeof size, 0)) break;
     responses++;
     size = ntohl(size);
     if (size == UINT32_MAX) { result = VIEW_CLOSED; break; }
     if (!size && !first) continue;
     if (!size || size > MAX_IMAGE || !transfer(fd, encoded, size, 0)) break;
     uint64_t received = now_ms();
+    /* Keep one frame in flight while decoding the previous reply. Input
+     * edges are still sent independently and zero-length replies do not
+     * consume a buffer. Never let a queue of replies form on the socket. */
+    if (!send_input(fd, 1)) break;
+    requested = 1;
     int w, h, subsample, colorspace;
     if (tjDecompressHeader3(decoder, encoded, size, &w, &h, &subsample, &colorspace) ||
         w != WIDTH || h != HEIGHT) break;
-    unsigned char *rgba = atomic_exchange(&spare, NULL);
-    if (!rgba) rgba = malloc(WIDTH * HEIGHT * 4);
-    if (!rgba || tjDecompress2(decoder, encoded, size, rgba, WIDTH, 0, HEIGHT, TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE)) {
-      free(rgba);
-      break;
-    }
-    free(atomic_exchange(&pending, rgba));
+    WebFrame *image = decode_frame(decoder, encoded, size, subsample, colorspace);
+    if (!image) break;
+    free(atomic_exchange(&pending, image));
     if (first) debugPrintf("[bunker] Overview connected (%dx%d) setup=%llu transfer=%llu decode=%llu ms\n",
                            w, h, (unsigned long long)(connected - opened), (unsigned long long)(received - connected),
                            (unsigned long long)(now_ms() - received));
@@ -387,11 +430,14 @@ int nier_view_touch(int down, float tx, float ty) {
   return 1;
 }
 
-/* Only the GL thread uploads frames. Unity may leave a pixel unpack buffer
- * or a subimage layout bound. Restore both after the upload. */
 #endif
 
-static void upload(GLuint *tex, unsigned char *rgba) {
+/* Only the GL thread uploads frames. Unity may leave a pixel unpack buffer
+ * or a subimage layout bound. Restore both after the upload. */
+static void upload(GLuint *tex, unsigned char *pixels_in, int planar) {
+  GLenum format = planar ? GL_RED : GL_RGBA;
+  int height = planar ? HEIGHT + HEIGHT / 2 : HEIGHT;
+  GLint filter = planar ? GL_NEAREST : GL_LINEAR;
   GLint binding, unpack, row, pixels, rows, alignment;
   glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
   glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
@@ -407,14 +453,14 @@ static void upload(GLuint *tex, unsigned char *rgba) {
   if (!*tex) {
     glGenTextures(1, tex);
     glBindTexture(GL_TEXTURE_2D, *tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glTexImage2D(GL_TEXTURE_2D, 0, planar ? GL_R8 : GL_RGBA8, WIDTH, height, 0, format, GL_UNSIGNED_BYTE, pixels_in);
   } else {
     glBindTexture(GL_TEXTURE_2D, *tex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, height, format, GL_UNSIGNED_BYTE, pixels_in);
   }
   glBindTexture(GL_TEXTURE_2D, (GLuint)binding);
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
@@ -433,7 +479,7 @@ static void draw_game_page(void) {
   BrowserImage *ready = atomic_exchange(&game_frame, NULL);
   if (ready) {
     shown = ready->id;
-    upload(&tex, ready->rgba);
+    upload(&tex, ready->rgba, 0);
     free(ready);
   }
   int left, top, w, h;
@@ -463,11 +509,14 @@ int nier_view_draw(void) {
     drawn = current;
     if (!active) return 0;
   }
-  unsigned char *rgba = atomic_exchange(&pending, NULL);
-  if (rgba) {
+  static int planar;
+  WebFrame *image = atomic_exchange(&pending, NULL);
+  if (image) {
     int first = !tex;
-    upload(&tex, rgba);
-    free(atomic_exchange(&spare, rgba));
+    if (tex && image->planar != planar) { glDeleteTextures(1, &tex); tex = 0; }
+    planar = image->planar;
+    upload(&tex, image->pixels, planar);
+    free(atomic_exchange(&spare, image));
     if (first) debugPrintf("[bunker] first Overview frame in %llu ms\n",
                            (unsigned long long)(now_ms() - opened));
   }
@@ -476,7 +525,11 @@ int nier_view_draw(void) {
   float w = (float)screen_width, h = (float)screen_height;
   float xy[] = { 0, 0, w, 0, 0, h, w, h };
   static const float uv[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
-  rd_overlay_textured(RD_OVERLAY_STRIP, tex, xy, uv, 4, 0, 0, 1);
+#ifdef NIER_EMU
+  if (planar) rd_overlay_yuv420(tex, xy, uv);
+  else
+#endif
+    rd_overlay_textured(RD_OVERLAY_STRIP, tex, xy, uv, 4, 0, 0, 1);
   static const float arrow[] = { 0,0, 3,21, 8,12, 0,0, 8,12, 18,12 };
   unsigned pos = cursor;
   float left = (pos & 65535) * w / WIDTH, top = (pos >> 16) * h / HEIGHT, scale = h / HEIGHT;
