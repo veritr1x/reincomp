@@ -14,7 +14,7 @@ The script checks the five files it adapts, supplies temporary source files to M
 
 ## Run with a private profile on Windows
 
-Create a separate root with a Ryujinx 1.4.0 `ryujinx-data/Config.json`. Put the emulator NRO and `revision/0` under `ryujinx-data/sdcard/switch/BunkerJP/` or `BunkerGlobal/`. The NRO name must match its folder. Use the emulator build of the Switch web builder for this profile. Install Playwright and Chromium in the Python environment used by the launcher. From PowerShell 7 run
+Create a separate root with a Ryujinx 1.4.0 `ryujinx-data/Config.json`. Put the emulator NRO and `revision/0` under `ryujinx-data/sdcard/switch/BunkerJP/` or `BunkerGlobal/`. The NRO name must match its folder. Use the emulator build of the Switch web builder for this profile. Install Playwright and Chromium in the Python environment used by the launcher. Use Chromium 135 or newer so [select menus render inside the streamed page](https://developer.chrome.com/blog/a-customizable-select). From PowerShell 7 run
 
 ```powershell
 python -m pip install playwright
@@ -22,7 +22,7 @@ python -m playwright install chromium
 ./switch/tools/ryujinx/launch.ps1 -Root E:/local/standalone -Edition JP -Executable E:/local/Ryujinx-nx/Ryujinx.exe
 ```
 
-The launcher passes the profile path explicitly, separates Global and JP code and shader caches, and keeps a lock until the emulator exits. It checks for the NRO and local asset list before launch. Pass `-Runtime` to use a private .NET 10 installation. Pass `-BrowserPython` to select the Python executable with Playwright. The default `-BrowserScript` resolves to `switch/tools/bunker_view.py`, which also needs `pods/launcher.py` alongside it. The launcher passes `--audio-volume 0`, selects the [SDL dummy driver](https://github.com/libsdl-org/SDL/blob/main/src/audio/dummy/SDL_dummyaudio.c) for the emulator process and mutes Chromium. It leaves system audio alone. Keep the launcher open until the game closes. Each launch replaces the previous edition's host logs. These local diagnostic files may contain game data. Keep them private.
+The launcher uses `--backend-threading Off` to reduce the cost of frequent small graphics buffer updates. It passes the profile path explicitly, separates Global and JP code and shader caches, and keeps a lock until the emulator exits. It checks for the NRO and local asset list before launch. Pass `-Runtime` to use a private .NET 10 installation. Pass `-BrowserPython` to select the Python executable with Playwright. The default `-BrowserScript` resolves to `switch/tools/bunker_view.py`, which also needs `pods/launcher.py` alongside it. The launcher passes `--audio-volume 0`, selects the [SDL dummy driver](https://github.com/libsdl-org/SDL/blob/main/src/audio/dummy/SDL_dummyaudio.c) for the emulator process and mutes Chromium. It leaves system audio alone. Keep the launcher open until the game closes. Each launch replaces the previous edition's host logs. These local diagnostic files may contain game data. Keep them private.
 
 On a Ryzen 7 7800X3D with SMT and all 16 logical processors available, `-Pin7800X3D` places the main game, worker, renderer, graphics and clock threads on separate physical cores and requests high priority for this process. It uses the thread names and first frame 120 marker recorded by the emulator NRO with default logging. Omit the flag to use the OS scheduler. It has no effect on other processor models.
 
@@ -37,7 +37,7 @@ $env:NX_EXIT_ON_GUEST_END = "1"
 $env:NX_PROFILE_ROOT = "$root/code-profile"
 $env:NX_SHADER_DIRECTORY = "$root/shaders"
 New-Item -ItemType Directory -Force $env:NX_PROFILE_ROOT, $env:NX_SHADER_DIRECTORY | Out-Null
-& E:/local/Ryujinx-nx/Ryujinx.exe --no-gui --audio-volume 0 --profile Ryujinx --enable-keyboard `
+& E:/local/Ryujinx-nx/Ryujinx.exe --no-gui --backend-threading Off --audio-volume 0 --profile Ryujinx --enable-keyboard `
   --vsync-mode Unbounded --ignore-controller-applet --root-data-dir "$root/data" `
   "$root/data/sdcard/switch/BunkerJP/BunkerJP.nro"
 ```

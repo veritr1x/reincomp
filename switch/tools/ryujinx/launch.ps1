@@ -32,7 +32,8 @@ $env:NX_EXIT_ON_GUEST_END = '1'
 $env:NX_PROFILE_ROOT = "$Root\cache\$Edition\cpu"
 $env:NX_SHADER_DIRECTORY = "$Root\cache\$Edition\graphics"
 $null = New-Item -ItemType Directory -Force $env:NX_PROFILE_ROOT, $env:NX_SHADER_DIRECTORY
-$flags = @('--no-gui','--audio-volume','0','--enable-keyboard','--disable-warning-logs','--disable-stub-logs',
+# Direct dispatch avoids queuing the game's many small buffer updates on another thread.
+$flags = @('--no-gui','--backend-threading','Off','--audio-volume','0','--enable-keyboard','--disable-warning-logs','--disable-stub-logs',
     '--disable-file-logging','--lan-interface-id','0','--vsync-mode','Unbounded',
     '--profile','Ryujinx','--ignore-controller-applet','--root-data-dir',
     ('"{0}"' -f $data),('"{0}"' -f $nro))
