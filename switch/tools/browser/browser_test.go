@@ -79,3 +79,50 @@ func TestProfileRefreshOnFirstQuest(t *testing.T) {
 		t.Fatal("expected a refresh for the player name and only the following quest")
 	}
 }
+
+func TestPausedEditorReturnsSaveToPython(t *testing.T) {
+	h := host{data: t.TempDir(), assets: t.TempDir()}
+	path := filepath.Join(h.data, "game.db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A trial opens the real save in WAL mode even when validation fails.
+	// Missing players exercise that path without a game or master data.
+	trial := command{Op: "edit", Payload: `{"action":"story_jump","user_id":1,"story":{"dry_run":true}}`}
+	run := func(c command, expected string, want byte) {
+		t.Helper()
+		result, err := h.dispatch(c)
+		if err != nil || !strings.Contains(result, expected) {
+			t.Fatalf("edit: %s, %v", result, err)
+		}
+		// Inspect the on-disk read/write versions before reopening SQLite.
+		// The embedded Python build deliberately omits WAL support.
+		data, err := os.ReadFile(path)
+		if err != nil || len(data) < 20 {
+			t.Fatalf("read database header: length %d, error %v", len(data), err)
+		}
+		if data[18] != want || data[19] != want {
+			t.Fatalf("paused=%v: SQLite header %v, want %d/%d", h.paused, data[18:20], want, want)
+		}
+	}
+	run(trial, "Player not found", 2) // A live preview must leave the server in WAL mode.
+	if _, err := h.dispatch(command{Op: "pause"}); err != nil {
+		t.Fatal(err)
+	}
+	run(trial, "Player not found", 1) // Python can now take the automatic backup before an edit.
+
+	// Both successful writes and failed trials must return a readable save.
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO users (user_id, uuid) VALUES (1, 'test')`)
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	gift := command{Op: "edit", Payload: `{"action":"grant_possession","user_id":1,"possession_type":5,"possession_id":100001,"count":1}`}
+	run(gift, `"ok":true`, 1)
+}

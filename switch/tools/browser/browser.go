@@ -154,7 +154,17 @@ func (h *host) dispatch(c command) (string, error) {
 	case "resume":
 		return "", h.resume(c.Title)
 	case "edit":
-		return mobile.Edit(h.data, h.assets, c.Payload), nil
+		result := mobile.Edit(h.data, h.assets, c.Payload)
+		// Even Story Jump's dry run reopens game.db in WAL mode. While
+		// paused, Python can read it again immediately to take a backup.
+		// Its SQLite build omits WAL, so repeat the handoff after each
+		// editor call, including ones that failed validation.
+		if h.paused {
+			if err := database.RequireIdle(filepath.Join(h.data, "game.db")); err != nil {
+				return "", fmt.Errorf("return save to Pod Programs: %w", err)
+			}
+		}
+		return result, nil
 	case "packs":
 		return mobile.Packs(h.assets, c.Payload), nil
 	case "texture":
