@@ -11,6 +11,10 @@ typedef enum {
 extern rd_pacing nx_present_clock;
 extern uint64_t nx_pace_present;
 
+static inline uint32_t rd_swap_interval(rd_pacing mode, uint32_t requested) {
+  return mode == RD_PACE_UNLIMITED ? 0 : requested;
+}
+
 /* A successful swap hands pacing to the renderer. Retain the loader's guard
  * during boot, when the surface is lost and while the renderer is idle. */
 static inline int rd_present_active(rd_pacing mode, uint64_t now, uint64_t stamp) {

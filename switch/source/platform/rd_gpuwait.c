@@ -13,6 +13,7 @@
 #include "rd_platform.h"
 #include "util.h"        /* debugPrintf */
 #include "rd_gpuwait.h"
+#include "rd_pacing.h"
 #include "rd_perfstat.h"
 
 /* Linker hooks: -Wl,--wrap=X sends mesa's calls of X to __wrap_X; __real_X is libnx's X. */
@@ -38,6 +39,9 @@ Result __wrap_nvFenceWait(NvFence *f, s32 timeout_us) {
 
 Result __real_nwindowSetSwapInterval(NWindow *nw, u32 swap_interval);
 Result __wrap_nwindowSetSwapInterval(NWindow *nw, u32 swap_interval) {
+  /* A later eglSwapInterval from Unity can otherwise undo Unlimited. */
+  if (nw == nwindowGetDefault())
+    swap_interval = rd_swap_interval(nx_present_clock, swap_interval);
   const Result r = __real_nwindowSetSwapInterval(nw, swap_interval);
   debugPrintf("[gfx] nwindowSetSwapInterval(%u) rc=0x%x\n", (unsigned)swap_interval, (unsigned)r);
   return r;

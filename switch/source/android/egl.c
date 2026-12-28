@@ -104,7 +104,14 @@ EGLSurface egl_CreateWindowSurface_log(EGLDisplay d, EGLConfig cfg, void *win, c
   EGLint samples = -1;
   eglGetConfigAttrib(d, cfg, RD_EGL_SAMPLES, &samples);
   debugPrintf("[egl] window surface: config samples %d\n", (int)samples);
-  if (sfc && sfc != (EGLSurface)0) { g_win_surface = sfc; g_win_native = win; }
+  if (sfc) {
+    g_win_surface = sfc;
+    g_win_native = win;
+    /* libnx starts at interval one. Unity can leave it untouched. Request
+     * immediate presentation once Mesa has configured the three buffers. */
+    if (nx_present_clock == RD_PACE_UNLIMITED && win == nwindowGetDefault())
+      nwindowSetSwapInterval((NWindow *)win, 0);
+  }
   nx_window_reassert();   /* mesa may reset the nwindow crop/transform when it builds its swapchain */
   return sfc;
 }

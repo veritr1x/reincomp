@@ -33,6 +33,11 @@ int main(void) {
   assert(rd_present_active(RD_PACE_UNLIMITED, recent, recent + 1));
   assert(!rd_present_active(RD_PACE_UNLIMITED, recent, recent - 3 * RD_FRAME_NS));
   assert(rd_present_active(RD_PACE_60, recent, recent));
+  assert(rd_swap_interval(RD_PACE_UNLIMITED, 1) == 0);
+  assert(rd_swap_interval(RD_PACE_UNLIMITED, 2) == 0);
+  assert(rd_swap_interval(RD_PACE_60, 1) == 1);
+  assert(rd_swap_interval(RD_PACE_NATIVE, 2) == 2);
+  assert(rd_swap_interval(RD_PACE_NATIVE, 0) == 0);
   /* Stale mobile options must not select an oversized or unscaled buffer. */
   d = parse("fps=max\nresolution=native150\nupscale=fsr\nbloom=bad\nidle=on\nheat=on\n");
   assert(d.fps == 60 && !d.size && !d.effects_off);
