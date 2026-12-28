@@ -137,7 +137,7 @@ site, and waits until the live site serves the new release. A step that is
 already done is skipped, so after a failure fix the cause and run it again.
 A release asset of the same name with another digest stops it.
 
-## Japanese desktop files
+## Japanese desktop files and Switch templates
 
 The JP build uses the same version and Bunker commit as Global. Build
 and test the [JP player and Linux runtime](../docs/japanese-desktop.md#building-from-source)
@@ -148,7 +148,12 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
 1. Set `$kit` to the JP build's `work-jp/site/windows-jp`, `$player` and
    `$tested_sha` to the tested one-file JP player and digest, `$bunker` to the
    matching checkout, and `$linux` to the directory with the JP Linux
-   runtime archive and its JSON pin. Choose a new candidate directory.
+   runtime archive and its JSON pin. Set `$templates` to a directory containing
+   the empty `BunkerGlobal.nro` and `BunkerJP.nro` console templates built
+   with the same Bunker and re[in]comp versions. For `release/all.py`,
+   configure `switch_templates` in `machine.json` (default `switch/`).
+   Keep filled NROs and emulator builds outside this folder. Choose a new
+   candidate directory.
 
    ```sh
    python release/jp.py --kit "$kit" --exe "$player" --exe-sha256 "$tested_sha" \
@@ -159,7 +164,13 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
    `--windows-jp-kit "$kit" --windows-jp-runtime candidate/runtime`,
    `--linux-jp-release "$linux/linux-jp-release.json"` and
    `--jp-output preview/reincomp --output preview/bunker`. Serve the common
-   parent and test both input pairs on both desktop tabs. Use the JP-only
+   parent and test both input pairs on both desktop tabs. For the complete
+   Pages preview, include the matching mobile bundles and add
+   `--pages --switch-source . --switch-runtime "$templates/BunkerGlobal.nro"`
+   and `--switch-jp-runtime "$templates/BunkerJP.nro"`. Check both
+   Switch builds and confirm that mixed-region inputs fail. Keep complete
+   Windows compiler kits for the offline builder. The hosted page can omit
+   the compiler files when it has a prepared runtime. Use the JP-only
    offline package for release. The combined package (`--regions both`)
    is useful for local tests and exceeds the single release asset limit.
 
@@ -186,15 +197,19 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
 
    ```sh
    python release/jp_pages.py offline/reincomp-builder-jp-*.zip --bunker "$bunker" \
-     --jp-lock candidate/jp.lock.json --out staged/reincomp \
+     --jp-lock candidate/jp.lock.json --out staged/reincomp --switch-dir "$templates" \
      --linux-runtime "$linux"/reincomp-linux-jp-x86_64-*.tar.gz --publish-dir "$publish"
    ```
 
-   The three added assets are the JP browser kit, Linux runtime and JP-only
-   offline builder. Keep the player EXE, PAK, game TAR, originals, test
+   This stages the JP browser kit, Linux runtime, JP-only offline builder
+   and both empty console templates. The public release lists each template
+   as `reincomp-switch-<region>-template-<version>.nro.bin` and pins its
+   uncompressed size and SHA-256. Keep the player EXE, PAK, game TAR, originals, test
    profiles and resource library private. Restage Bunker with
    `--jp-companion staged/reincomp/desktop-jp.json --output staged/bunker`
-   in place of the local JP flags. Serve `staged` to check both sites together.
+   in place of all local JP flags, including `--switch-jp-runtime`. Keep the
+   Global Switch, source and Pages flags. Serve `staged` to check both sites
+   together. Verify Android, iPhone/iPad/Mac, Windows, Linux and Switch.
 
 4. Include the updated `release.lock.json` in the normal release commit.
    For the first deployment configure the re[in]comp repository's Pages

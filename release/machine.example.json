@@ -16,6 +16,7 @@
     "previous": "C:/path/to/game-inputs",
     "container": "name-of-the-linux-tools-container",
     "bunker_repo": "C:/path/to/bunker",
+    "switch_templates": "C:/path/to/reincomp/switch",
     "references": "C:/path/to/route-reference-screenshots"
   }
 }

@@ -199,11 +199,37 @@ class Publishing(unittest.TestCase):
                 jp_pages.check_contents(z, base, {**files, "game.apk": "private"}, jp)
 
     def test_global_pack_cannot_reuse_old_jp_pins(self):
-        old = {"portable": {"playerMembers": {}}, "jp": {"offline": "previous"}}
+        old = {"portable": {"playerMembers": {}}, "jp": {"offline": "previous"},
+               "switchRelease": {"sha256": "previous"}}
         lock, _ = desktop.new_pins(old, {"bunker": {}}, {"bunker": "2.0.5", "exe": {"sha256": "e", "size": 5},
             "members": {}}, "x", {}, {"bunkerVersion": "2.0.5", "asset": "global", "sha256": "b", "size": 4})
         self.assertNotIn("jp", lock)
         self.assertIn("jp", old)
+        self.assertNotIn("switchRelease", lock)
+        self.assertIn("switchRelease", old)
+
+    def test_publisher_requires_both_original_console_templates(self):
+        def pin(region, data):
+            return {"format": 3, "region": region, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+        release = {"version": "1.2.0", "switchRelease": pin("global", b"global"),
+                   "jp": {"switchRelease": pin("jp", b"japan!")}}
+        with tempfile.TemporaryDirectory() as tmp:
+            files = Path(tmp)
+            world = files / "reincomp-switch-global-template-1.2.0.nro.bin"
+            japan = files / "reincomp-switch-jp-template-1.2.0.nro.bin"
+            world.write_bytes(b"global")
+            with self.assertRaisesRegex(ValueError, "jp-template"):
+                jp_pages.check_switch_files(files, release)
+            for invalid in (b"short", b"global"):
+                japan.write_bytes(invalid)
+                with self.assertRaisesRegex(ValueError, "jp-template"):
+                    jp_pages.check_switch_files(files, release)
+            japan.write_bytes(b"japan!")
+            jp_pages.check_switch_files(files, release)
+            for invalid in ({}, release["switchRelease"], {**release["jp"]["switchRelease"], "format": 2}):
+                with self.assertRaisesRegex(ValueError, "jp Switch"):
+                    jp_pages.check_switch_files(files, {**release, "jp": {"switchRelease": invalid}})
 
     def test_bunker_pin_is_only_present_with_a_verified_jp_release(self):
         linux = {"reincompVersion": "1.2.0", "bunkerVersion": "2.1.0", "size": 8, "sha256": "d" * 64,
@@ -217,6 +243,13 @@ class Publishing(unittest.TestCase):
         win, lin = desktop.web_pins({**release, "jp": jp}, "rev")
         self.assertEqual(win.pop("jp"), jp_pages.feed(jp))
         self.assertEqual((win, lin), (global_win, global_linux))
+        world = {"format": 3, "region": "global", "sha256": "1" * 64, "size": 123}
+        japan = {"format": 3, "region": "jp", "sha256": "2" * 64, "size": 456}
+        win, lin = desktop.web_pins({**release, "switchRelease": world,
+                                    "jp": {**jp, "switchRelease": japan}}, "rev")
+        self.assertEqual(win["switchRelease"], world)
+        self.assertEqual(win["jp"]["switchRelease"], japan)
+        self.assertEqual(lin, global_linux)
 
 
 if __name__ == "__main__":

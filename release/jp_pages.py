@@ -22,9 +22,32 @@ from portable_inputs import NOTICES, PORTABLE, digest
 
 
 def feed(jp):
-    return {"windows": True, "reincompVersion": jp["linuxRuntime"]["reincompVersion"],
+    info = {"windows": True, "reincompVersion": jp["linuxRuntime"]["reincompVersion"],
             "windowsRuntime": jp["portable"]["runtimeManifestSHA256"],
             "linuxRelease": jp["linuxRuntime"], "separateSite": True}
+    if "switchRelease" in jp:
+        info["switchRelease"] = jp["switchRelease"]
+    return info
+
+
+def switch_asset(region, version):
+    return f"reincomp-switch-{region}-template-{version}.nro.bin"
+
+
+def switch_files(release):
+    """The exact two empty console templates in a multi-platform release."""
+    for region, entry in (("global", release), ("jp", release.get("jp", {}))):
+        pin = entry.get("switchRelease", {})
+        if pin.get("region") != region or pin.get("format") != 3:
+            raise ValueError(f"Stage the {region} Switch console template before publishing")
+        yield switch_asset(region, release["version"]), pin
+
+
+def check_switch_files(files, release):
+    for name, pin in switch_files(release):
+        path = files / name
+        if not path.is_file() or path.stat().st_size != pin["size"] or digest(path) != pin["sha256"]:
+            raise ValueError(f"Missing or incorrect release template {name}")
 
 
 def check_workers(web, jp):
@@ -69,7 +92,7 @@ def check_contents(archive, base, files, jp):
         raise ValueError("The JP builder files do not match the kit and release pins")
 
 
-def stage(builder, jp, out, bunker):
+def stage(builder, jp, out, bunker, template=None):
     """Reconstruct just the public, hash-checked kit and notice parts."""
     sys.path.insert(0, str(bunker / "web"))
     import build_site
@@ -113,7 +136,12 @@ def stage(builder, jp, out, bunker):
             raise ValueError("Mismatched JP runtime or notice pack")
         pin = work / "linux.json"
         pin.write_text(json.dumps(info["linuxRelease"]))
-        staged = build_site.desktop_release(out, package["bunkerVersion"], kit, runtime, pin, "jp")
+        if template:
+            staged = build_site.desktop_release(out, package["bunkerVersion"], kit, runtime, pin, "jp", pages=True)
+            staged["switchRelease"] = build_site.switch_release(
+                out, template, "jp", pages=True, versions=(package["bunkerVersion"], VERSION))
+        else:
+            staged = build_site.desktop_release(out, package["bunkerVersion"], kit, runtime, pin, "jp")
         if {**staged, "separateSite": True} != info:
             raise ValueError("JP Pages metadata does not match the release")
         build_site.notice_bundle(notices, out / "bundles")
@@ -124,8 +152,8 @@ def stage(builder, jp, out, bunker):
     print(f"JP companion ready in {out} ({size / 1e6:.1f} MB)")
 
 
-def attach(files, lock, jp, sources):
-    """Add only the three verified, redistributable JP artifacts to a fresh pack."""
+def attach(files, lock, jp, sources, templates=None):
+    """Attach the verified JP artifacts and, for Pages, the empty Switch templates."""
     release_path = files / "release.json"
     release = json.loads(release_path.read_bytes())
     pins = json.loads(lock.read_bytes())
@@ -139,6 +167,13 @@ def attach(files, lock, jp, sources):
         if not dest.exists():
             shutil.copyfile(path, dest)
     check_files(files, jp)
+    if templates:
+        release["switchRelease"] = pins["switchRelease"] = templates["global"][1]
+        for region, (path, _) in templates.items():
+            dest = files / switch_asset(region, VERSION)
+            if not dest.exists():
+                shutil.copyfile(path, dest)
+        check_switch_files(files, {**release, "jp": jp})
     for file, data in ((release_path, release), (lock, pins)):
         data["jp"] = jp
         file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -178,17 +213,36 @@ def main():
     p.add_argument("--jp-lock", type=Path, help="Candidate from release/jp.py")
     p.add_argument("--linux-runtime", type=Path)
     p.add_argument("--publish-dir", type=Path, help="Also attach JP to the local release pack and release.lock.json")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--switch-dir", type=Path, help="Folder with both empty console templates for release staging")
+    group.add_argument("--switch-jp-runtime", type=Path, help="Rebuild the JP site from the pinned release template")
     a = p.parse_args()
     if a.publish_dir and not (a.jp_lock and a.linux_runtime):
         p.error("--publish-dir requires --jp-lock and --linux-runtime")
+    if a.publish_dir and not a.switch_dir:
+        p.error("--publish-dir requires --switch-dir with both console templates")
+    if a.switch_dir and not a.jp_lock:
+        p.error("--switch-dir needs a local JP candidate")
     desktop_release("jp", a.jp_lock)
     lock = ROOT / "release.lock.json"
     jp = json.loads((a.jp_lock or lock).read_bytes())["jp"]
     if a.jp_lock:
         jp["offline"] = {"file": a.builder.name, "sha256": digest(a.builder)}
-    stage(a.builder, jp, a.out.resolve(), a.bunker.resolve())
+    templates = {}
+    if a.switch_dir:
+        sys.path.insert(0, str(a.bunker.resolve() / "web"))
+        import build_site
+        versions = (jp["portable"]["bunkerVersion"], VERSION)
+        # Check both regions before copying anything to the publish folder.
+        with tempfile.TemporaryDirectory() as tmp:
+            for region, label in (("global", "Global"), ("jp", "JP")):
+                path = a.switch_dir / f"Bunker{label}.nro"
+                pin = build_site.switch_release(Path(tmp), path, region, pages=True, versions=versions)
+                templates[region] = path, pin
+        a.switch_jp_runtime, jp["switchRelease"] = templates["jp"]
+    stage(a.builder, jp, a.out.resolve(), a.bunker.resolve(), a.switch_jp_runtime)
     if a.publish_dir:
-        attach(a.publish_dir, lock, jp, (a.jp_lock.with_name(jp["browserKit"]["file"]), a.linux_runtime, a.builder))
+        attach(a.publish_dir, lock, jp, (a.jp_lock.with_name(jp["browserKit"]["file"]), a.linux_runtime, a.builder), templates)
 
 
 if __name__ == "__main__":

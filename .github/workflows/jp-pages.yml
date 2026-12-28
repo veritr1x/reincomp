@@ -1,5 +1,5 @@
-name: JP desktop files
-run-name: JP desktop files for ${{ inputs.tag }}
+name: JP desktop and Switch files
+run-name: JP desktop and Switch files for ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -41,6 +41,12 @@ jobs:
           [[ "$bunker" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh release view "$TAG" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
           gh release download "$TAG" --pattern "$asset"
+          template="reincomp-switch-jp-template-$version.nro.bin"
+          sha=$(jq -er '.jp.switchRelease | select(.format == 3 and .region == "jp") | .sha256' release.lock.json)
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          gh release download "$TAG" --pattern "$template"
+          echo "$sha  $template" | sha256sum --check
+          echo "template=$template" >> "$GITHUB_OUTPUT"
           echo "bunker=v$bunker" >> "$GITHUB_OUTPUT"
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -53,10 +59,11 @@ jobs:
             web
             fonts/noto
           persist-credentials: false
-      - name: Stage only the checked JP kit, runtime and notices
+      - name: Stage the checked JP desktop kit, notices and empty Switch template
         env:
           BUILDER: ${{ steps.inputs.outputs.asset }}
-        run: python3 release/jp_pages.py "$BUILDER" --out site --bunker .bunker
+          TEMPLATE: ${{ steps.inputs.outputs.template }}
+        run: python3 release/jp_pages.py "$BUILDER" --out site --bunker .bunker --switch-jp-runtime "$TEMPLATE"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

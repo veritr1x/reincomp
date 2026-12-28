@@ -315,6 +315,7 @@ def new_pins(release_lock, bunker_lock, report, runtime_digest, kit, linux):
     # The optional companion must be packed and tested against this exact
     # version. Never carry over the previous release's JP player.
     release_lock.pop('jp', None)
+    release_lock.pop('switchRelease', None)
     portable = release_lock['portable']
     portable.update(bunkerVersion=report['bunker'], sha256=report['exe']['sha256'], size=report['exe']['size'],
                     runtimeManifestSHA256=runtime_digest, playerMembers=player_members(portable['playerMembers'], report))
@@ -490,6 +491,7 @@ def check_checkout(release):
     portable = read(ROOT/'release.lock.json')
     pins = (portable['portable']['sha256'] == release['exe']['sha256']
             and portable.get('jp') == release.get('jp')
+            and portable.get('switchRelease') == release.get('switchRelease')
             and portable['portable']['runtimeManifestSHA256'] == release['runtimeManifestSHA256']
             and portable['linuxRuntime']['sha256'] == release['linux']['sha256']
             and read(ROOT/'bunker.lock.json')['bunker']['browserKit'] == release['kit'])
@@ -533,6 +535,8 @@ def publish_runtime(files, release):
 def web_pins(release, revision):
     windows = {'bunkerVersion': release['bunker'], 'kitAsset': release['kit']['file'], 'runtimeRevision': revision,
                'runtimeManifestSHA256': release['runtimeManifestSHA256'], 'kitArchiveSHA256': release['kit']['sha256']}
+    if 'switchRelease' in release:
+        windows['switchRelease'] = release['switchRelease']
     if 'jp' in release:
         from jp_pages import feed
         windows['jp'] = feed(release['jp'])
@@ -567,7 +571,7 @@ def publish_site(files, release, revision):
     write(folder/'web/linux-release.json', linux)
     if git('status', '--porcelain', cwd=folder):
         log('Web builder pins to Bunker')
-        git('commit', '-q', '-am', f'Publish the Windows and Linux builders for reincomp {release["version"]}', cwd=folder)
+        git('commit', '-q', '-am', f'Publish the Windows, Linux and Switch builders for reincomp {release["version"]}', cwd=folder)
         git('push', '-q', 'origin', 'HEAD:main', cwd=folder)
     head = git('rev-parse', 'HEAD', cwd=folder)
     started = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
@@ -600,6 +604,8 @@ def check_live(site, release):
         version = json.loads(get('version.json'))
         return (version.get('version') == release['bunker'] and version.get('reincompVersion') == release['version']
                 and version.get('jp') == web_pins(release, '')[0].get('jp')
+                and version.get('switchRelease') == release.get('switchRelease')
+                and set(version.get('switchProfiles', {})) == {'global', 'jp'}
                 and version.get('windowsRuntime') == release['runtimeManifestSHA256']
                 and version.get('linuxRelease', {}).get('sha256') == release['linux']['sha256'])
     wait_for('the live site to serve the release', current, 600, 30)
@@ -620,10 +626,12 @@ def verify_notice_pack(repo, tag):
 
 
 def publish(version, files):
+    from jp_pages import check_switch_files, switch_files
     release = read(files/'release.json')
     if release['version'] != version:
         raise SystemExit(f'{files} holds reincomp {release["version"]}')
     check_files(files, release)
+    check_switch_files(files, release)
     check_checkout(release)
     pin = read(ROOT/'bunker.lock.json')['bunker']
     if (release['bunkerRelease'], release['bunkerRepository'], release['bunkerCommit']) != (
@@ -645,6 +653,8 @@ def publish(version, files):
     # The tag's Release workflow creates the release; its last job waits for the Linux tar and the site.
     wait_for(f'the {tag} release', lambda: gh('release', 'view', tag, '-R', reincomp, check=False).returncode == 0, 2400)
     upload(reincomp, tag, files/release['linux']['asset'], release['linux']['sha256'])
+    for name, pin in switch_files(release):
+        upload(reincomp, tag, files/name, pin['sha256'])
     if 'jp' in release:
         jp = release['jp']
         upload(bunker, release['bunkerRelease'], files/jp['browserKit']['file'], jp['browserKit']['sha256'])

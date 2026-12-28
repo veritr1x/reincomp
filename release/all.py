@@ -29,6 +29,7 @@ needs, its "pipeline" object names:
     previous     the folder with the game inputs (inputs/<region>/), mounted as /prev
     container    the Docker container with the Linux tools
     bunker_repo  a Bunker checkout that has the pinned release's tag
+    switch_templates  directory with both empty Switch console templates (defaults to switch/)
     references   the Linux route's reference screenshots (log/qa-sg, log/qa-sj)
 """
 import argparse
@@ -64,6 +65,7 @@ class Release:
         self.previous = Path(p['previous'])
         self.container = p['container']
         self.bunker_repo = Path(p['bunker_repo'])
+        self.switch_templates = Path(p.get('switch_templates', ROOT/'switch')).resolve()
         self.references = Path(p['references'])
         self.name = name or 'rel-' + version
         self.run = self.drive/self.name
@@ -218,6 +220,7 @@ class Release:
                     '--bunker', self.bunker_repo, '--jp-lock', self.run/'candidate/jp.lock.json',
                     '--out', self.run/'staged/reincomp',
                     '--linux-runtime', jp/'linux'/f'reincomp-linux-jp-x86_64-{self.version}.tar.gz',
+                    '--switch-dir', self.switch_templates,
                     '--publish-dir', self.out/'publish', cwd=self.checkout)
 
     def stages(self):
