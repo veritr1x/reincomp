@@ -106,6 +106,23 @@ class CubemapTest(unittest.TestCase):
                 last = decode(texture.image_data[-size:], 4, 4)
                 self.assertEqual(last, last[:4] * 16)
 
+    def test_baked_light_colors_keep_dark_tones_at_every_mip(self):
+        for alpha in (255, 128):
+            with self.subTest(alpha=alpha):
+                rgba = (6, 4, 2, alpha)
+                tex = self.solid(8, 8, 4, rgba)
+                tex.m_Name = 'Lightmap-0_comp_light'
+                self.assertTrue(convert_texture(tex, True))
+                self.assertEqual(tex.m_TextureFormat, 4)
+                self.assertEqual(tex.image_data, bytes(rgba) * (64 + 16 + 4 + 1))
+                self.assertEqual(tex.m_CompleteImageSize, len(tex.image_data))
+
+    def test_direction_maps_still_use_block_compression(self):
+        tex = self.solid(8, 8, 4, (128, 128, 128, 192))
+        tex.m_Name = 'Lightmap-0_comp_dir'
+        self.assertTrue(convert_texture(tex, True))
+        self.assertEqual(tex.m_TextureFormat, 12)
+
     def test_block_compression_keeps_each_cubemap_face(self):
         texture = self.solid(8, 8, 2, (10, 20, 30, 255), faces=6, kind='Cubemap')
         self.assertTrue(convert_texture(texture, True))

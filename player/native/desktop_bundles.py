@@ -33,7 +33,7 @@ from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 from desktop_shader import convert as convert_shader
 
 # REINCOMP_TEXTURES selects how converted bundles store their textures:
-#   bc      (default) mip-mapped textures become DXT1 or DXT5, a quarter or an
+#   bc      (default) most mip-mapped textures become DXT1 or DXT5, a quarter or an
 #           eighth of the GPU memory; textures without mips stay RGBA32
 #   rgba32  every texture is stored uncompressed, as before
 # Each mode keeps its own cache, so changing it never mixes the two. The
@@ -44,7 +44,7 @@ TEXTURE_MODE = os.environ.get('REINCOMP_TEXTURES', 'bc').strip().lower() or 'bc'
 if TEXTURE_MODE not in ('bc', 'rgba32'):
     raise ValueError(f'REINCOMP_TEXTURES must be bc or rgba32, not {TEXTURE_MODE!r}')
 BLOCK_COMPRESS = TEXTURE_MODE == 'bc'
-CACHE_DIRECTORIES = {True: 'desktop-bundles-v3', False: 'desktop-bundles-v2'}
+CACHE_DIRECTORIES = {True: 'desktop-bundles-v4', False: 'desktop-bundles-v2'}
 CACHE_DIRECTORY = CACHE_DIRECTORIES[BLOCK_COMPRESS]
 RGBA32, DXT1, DXT5 = 4, 10, 12
 WINDOWS64, LINUX64 = 19, 24
@@ -116,6 +116,11 @@ def block_edges(pixels, width, height):
 
 def block_compress_levels(texture, levels, sizes):
     """DXT1 or DXT5 data for decoded RGBA levels, or None when the texture stays RGBA32."""
+    # RGB565 endpoints in both DXT formats can turn dim, warm baked
+    # lighting into pure green. Keep the decoded lighting colors at
+    # full precision. Direction maps and surface textures can still use BC.
+    if texture.m_Name.startswith('Lightmap-') and texture.m_Name.endswith('_comp_light'):
+        return None
     # Textures without a mip chain are interface art, illustrations, ramps and
     # lookup tables: they are drawn at their own size or read as data, where
     # DXT's 4x4 blocks and 5:6:5 colours show. World and model textures are

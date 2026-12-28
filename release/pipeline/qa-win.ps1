@@ -36,15 +36,15 @@ if($LASTEXITCODE){throw 'Portal test profile failed'}
 python -B -X utf8 "$R/src/play-windows.py" $Region $Run Portal
 if($LASTEXITCODE){throw 'Portal gameplay test failed'}
 if((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $sha){throw 'Source EXE changed'}
-$kept="$R/../cache/test-data/$Region"
+$kept="$R/../cache/test-data/$Region-bc4"
 if(!(Test-Path "$kept/octo")){
  $root="$slot/$layout/data"
- foreach($pair in @(@("$root/storage/files/octo","$kept.new/octo"),@("$root/desktop-bundles-v3","$kept.new/desktop-bundles-v3"))){
+ foreach($pair in @(@("$root/storage/files/octo","$kept.new/octo"),@("$root/desktop-bundles-v4","$kept.new/desktop-bundles-v4"))){
   robocopy $pair[0] $pair[1] /E /MT:16 /NFL /NDL /NJH /NJS /NP |Out-Null
   if($LASTEXITCODE -ge 8){throw "Could not keep the game data"}
  }
  $global:LASTEXITCODE=0
- Rename-Item "$kept.new" $Region
+ Rename-Item -LiteralPath "$kept.new" -NewName (Split-Path -Leaf $kept)
  "Kept the downloaded game data in $kept"
 }
 "Gameplay checked $Region $sha"

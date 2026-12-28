@@ -43,9 +43,9 @@ python -B "$PSScriptRoot/restore-win.py" $Region $slot
 if($LASTEXITCODE){throw "Could not restore isolated checkpoint"}
 # The game data a first start downloads and converts is kept on the release drive, so a test
 # starts with it in place. Delete cache/test-data to test the first-start downloads again.
-$kept="$R/../cache/test-data/$Region"
-if(Test-Path "$kept/octo"){
- foreach($pair in @(@("$kept/octo","$data/storage/files/octo"),@("$kept/desktop-bundles-v3","$data/desktop-bundles-v3"))){
+$kept="$R/../cache/test-data/$Region-bc4"
+if((Test-Path "$kept/octo") -and (Test-Path "$kept/desktop-bundles-v4")){
+ foreach($pair in @(@("$kept/octo","$data/storage/files/octo"),@("$kept/desktop-bundles-v4","$data/desktop-bundles-v4"))){
   robocopy $pair[0] $pair[1] /E /MT:16 /NFL /NDL /NJH /NJS /NP |Out-Null
   if($LASTEXITCODE -ge 8){throw "Could not copy the kept game data"}
  }

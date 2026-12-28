@@ -18,6 +18,6 @@ inline bool rgba32() {
     }();
     return value;
 }
-inline const char *windowsDirectory() { return rgba32() ? "desktop-bundles-v2" : "desktop-bundles-v3"; }
-inline const char *linuxDirectory() { return rgba32() ? "linux-bundles-v1" : "linux-bundles-v2"; }
+inline const char *windowsDirectory() { return rgba32() ? "desktop-bundles-v2" : "desktop-bundles-v4"; }
+inline const char *linuxDirectory() { return rgba32() ? "linux-bundles-v1" : "linux-bundles-v3"; }
 }
