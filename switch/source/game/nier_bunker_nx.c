@@ -16,6 +16,7 @@
 #include "libc_shim.h"
 #include "nier_bunker_nx.h"
 #include "rd_perf.h"
+#include "rd_pacing.h"
 #include "rd_il2cpp.h"
 #include "so_util.h"
 #include "util.h"
@@ -96,12 +97,17 @@ int nier_bunker_read_display(void) {
 void nier_bunker_patches_apply(void) {
   debug_log_flush();
   const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, &display);
-  debugPrintf("[bunker] game patches: %s (%s frames a second)\n", result && result[0] ? result : "applied",
-              config.high_frame_rate ? "60" : "30");
+  if (result && result[0]) {
+    debugPrintf("[bunker] game patches: %s\n", result);
+    return;
+  }
+  if (display.fps == NIER_FPS_UNLIMITED) nx_present_clock = RD_PACE_UNLIMITED;
+  debugPrintf("[bunker] game patches: applied (%s)\n", display.fps == NIER_FPS_UNLIMITED
+              ? "Unlimited" : display.fps ? "60 frames a second" : "30 frames a second");
 }
 
 /* On this Unity build an IL2CPP static field can read as zero until the
- * class constructor runs. Bunker's first 60 Hz movement update needs the
+ * class constructor runs. Bunker's first high frame rate update needs the
  * initialized movement thresholds for both follower strategies. */
 void nier_bunker_init_followers(void) {
   if (!config.high_frame_rate) return;

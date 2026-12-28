@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+enum { NIER_FPS_UNLIMITED = 1000 };  /* Same display.conf value as Bunker's other players. */
+
 typedef struct {
   int fps, size, effects_off;
 } NierDisplay;
@@ -19,6 +21,7 @@ static inline NierDisplay nier_read_display(FILE *in, int high_frame_rate) {
     if (!strcmp(field, "fps")) {
       if (!strcmp(choice, "30")) value.fps = 0;
       else if (!strcmp(choice, "60")) value.fps = 60;
+      else if (!strcmp(choice, "1000")) value.fps = NIER_FPS_UNLIMITED;
     } else if (!strcmp(field, "resolution")) {
       /* Unity RenderTargetSize values. Leave unsupported mobile settings
        * at the game's 720p default, including old supersampling profiles. */

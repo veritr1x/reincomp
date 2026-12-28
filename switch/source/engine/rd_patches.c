@@ -20,6 +20,7 @@
 #include "config.h"
 #include "rd_platform.h"
 #include "rd_perfstat.h"
+#include "rd_pacing.h"
 #include "rd_patches.h"
 #include "rd_perf.h"
 #include "rd_a64.h"
@@ -227,7 +228,7 @@ static int install_portal_jobs(uintptr_t ub) {
 
 
 /* The player normally sleeps and then spins until its Android deadline.
- * In the 60 Hz emulator mode EGL already paces each presentation. Remove
+ * For 60 FPS and Unlimited the emulator lets EGL own pacing. Remove
  * only the verified wait routine. Keep game time, sleeps and input intact. */
 static int install_present_clock(uintptr_t ub) {
   rd_image image;
@@ -238,7 +239,7 @@ static int install_present_clock(uintptr_t ub) {
   if (crc32(0, wait, 0x140) != RD_UNITY_VALUE(0xc806f94c, 0xe31ed9bf)) return 0;
   const uint32_t ret = 0xd65f03c0;
   if (so_patch_code(wait, &ret, sizeof ret)) return 0;
-  nx_present_clock = 1;
+  nx_present_clock = RD_PACE_60;
   return 1;
 }
 #endif
@@ -250,7 +251,7 @@ static const struct { const char *name; int (*install)(uintptr_t unity_base); } 
   { "Transform subtree visits", rd_install_transform_visit },
   { "Two portal culling jobs", install_portal_jobs },
   { "Static portal visibility", rd_install_portal_cache },
-  { "60 Hz presentation clock", install_present_clock },
+  { "EGL presentation clock", install_present_clock },
 #endif
   { "Choreographer SDK gate", install_choreographer_sdk_gate },
 { "Blit type Never", install_blit_type_never },

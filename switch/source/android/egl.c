@@ -25,6 +25,7 @@
 #include "egl.h"
 #include "android_native_unity.h"
 #include "rd_perfstat.h"
+#include "rd_pacing.h"
 #include "rd_gldebug_gl.h"
 #include "rd_gltrace_gl.h"
 #include "rd_memwatch.h"
@@ -242,21 +243,23 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
     nier_dump_frame(d, s, __atomic_load_n(&nx_stat_presents, __ATOMIC_RELAXED) + 1);
   /* Anchor to the previous deadline so scheduling jitter doesn't
    * accumulate. Rebase after a full missed frame or a loading pause. */
-  if (nx_present_clock) {
+  if (nx_present_clock == RD_PACE_60) {
     static uint64_t deadline;
     uint64_t now = rd_now_ns();
     deadline += RD_FRAME_NS;
     if (now < deadline) svcSleepThread(deadline - now);
     else if (now - deadline >= RD_FRAME_NS) deadline = now;
-    __atomic_store_n(&nx_pace_present, rd_now_ns(), __ATOMIC_RELAXED);
   }
 #endif
   const uint64_t t0 = rd_now_ns();
   const EGLBoolean r = eglSwapBuffers(d, s);
+  const uint64_t end = rd_now_ns();
+  if (r && nx_present_clock != RD_PACE_NATIVE)
+    __atomic_store_n(&nx_pace_present, end, __ATOMIC_RELAXED);
 #ifdef NIER_EMU
-  if (r) log_present(rd_now_ns());
+  if (r) log_present(end);
 #endif
-  __atomic_add_fetch(&nx_stat_swap_ns, rd_now_ns() - t0, __ATOMIC_RELAXED);
+  __atomic_add_fetch(&nx_stat_swap_ns, end - t0, __ATOMIC_RELAXED);
   return r;
 }
 

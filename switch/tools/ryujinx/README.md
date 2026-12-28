@@ -42,7 +42,7 @@ New-Item -ItemType Directory -Force $env:NX_PROFILE_ROOT, $env:NX_SHADER_DIRECTO
   "$root/data/sdcard/switch/BunkerJP/BunkerJP.nro"
 ```
 
-The emulator NRO paces its own 60 Hz presentation. For Global, change both occurrences of `BunkerJP` to `BunkerGlobal` and use a different root.
+The emulator NRO defaults to 60 FPS. Selecting Unlimited in Pod Programs → Display and restarting removes its 60 FPS wait. Leave the emulator's VSync mode unbounded to measure the result. For Global, change both occurrences of `BunkerJP` to `BunkerGlobal` and use a different root.
 
 The CPU profile records aligned entry offsets into each executable mapping. Its file name identifies the mapped bytes. A first load or a new image starts with an empty profile. On repeat visits a few background threads ask the normal AArch64 translator to prepare previously used functions. Native code is never stored in the offset file. The file checksum detects accidental damage. Use only your own private profiles. Invalidations pause that work, and unmapping retires the associated image.
 

@@ -33,6 +33,7 @@
 #include "rd_perf.h"
 #include "rd_statcache.h"
 #include "rd_patches.h"
+#include "rd_pacing.h"
 #include "nier_bunker_nx.h"
 #include "rd_sleek.h"
 #include "rd_menu.h"
@@ -571,17 +572,11 @@ static void run_main_loop(void) {
     if (config.debug_audio && (frame % RD_AUDIO_WATCH_FRAMES) == 0) opensles_audio_watch();
     frame++;
     if ((frame % RD_SD_FLUSH_FRAMES) == 0) nx_sd_flush();   /* commit pending saves */
-    /* FRAME LIMITER (~60fps). No real display vsync -> pace to 16.6ms so we don't
-     * flood the compositor (an unthrottled present flood crashes vi). */
+    /* Keep the loader capped unless EGL is actively presenting frames. */
     next_frame_ns += RD_FRAME_NS;
     uint64_t now = rd_now_ns();
-#ifdef NIER_EMU
-    /* Leave pacing to EGL while frames are arriving. If the renderer
-     * stops swapping, retain the cap on nativeRender calls. */
     uint64_t stamp = __atomic_load_n(&nx_pace_present, __ATOMIC_RELAXED);
-    if (nx_present_clock && stamp && (stamp >= now || now - stamp < 3 * RD_FRAME_NS))
-      next_frame_ns = now;
-#endif
+    if (rd_present_active(nx_present_clock, now, stamp)) next_frame_ns = now;
     if (now < next_frame_ns) svcSleepThread(next_frame_ns - now);
     /* Keep the original cadence through small scheduling delays. After a
      * load or sustained overrun, never try to present a backlog of frames. */
