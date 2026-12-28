@@ -65,15 +65,38 @@ int main() {
     assert(fd >= 0 && read(fd, bytes, sizeof(bytes)) == 5 && !memcmp(bytes, "hello", 5) && close(fd) == 0);
     assert(cache.open((object / std::string(32, '0')).c_str(), O_RDONLY) < 0);
 
-    // The game writes .meta and downloads a modified file: real folders, and both names stay listed.
+    // A mod can replace an object even if the shard has never existed on disk.
+    const auto trash = octo / "t" / id;
+    {
+        linux_files::OctoLibrary evict;
+        assert(!evict.evict(object.c_str(), (octo / "t/523132").c_str()));
+        assert(!fs::exists(object));
+        // Missing destination parent: keep the original visible for a retry.
+        assert(evict.evict(object.c_str(), trash.c_str()) == -1);
+        assert(evict.stat(dest.c_str(), st));
+        fs::create_directories(trash.parent_path());
+        assert(evict.evict(object.c_str(), trash.c_str()) == 0);
+        assert(fs::is_empty(trash) && !fs::exists(object) && fs::exists(original));
+        assert(!evict.stat(object.c_str(), st) && !evict.stat(dest.c_str(), st));
+        fs::remove(trash);
+    }
+
+    // On the next launch the downloaded version must shadow the original.
     assert(cache.materialize((object / ".meta").c_str()) && fs::is_directory(object) && !fs::exists(dest));
     assert(!cache.materialize((app / "2/523032/.meta").c_str()));
     std::ofstream(object / std::string(32, '0')) << "modified";
-    assert((names(object) == std::vector<std::string>{".meta", std::string(32, '0'), digest}) && real);
+    assert((names(object) == std::vector<std::string>{".meta", std::string(32, '0')}) && real);
+    assert(cache.materialize((object / ".meta").c_str(), true));
+    assert((names(object) == std::vector<std::string>{".meta", std::string(32, '0')}) && real);
     // The game removes the library's name: it is gone for this run.
     assert(cache.hide(dest.c_str()) && !cache.stat(dest.c_str(), st) && cache.open(dest.c_str(), O_RDONLY) < 0);
     assert(names(object).empty()); // only what is on disk is left: an ordinary listing
     assert(!cache.hide((object / std::string(32, '0')).c_str()));
+
+    linux_files::OctoLibrary revert;
+    assert(revert.evict(object.c_str(), trash.c_str()) == 0);
+    assert(fs::file_size(trash / std::string(32, '0')) == 8 && fs::file_size(original) == 5);
+    assert(!revert.stat(dest.c_str(), st));
 
     // The MD5 check is remembered for an unchanged file and repeated for a changed one.
     const auto recorded = fs::file_size(data / "octo-library-verified-v1.tsv");

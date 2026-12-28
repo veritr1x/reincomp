@@ -110,6 +110,39 @@ class OctoCacheTest(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), b"private")
         self.assertEqual(receipt.read_bytes(), b"old receipt")
 
+    def test_upgrade_from_1_13_rebuilds_only_repaired_indexes_once(self):
+        # An older index can have the correct catalog signature even after
+        # the standalone repair removed the Lost Archive and tower mappings.
+        name = "timeline)tower)oa067)playable)oa067_action_0101"
+        dest = self.entry(2, "i1A8Jh", name, b"original")
+        source = self.revision / "assetbundle" / (name.replace(")", "/") + ".assetbundle")
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"original")
+        dest.parent.mkdir(parents=True)
+        downloaded = dest.with_name(hashlib.md5(b"mod").hexdigest())
+        downloaded.write_bytes(b"mod")
+        info = self.catalog.stat()
+        old = hashlib.sha256(repr(("files", "base", str(self.revision.resolve()),
+                                   info.st_dev, info.st_ino)).encode())
+        old.update(self.catalog.read_bytes())
+        header = (old.hexdigest() + "\n").encode()
+        row = f"{dest.parent.name}\t{dest.name}\tbase\t{source.relative_to(self.revision).as_posix()}\n".encode()
+        index = self.data / octo_cache.INDEX
+        index.write_bytes(header + row)
+        with patch("octo_cache.catalog_entries", side_effect=AssertionError("rebuilt an intact index")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+
+        backup = self.data / (octo_cache.INDEX + ".before-story-repair")
+        index.rename(backup)
+        index.write_bytes(header)
+        self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.assertEqual(index.read_bytes().split(b"\n", 1)[1], row)
+        self.assertEqual(backup.read_bytes(), header + row)
+        self.assertEqual(downloaded.read_bytes(), b"mod")
+        self.assertEqual(source.read_bytes(), b"original")
+        with patch("octo_cache.catalog_entries", side_effect=AssertionError("repeated upgrade")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+
     def test_import_on_another_volume_is_indexed(self):
         self.entry(2, "hqA3", "ui)title", b"original")
         with patch("os.link", side_effect=OSError(errno.EXDEV, "different volumes")):

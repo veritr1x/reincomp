@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Game files
+
+- Fixed a loading freeze in the Cage after changing story characters or texture packs on Windows and Linux. Existing installations get the fix on update. You can leave Unlock Hidden Stories on. If you used the story cache repair tool, the first launch restores the missing cache entries automatically.
+
 ## 1.13.0 (2026-12-27)
 
 This release comes with [Bunker 2.14.0](https://github.com/veritr1x/bunker/releases/tag/v2.14.0). The game now reads its files straight from the imported library, and mod packs can set every mod.

@@ -56,6 +56,8 @@ def main():
             tests.append(("player/native/tests/mod-story.cpp",))
             tests.append(("recompiler/tests/windows-pthread-callbacks.cpp", "host/pthread_host.cpp", obj))
         elif sys.platform.startswith("linux"):
+            tests.append(("player/linux/tests/test_octo_library.cpp", "-Iruntime", "-Ihost"))
+            tests.append(("player/linux/tests/test_octo_library.cpp", "-Iruntime", "-Ihost", "-DREINCOMP_JP"))
             tests.append(("recompiler/tests/linux-pthreads.cpp", "-Iruntime", "-Ihost", "host/signal_host.cpp", obj))
             tests.append(("player/linux/tests/test_asset_bundles.cpp", "-Iruntime", "-Ihost",
                           "player/linux/asset_bundles.cpp", "-lcrypto"))

@@ -8,6 +8,7 @@
 // listings and .meta are answered from the launcher's index in memory; only
 // what the game writes becomes a real file, and a real file always wins.
 #include "octo_http.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
@@ -337,6 +339,24 @@ public:
             return true;
         } catch (const std::exception &) { return false; }
     }
+    // Octo moves stale objects to t/<id> before it downloads a replacement.
+    // A virtual folder has no files to move. Give it an empty directory so
+    // rename can succeed, then hide the old library entry for this session.
+    std::optional<int> evict(const char *source, const char *dest) noexcept {
+        namespace fs = std::filesystem;
+        try {
+            std::lock_guard lock(mutex_);
+            Name name;
+            if (!dest || !parse(source, name) || name.depth != 2 ||
+                fs::path(dest) != fs::path(root_) / "t" / name.id || !known(name))
+                return std::nullopt;
+            fs::create_directories(source);
+            auto entry = hidden_.insert(name.id);
+            int result = ::rename(source, dest);
+            if (result != 0) hidden_.erase(entry.first);
+            return result;
+        } catch (const std::exception &) { return std::nullopt; }
+    }
     // The game removes a name the library provides: gone until the next start.
     bool hide(const char *path) noexcept {
         try {
@@ -375,6 +395,10 @@ public:
             } else if (name.depth == 1) {
                 for (const auto &id : shards_[shardIndex(name.shard[0])])
                     if (present(id)) add(id, true);
+            } else if (std::any_of(seen.begin(), seen.end(), payloadName)) {
+                // Octo rejects folders with two payloads. A private download
+                // takes precedence even if its digest differs from the import.
+                if (!hidden_.count(name.id + "/.meta")) add(".meta", false);
             } else {
                 Name file = name;
                 file.depth = 3;

@@ -97,6 +97,33 @@ int main(int argc, char **argv) {
   assert(reader.provide(listed, found, true) == Provided::Library && fs::equivalent(found, original));
   assert(!fs::exists(app / "1")); // nothing was made in the cache
 
+  // Octo moves a stale timeline to t/<id> before downloading a replacement.
+  // Only the cache directory may move, even when its shard is virtual too.
+  {
+    bunker::windows::OctoLibrary evict;
+    const auto trash = octo / "t" / id;
+    assert(!evict.prepareEviction(object, scratch));
+    assert(!evict.prepareEviction(object, octo / "t" / "523032"));
+    assert(!evict.prepareEviction(app / "1" / "523131", octo / "t" / "523131"));
+    assert(!fs::exists(app / "1"));
+    fs::create_directories(trash.parent_path());
+    assert(evict.prepareEviction(object, trash) && fs::is_empty(object));
+    assert(evict.provide(listed, found, true) == Provided::Library);
+    fs::rename(object, trash);
+    assert(evict.hide(object) && !evict.hide(object));
+    assert(!evict.list(object, entries) && evict.provide(listed, found, true) == Provided::None);
+    assert(fs::is_empty(trash) && fs::exists(original) && !fs::exists(object));
+  }
+  // On restart the new motion has a different digest. A merged directory
+  // must expose only one payload, while still supplying missing metadata.
+  using Library = bunker::windows::OctoLibrary;
+  const std::string replacement(32, '0');
+  assert(Library::shadowed({replacement}, digest, false));
+  assert(!Library::shadowed({replacement}, ".meta", false));
+  assert(Library::shadowed({replacement, ".meta"}, ".meta", false));
+  assert(!Library::shadowed({".meta"}, digest, false));
+  assert(!Library::shadowed({replacement}, digest, true));
+
   // The game writes .meta or downloads a modified file: the folder becomes real.
   assert(reader.materialize(object / ".meta") && fs::is_directory(object) && !fs::exists(object / ".meta"));
   assert(reader.materialize(object / ".meta", true) && fs::file_size(object / ".meta") == 8);

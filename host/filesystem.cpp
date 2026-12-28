@@ -869,6 +869,10 @@ int FileSystem::Rename(const char *source,const char *destination){
     try{if(!impl_->Resolve(names[i].c_str(),true,paths[i],mounts[i],true))return -1;}
     catch(const fs::filesystem_error &){impl_->Error(22);return -1;}
     if(paths[i]==mounts[i]->host){impl_->Error(16);return -1;}
+  }
+  if(mounts[0]->device!=mounts[1]->device){impl_->Error(18);return -1;}
+  const bool eviction=impl_->octo_library.prepareEviction(paths[0],paths[1]);
+  for(unsigned i=0;i<2;++i){
     if(i==1)impl_->octo_library.materialize(paths[1]); // a download into a folder the library only lists
     fs::path parent=mounts[i]->host;const auto relative=paths[i].lexically_relative(parent);
     for(auto at=relative.begin();at!=relative.end();++at){
@@ -878,7 +882,6 @@ int FileSystem::Rename(const char *source,const char *destination){
       if(!(attributes&FILE_ATTRIBUTE_DIRECTORY)){impl_->Error(20);return -1;}
     }
   }
-  if(mounts[0]->device!=mounts[1]->device){impl_->Error(18);return -1;}
   const auto source_attributes=GetFileAttributesW(paths[0].c_str());
   if(source_attributes==INVALID_FILE_ATTRIBUTES){impl_->Error(DirectoryError(GetLastError()));return -1;}
   if(!(source_attributes&FILE_ATTRIBUTE_DIRECTORY)&&names[0].back()=='/'){impl_->Error(20);return -1;}
@@ -890,6 +893,8 @@ int FileSystem::Rename(const char *source,const char *destination){
   if(!MoveFileExW(paths[0].c_str(),paths[1].c_str(),0)){const auto error=GetLastError();impl_->Error(error==ERROR_NOT_SAME_DEVICE?18:DirectoryError(error));return -1;}
   if (!(source_attributes & FILE_ATTRIBUTE_DIRECTORY))
     impl_->octo_library.shareDownload(paths[0], paths[1]);
+  else if(eviction)
+    impl_->octo_library.hide(paths[0]); // moving a cache object also evicts its imported fallback
   impl_->stat_cache.Invalidate();
   if(source_attributes&FILE_ATTRIBUTE_DIRECTORY){std::lock_guard cache(impl_->canonical_mutex);impl_->canonical_directories.clear();}
   return 0;
@@ -957,7 +962,7 @@ addr_t FileSystem::ReadDir(addr_t token){
   const auto listed_name=[&]()->addr_t{
     while(directory->listed_next<directory->listed_names.size()){
       const auto &[name,folder]=directory->listed_names[directory->listed_next++];
-      if(directory->on_disk.count(name)||name.size()>=sizeof(AndroidDirent::name)||directory->cookie==INT64_MAX)continue;
+      if(OctoLibrary::shadowed(directory->on_disk,name,folder)||name.size()>=sizeof(AndroidDirent::name)||directory->cookie==INT64_MAX)continue;
       AndroidDirent result{};result.inode=std::hash<std::string>{}(name)|1;result.offset=directory->cookie+1;
       result.record_length=uint16_t((offsetof(AndroidDirent,name)+name.size()+1+7)&~size_t(7));
       result.type=folder?4:8;

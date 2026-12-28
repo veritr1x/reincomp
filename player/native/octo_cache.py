@@ -132,6 +132,11 @@ def prepare_index(data, assets, on_available=None):
     data.mkdir(parents=True, exist_ok=True)
     revisions = []
     signature = hashlib.sha256()
+    # The 1.13.0 repair tool removed story mappings without changing the
+    # catalog signature. Rebuild those indexes once from the import. Leave
+    # the backup alone and keep the fast path for every ordinary upgrade.
+    if (data / (INDEX + ".before-story-repair")).is_file():
+        signature.update(b"restore-story-mappings\0")
     available = [(label, folder) for label, folder in (("android", base / "android"), ("base", base))
                  if (folder / "list.bin").is_file()]
     if not available:

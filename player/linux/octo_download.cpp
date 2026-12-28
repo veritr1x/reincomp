@@ -131,6 +131,7 @@ bool stat(const char *path, struct stat &out) { return octoLibrary().stat(path, 
 int open(const char *path, int flags) { return octoLibrary().open(path, flags); }
 bool resolve(const char *path, std::string &library) { return octoLibrary().resolve(path, library); }
 bool materialize(const char *path, bool meta) { return octoLibrary().materialize(path, meta); }
+std::optional<int> evict(const char *source, const char *dest) { return octoLibrary().evict(source, dest); }
 bool hide(const char *path) { return octoLibrary().hide(path); }
 bool list(const char *path, std::vector<std::pair<std::string, bool>> &entries, bool &real) {
     return octoLibrary().list(path, entries, real);

@@ -300,6 +300,28 @@ public:
       return true;
     } catch (const std::exception &) { return false; }
   }
+  // Octo accepts one payload and .meta per object. A download can have a
+  // different digest from the import (for example a changed story motion).
+  static bool shadowed(const std::unordered_set<std::string> &disk, const std::string &name, bool folder) {
+    if (disk.count(name)) return true;
+    if (!folder && payloadName(name))
+      for (const auto &leaf : disk) if (payloadName(leaf)) return true;
+    return false;
+  }
+  // Octo evicts an object by moving its folder into the deletion queue t/<id>.
+  // Give a virtual object a real directory for that move. Only cache files
+  // belong in the queue, so the imported payload stays where it is.
+  bool prepareEviction(const std::filesystem::path &source, const std::filesystem::path &dest) noexcept {
+    try {
+      Name name;
+      if (!parse(source, name) || name.depth != 2 ||
+          dest != app_.parent_path().parent_path() / "t" / name.id) return false;
+      std::lock_guard lock(mutex_);
+      if (!known(name)) return false;
+      std::filesystem::create_directories(source);
+      return true;
+    } catch (const std::exception &) { return false; }
+  }
   // The game removes a name the index stands in for: gone until the next start.
   bool hide(const std::filesystem::path &host) noexcept {
     try {

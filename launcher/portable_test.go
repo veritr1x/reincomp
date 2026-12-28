@@ -271,7 +271,7 @@ func makePortable(t *testing.T, exe, version, extra string, corrupt bool) {
 	t.Helper()
 	var payload []byte
 	var members []playerFile
-	names := []string{"game/WindowsPlayer.exe", "server/bunker-server.exe", "data/import-master.bin.e"}
+	names := []string{"game/WindowsPlayer.exe", "game/octo_cache.py", "server/bunker-server.exe", "data/import-master.bin.e"}
 	if extra != "" {
 		names = append(names, extra)
 	}
@@ -391,7 +391,7 @@ func TestPortableInstallAndRetry(t *testing.T) {
 	}
 	outer := t.TempDir()
 	exe := filepath.Join(outer, "Nier Reincarnation.exe")
-	makePortable(t, exe, "v1", "", false)
+	makePortable(t, exe, "v1", "game/GuestRuntime.dll", false)
 	first, err := playerInstallation(exe, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -403,6 +403,10 @@ func TestPortableInstallAndRetry(t *testing.T) {
 	first.close()
 	save := filepath.Join(first.root, "data", "save")
 	if err := os.WriteFile(save, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(first.root, "data", "octo-library-v1.tsv")
+	if err := os.WriteFile(index, []byte("existing index"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -425,7 +429,14 @@ func TestPortableInstallAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.close()
-	for name, want := range map[string]string{save: "keep", filepath.Join(second.root, "game", "WindowsPlayer.exe"): "v2game/WindowsPlayer.exe", filepath.Join(second.root, "game", "GuestRuntime.dll"): "v2game/GuestRuntime.dll"} {
+	// The updated cache helper runs on the next game start. Both it and
+	// the runtime must be replaced while the old player data stays intact.
+	for name, want := range map[string]string{
+		save: "keep", index: "existing index",
+		filepath.Join(second.root, "game", "WindowsPlayer.exe"): "v2game/WindowsPlayer.exe",
+		filepath.Join(second.root, "game", "GuestRuntime.dll"):  "v2game/GuestRuntime.dll",
+		filepath.Join(second.root, "game", "octo_cache.py"):     "v2game/octo_cache.py",
+	} {
 		b, err := os.ReadFile(name)
 		if err != nil || string(b) != want {
 			t.Fatalf("%s: %q, %v", name, b, err)

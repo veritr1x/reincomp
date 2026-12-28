@@ -9,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@ bool stat(const char *path, struct stat &out);
 int open(const char *path, int flags);   // read only; -1 when not the library's
 bool resolve(const char *path, std::string &library);  // the checked library file, for Unity's own loaders
 bool materialize(const char *path, bool meta);  // real folders for a write below a listed one
+std::optional<int> evict(const char *source, const char *dest);
 bool hide(const char *path);             // the game removed a listed name
 bool list(const char *path, std::vector<std::pair<std::string, bool>> &entries, bool &real);
 }
@@ -161,6 +163,7 @@ inline std::function<void(State &)> lookup(const std::string &name) {
     });
     if (name=="rmdir") return MakeBridge<int(const char *)>([](auto path){return checked(::rmdir(path));});
     if (name=="rename") return MakeBridge<int(const char *,const char *)>([](auto src,auto dest){
+        if (auto result = octo_cache::evict(src,dest)) return checked(*result);
         return checked(writingToOctoCache(dest,[=]{return ::rename(src,dest);}));
     });
     if (name=="unlink") return MakeBridge<int(const char *)>([](auto path){
