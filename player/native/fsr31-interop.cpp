@@ -83,6 +83,11 @@ const GLenum writeLayouts[4] = {GL_LAYOUT_GENERAL_EXT, GL_LAYOUT_GENERAL_EXT, GL
 }
 
 void Interop::selectDevice() {
+    auto nameOf=[](GLenum which){
+        auto s=reinterpret_cast<const char *>(glGetString(which));
+        return s?s:"unknown";
+    };
+    status("OpenGL vendor=%s renderer=%s version=%s",nameOf(GL_VENDOR),nameOf(GL_RENDERER),nameOf(GL_VERSION));
     // DLSS runs only on NVIDIA GPUs. Elsewhere the game plays without an
     // upscaler: NVIDIA's runtime is not loaded, and FSR is not used in its place.
     if (choice_ == Choice::Dlss) {
@@ -141,6 +146,11 @@ void Interop::selectDevice() {
     for (family_ = 0; family_ < count; ++family_)
         if ((families[family_].queueFlags & (VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT)) break;
     if (family_ == count) throw std::runtime_error("GPU lacks a graphics/compute queue");
+    timestampBits_ = families[family_].timestampValidBits;
+    timestampPeriod_ = chosen.limits.timestampPeriod;
+    status("Matched Vulkan adapter=%04x:%04x driverVersion=0x%08x api=%u.%u.%u queue=%u timestampBits=%u periodNs=%.5f",
+        chosen.vendorID,chosen.deviceID,chosen.driverVersion,VK_VERSION_MAJOR(chosen.apiVersion),
+        VK_VERSION_MINOR(chosen.apiVersion),VK_VERSION_PATCH(chosen.apiVersion),family_,timestampBits_,timestampPeriod_);
     const float priority = 1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     q.queueFamilyIndex = family_; q.queueCount = 1; q.pQueuePriorities = &priority;
@@ -279,6 +289,17 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
     if (instance_) throw std::logic_error("FSR interop already opened");
     choice_ = choice;
     selectDevice();
+    // Diagnostic support must never be a condition for running the upscaler.
+    if (timestampBits_ && timestampBits_<=64 && timestampPeriod_>0) {
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType=VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount=uint32_t(2*commands_.size());
+        VkQueryPool queries{};
+        const auto result=vkCreateQueryPool(device_,&info,nullptr,&queries);
+        if (result==VK_SUCCESS) timestamps_=queries;
+        else status("Upscaler GPU timing unavailable, vkCreateQueryPool returned %d",int(result));
+    }
+    status("Upscaler sync=%s gpuTiming=%s",useSemaphores_?"shared-semaphores":"fences",timestamps_?"on":"off");
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, family_};
     vkCheck(vkCreateCommandPool(device_, &pool, nullptr, &pool_), "create FSR command pool");
     VkCommandBufferAllocateInfo cmd{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, pool_, VK_COMMAND_BUFFER_LEVEL_PRIMARY, uint32_t(commands_.size())};
@@ -362,41 +383,75 @@ void Interop::barriers(bool acquire, bool first) {
         0,nullptr,0,nullptr,4,transitions.data());
 }
 
-void Interop::submit(bool first) {
+void Interop::submit(bool first, timing::Sample *sample) {
+    const auto start=timing::Clock::now();
     vkCheck(vkEndCommandBuffer(cmd_), "end FSR commands");
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount = first || !useSemaphores_ ? 0 : 1; submit.pWaitSemaphores = &signals_[0]; submit.pWaitDstStageMask = &stage;
     submit.commandBufferCount = 1; submit.pCommandBuffers = &cmd_; submit.signalSemaphoreCount = useSemaphores_ ? 1 : 0; submit.pSignalSemaphores = &signals_[1];
     vkCheck(vkQueueSubmit(queue_, 1, &submit, submitted_[slot_]), "submit FSR to GPU");
+    const auto submitted=timing::Clock::now();
+    if (sample) {
+        sample->submit=timing::elapsed(start,submitted);
+        if (timestamps_) pending_[slot_]={sample->frame,true};
+    }
     if (!useSemaphores_) {
         vkCheck(vkWaitForFences(device_, 1, &submitted_[slot_], VK_TRUE, 5000000000ULL), "wait for upscaler output");
+        if (sample) sample->acquire=timing::elapsed(submitted);
         return;
     }
     // Between this line and the next one in open() is OpenGL's wait on the shared semaphore alone.
     if (first) status("First Vulkan commands submitted; OpenGL waits for them next");
     gl().wait(glSignals_[1],0,nullptr,4,textures_.data(),writeLayouts);
     glCheck("wait for FSR output");
+    if (sample) sample->acquire=timing::elapsed(submitted);
 }
 
-void Interop::dispatch(float x, float y, float ms, float nearClip, float farClip, float fov, float sharp, bool reset) {
+// The existing recycle fence has signalled. Never use VK_QUERY_RESULT_WAIT_BIT
+// or request a device flush to fetch diagnostic data.
+void Interop::readTimestamps(unsigned slot) {
+    auto &pending=pending_[slot];
+    if (!pending.recorded) return;
+    pending.recorded=false;
+    uint64_t values[2]{};
+    const auto result=vkGetQueryPoolResults(device_,timestamps_,2*slot,2,sizeof(values),values,
+        sizeof(values[0]),VK_QUERY_RESULT_64_BIT);
+    timings.gpu(pending.frame,result==VK_SUCCESS ?
+        timing::gpuMs(values[0],values[1],timestampBits_,timestampPeriod_) : -1.);
+}
+
+void Interop::dispatch(float x, float y, float ms, float nearClip, float farClip, float fov, float sharp, bool reset,
+                       timing::Sample &sample) {
     if (!initialized_) throw std::logic_error("FSR is not initialized");
     // Signal flushes Unity's pending GL writes. Let the GPU finish them
     // while the CPU recycles and records this frame's Vulkan commands.
+    const auto start=timing::Clock::now();
     if (!useSemaphores_) glFinish();
     else gl().signal(glSignals_[0],0,nullptr,4,textures_.data(),inputLayouts);
     glCheck("release scene inputs to FSR");
+    const auto signalled=timing::Clock::now();
+    sample.signal=timing::elapsed(start,signalled);
     slot_=(slot_+1)%commands_.size();
     cmd_=commands_[slot_];
     vkCheck(vkWaitForFences(device_,1,&submitted_[slot_],VK_TRUE,5000000000ULL), "recycle FSR command buffer");
+    const auto recycled=timing::Clock::now();
+    sample.recycle=timing::elapsed(signalled,recycled);
+    readTimestamps(slot_);
     vkCheck(vkResetFences(device_,1,&submitted_[slot_]), "reset FSR fence");
     vkCheck(vkResetCommandBuffer(cmd_,0), "reset FSR commands");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkCheck(vkBeginCommandBuffer(cmd_, &begin), "begin FSR frame");
+    if (timestamps_) {
+        vkCmdResetQueryPool(cmd_,timestamps_,2*slot_,2);
+        vkCmdWriteTimestamp(cmd_,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,timestamps_,2*slot_);
+    }
     barriers(true,false);
     upscaler_.record(cmd_, {images_[0], images_[1], images_[2], images_[3], x,y,ms,nearClip,farClip,fov,sharp,reset});
     barriers(false,false);
-    submit(false);
+    if (timestamps_) vkCmdWriteTimestamp(cmd_,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,timestamps_,2*slot_+1);
+    sample.record=timing::elapsed(recycled);
+    submit(false,&sample);
 }
 
 Interop::~Interop() {
@@ -422,6 +477,7 @@ Interop::~Interop() {
         }
         for (auto signal: signals_) if (signal) vkDestroySemaphore(device_,signal,nullptr);
         for(auto f:submitted_)if(f)vkDestroyFence(device_,f,nullptr);
+        if (timestamps_) vkDestroyQueryPool(device_,timestamps_,nullptr);
         if (pool_) vkDestroyCommandPool(device_,pool_,nullptr);
         vkDestroyDevice(device_,nullptr);
     }

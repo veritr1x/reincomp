@@ -561,6 +561,7 @@ FSR_EXPORT const Target* FsrSetTexture(Object cmd,int id,const Target *target) {
         copy(source,targets[0].target);
         copy(depthTarget,targets[1].target);
         auto pending=std::make_unique<SceneFrame>(frame);
+        pending->queued=std::chrono::steady_clock::now();
         issue(cmd,renderEvent,Composite,pending.get());
         recording=pending.release();
         needsCopiedOutput=false;
@@ -622,6 +623,7 @@ static void menuCommand(Object cmd) {
     pending->generation=generation;
     pending->copyOutput=false;
     pending->directOutput=0;
+    pending->queued=std::chrono::steady_clock::now();
     issue(cmd,renderEvent,MenuScene,pending.get());
     pending.release();
     if(jittered)setProjection(cmd,originalProjection.data());

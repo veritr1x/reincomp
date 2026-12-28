@@ -10,6 +10,8 @@ vkCmdBindPipeline
 vkCmdDispatch
 vkCmdPipelineBarrier
 vkCmdPushConstants
+vkCmdResetQueryPool
+vkCmdWriteTimestamp
 vkCreateCommandPool
 vkCreateComputePipelines
 vkCreateDescriptorPool
@@ -20,6 +22,7 @@ vkCreateImage
 vkCreateImageView
 vkCreateInstance
 vkCreatePipelineLayout
+vkCreateQueryPool
 vkCreateSemaphore
 vkCreateShaderModule
 vkDestroyCommandPool
@@ -32,6 +35,7 @@ vkDestroyImageView
 vkDestroyInstance
 vkDestroyPipeline
 vkDestroyPipelineLayout
+vkDestroyQueryPool
 vkDestroySemaphore
 vkDestroyShaderModule
 vkDeviceWaitIdle
@@ -48,6 +52,7 @@ vkGetPhysicalDeviceFeatures2
 vkGetPhysicalDeviceMemoryProperties
 vkGetPhysicalDeviceProperties2
 vkGetPhysicalDeviceQueueFamilyProperties
+vkGetQueryPoolResults
 vkQueueSubmit
 vkResetCommandBuffer
 vkResetFences

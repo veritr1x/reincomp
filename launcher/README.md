@@ -177,6 +177,28 @@ Every other APK entry is copied as stored. No code changes.
 The single-command build applies the Bunker master-data patches and keeps the
 supplied original in `data/original-master.bin.e` for the Pod Programs editors.
 
+## Tracking down Windows frame drops
+
+Reproduce the slowdown, wait five seconds, then press **Ctrl+B → ⋮ → Export logs**.
+For an FSR comparison, repeat the same quest at the same resolution, frame cap,
+V-Sync, quality and sharpness. Change only the upscaler and export each run
+separately. Include the quest, wave or transition and graphics driver version.
+
+- `game/frame-state.log` shows the actual resolution, FPS target, V-Sync,
+  idle limit, frame pacing and memory use every five seconds.
+- `game/frame-times.log` records slow intervals and scene changes. `startFrame`
+  identifies the Unity frame at the start of the interval. `renderMs` measures
+  CPU time elapsed in camera callbacks, including any waits. `scanMs` measures
+  Unity object scans and `limiterMs` measures the frame limiter. These can
+  overlap other stages. `mainMcycles` counts millions of main-thread CPU cycles.
+- `data/fsr31.log` shows the requested and active upscaler, the driver, setup
+  time, history resets and one-second timing summaries. Compare `startFrame`
+  with nearby `queueFrame`, `cpuFrame` and `gpuFrame` values. They identify
+  separate peaks in event queue delay, render-thread work and the Vulkan
+  upscaling pass. The phase breakdown describes the CPU peak. GPU samples
+  arrive a few frames later and retain the submitting frame number. A GPU
+  duration of `-1` means the measurement was unavailable.
+
 ## Build
 
 ```sh

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fsr31.h"
+#include "fsr31-timing.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -18,7 +19,8 @@ public:
     ~Interop();
     void open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed);
     void dispatch(float jitterX, float jitterY, float elapsedMs, float nearClip, float farClip,
-                  float fov, float sharpness, bool reset);
+                  float fov, float sharpness, bool reset, timing::Sample &sample);
+    timing::Window timings;
     enum Slot { Color, Depth, Motion, Output };
     GLuint texture(Slot slot) const { return textures_[slot]; }
     Upscaler& upscaler() { return upscaler_; }
@@ -32,6 +34,11 @@ private:
     VkCommandBuffer cmd_{};
     std::array<VkCommandBuffer,3> commands_{};
     std::array<VkFence,3> submitted_{};
+    VkQueryPool timestamps_{};
+    uint32_t timestampBits_{};
+    double timestampPeriod_{};
+    struct Pending { uint32_t frame{}; bool recorded{}; };
+    std::array<Pending,3> pending_{};
     unsigned slot_{};
     std::array<VkSemaphore,2> signals_{};
     std::array<GLuint,2> glSignals_{};
@@ -51,7 +58,8 @@ private:
     void selectDevice();
     void shareSemaphores();
     void share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLenum glFormat);
-    void submit(bool first);
+    void submit(bool first, timing::Sample *sample=nullptr);
+    void readTimestamps(unsigned slot);
     void barriers(bool acquire, bool first);
 };
 }

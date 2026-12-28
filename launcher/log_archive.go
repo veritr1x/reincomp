@@ -159,6 +159,9 @@ func writeLogArchive(out io.Writer, root string) error {
 	if _, err = fmt.Fprintf(info, "reincomp %s\n%s\nExported %s\n\n"+
 		"The previous folders (data/previous, game/previous) hold the logs of the run before this one.\n"+
 		"game/frame-state.log records frame timings and memory at five-second intervals during gameplay.\n"+
+		"game/frame-times.log lists slow frames and scene transitions. startFrame identifies the Unity frame that ran during the interval.\n"+
+		"data/fsr31.log records the selected upscaler and timing peaks. Compare cpuFrame, gpuFrame and queueFrame with startFrame and nearby frames.\n"+
+		"GPU times cover the Vulkan upscaler pass. A GPU time of -1 means no sample was available.\n"+
 		"Match memory and gpuMemory rows to timings by frame number. Memory is in MiB. -1 means unavailable.\n"+
 		"Compare GPU usage with its budget for the same adapter and segment. Local memory can be system RAM on integrated GPUs.\n",
 		version, strings.TrimSpace(bunkerVersion), time.Now().Format(time.RFC3339)); err != nil {

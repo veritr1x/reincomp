@@ -48,7 +48,7 @@ func TestOfflineLogExport(t *testing.T) {
 
 func TestInGameLogDownload(t *testing.T) {
 	root := t.TempDir()
-	logs := []string{"game/frame-state.log", "game/runtime.log", "game/managed-profile.tsv", "data/player.log", "data/server.log.1",
+	logs := []string{"game/frame-state.log", "game/frame-times.log", "game/runtime.log", "game/managed-profile.tsv", "data/player.log", "data/server.log.1",
 		"data/fsr31.log", "data/bundle-converter.log", "data/pods/patcher/last-patch.log", "game/Crashes/run-1/error.log"}
 	files := append([]string{masterName, "data/update-error.txt", "data/server/game.db", "data/server/auth.key", "data/assets/unrelated.log", "data/resource-link.txt"}, logs...)
 	for _, name := range files {
@@ -92,8 +92,19 @@ func TestInGameLogDownload(t *testing.T) {
 			t.Fatalf("bad data for %s: %v", name, err)
 		}
 	}
-	if _, err := z.Open("info.txt"); err != nil {
+	info, err := z.Open("info.txt")
+	if err != nil {
 		t.Fatal(err)
+	}
+	guide, err := io.ReadAll(info)
+	info.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"game/frame-times.log", "data/fsr31.log", "startFrame", "gpuFrame"} {
+		if !bytes.Contains(guide, []byte(field)) {
+			t.Errorf("info.txt lacks %s", field)
+		}
 	}
 	if _, err := z.Open("data/last-update-error.log"); err != nil {
 		t.Fatal(err)

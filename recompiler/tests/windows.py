@@ -23,6 +23,7 @@ CASES = (
     ("-O2 -static " + PLAYER + "first-game-window.cpp",),
     ("-O2 -static " + PLAYER + "live-display.cpp",),
     ("-O2 -static " + PLAYER + "fsr31-live.cpp",),
+    ("-O2 -static " + PLAYER + "fsr31-timing.cpp",),
     ("-O2 -static " + RUNTIME + "-Ihost " + PLAYER + "registry-file.cpp host/windows_shared_preferences.cpp"
      " host/windows_android_id.cpp -ladvapi32",),
     ("-O2 -static " + RUNTIME + PLAYER + "gc-suspension.cpp host/filesystem.cpp host/growdown_memory.cpp"

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "frame-memory.h"
+#include "frame-times.h"
 #include "../../host/load_gc.h"
 #include "class-hierarchy.h"
 #include "name-lookups.h"
@@ -104,6 +105,7 @@ extern "C" __declspec(dllexport) P il2cpp_unity_liveness_calculation_begin(P fil
                                                                            P user,WorldChange started,WorldChange stopped){
     if(!referenceLivenessSize && capacity>=0)
         capacity=std::max(capacity,livenessReserve.load(std::memory_order_relaxed));
+    frame_times::stages.scanStart=frame_times::qpcMs();
     return reinterpret_cast<P>(invoke("il2cpp_unity_liveness_calculation_begin",filter,capacity,objects,user,started,stopped));
 }
 extern "C" __declspec(dllexport) void il2cpp_unity_liveness_calculation_end(P state){
@@ -120,6 +122,11 @@ extern "C" __declspec(dllexport) void il2cpp_unity_liveness_calculation_end(P st
     }
     static std::atomic<uint64_t> entry{};
     bound("il2cpp_unity_liveness_calculation_end",entry,state);
+    auto &timing=frame_times::stages;
+    if(timing.scanStart){
+        timing.scan+=frame_times::qpcMs()-timing.scanStart;
+        timing.scanStart=0;
+    }
     if(state)load_gc::policy.finishedWalk();
 }
 R2(il2cpp_unity_liveness_calculation_from_root,void,P,P)
@@ -386,7 +393,9 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
 #endif
     const bool recordRender=frame_cpu::enabled && cameraPass;
     if(recordRender)frame_cpu::beginRender();
+    const double renderStart=cameraPass?frame_times::qpcMs():0;
     auto result=profile?managed_profile::measure(method,object,call):call();
+    if(cameraPass)frame_times::stages.rendered(renderStart,frame_times::qpcMs());
 #ifdef REINCOMP_BUNKER_MODULES
     if(object && method && method==subquest_list::lateUpdate.load(std::memory_order_acquire) && (!exception || !*exception))
         subquest_list::update(object);

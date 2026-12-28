@@ -5,6 +5,7 @@
 #define FSR_CALLBACK
 #endif
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -24,6 +25,7 @@ struct SceneFrame {
     // count of choices so far, so a new one is tried afresh after a failure.
     int choice{};
     uint32_t attempt{};
+    std::chrono::steady_clock::time_point queued{};
 };
 enum RenderEvent { Composite, MenuScene };
 bool menuReady(uint32_t index);

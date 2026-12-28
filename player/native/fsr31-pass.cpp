@@ -136,9 +136,12 @@ void end() {
 
 struct Pass {
     Interop bridge;
+    timing::Clock::time_point windowStart=timing::Clock::now();
+    uint32_t generation{},lastIndex{};
     uint32_t width{},height{},outW{},outH{};
     GLuint fb{}, program{}, sampler{}, vao{};
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
+        generation=frame.generation;
         width=w;height=h;outW=frame.width;outH=frame.height;
         // Display's choice for this frame: a save can change it while the game runs.
         const Choice choice=frame.choice==live::Dlss?Choice::Dlss:frame.choice==live::Fsr4?Choice::Fsr4:Choice::Fsr3;
@@ -182,7 +185,27 @@ struct Pass {
         running(bridge.upscaler().name());
         status("%s ready: %ux%u -> %ux%u",bridge.upscaler().name().c_str(),width,height,outW,outH);
     }
+    // One line per second, plus a partial window when switching passes.
+    // GPU timestamps trail the CPU. Keep the original frame IDs for both.
+    void report(){
+        auto &v=bridge.timings;
+        if(!v.count)return;
+        const auto &peak=v.worst;
+        status("Upscaler timing generation=%u throughFrame=%u frames=%u menu=%u copied=%u direct=%u"
+               " resets=%u lastReset=%s resetFrame=%u gapMaxMs=%.2f gapFrame=%u"
+               " queueMaxMs=%.2f queueFrame=%u gpuSamples=%u gpuMisses=%u gpuMeanMs=%.3f gpuMaxMs=%.3f gpuFrame=%u"
+               " cpuMeanMs=%.3f cpuMaxMs=%.3f cpuFrame=%u scene=%d output=%s"
+               " setupMs=%.3f inputsMs=%.3f signalMs=%.3f recycleMs=%.3f recordMs=%.3f submitMs=%.3f acquireMs=%.3f",
+               generation,lastIndex,v.count,v.menus,v.copied,v.count-v.menus-v.copied,
+               v.resets,v.resetReason,v.resetFrame,v.gapPeak,v.gapFrame,
+               v.queuePeak,v.queueFrame,v.gpuCount,v.gpuMisses,v.gpuCount?v.gpuTotal/v.gpuCount:-1.,v.gpuPeak,v.gpuFrame,
+               v.total/v.count,peak.total,peak.frame,peak.scene,peak.output,
+               peak.setup,peak.inputs,peak.signal,peak.recycle,peak.record,peak.submit,peak.acquire);
+        v={};
+        windowStart=timing::Clock::now();
+    }
     ~Pass(){
+        report();
         if(fb)gl().deleteFramebuffers(1,&fb);
         if(program)gl().deleteProgram(program);
         if(vao)gl().deleteArrays(1,&vao);
@@ -300,9 +323,12 @@ uint32_t sharedOutput(uint32_t generation) {
     return uint32_t(value>>32)==generation ? uint32_t(value) : 0;
 }
 void FSR_CALLBACK releasePass(int) {
+    const auto start=timing::Clock::now();
     publishedOutput.store(0,std::memory_order_release);
+    const auto frame=active?active->lastIndex:0;
     delete active;
     active=nullptr;
+    if(frame)status("Upscaler released afterFrame=%u releaseMs=%.3f",frame,timing::elapsed(start));
 }
 void FSR_CALLBACK renderEvent(int event,void *data){
     std::unique_ptr<SceneFrame> owner(static_cast<SceneFrame*>(data));
@@ -311,6 +337,12 @@ void FSR_CALLBACK renderEvent(int event,void *data){
     static uint32_t attempt=0;
     if(frame.attempt!=attempt){attempt=frame.attempt;stopped=false;}
     if(stopped){if(event!=MenuScene)fallback(frame);return;}
+    const auto start=timing::Clock::now();
+    timing::Sample sample;
+    sample.frame=frame.index;
+    sample.scene=frame.scene;
+    sample.queue=timing::elapsed(frame.queued,start);
+    const char *stage="inputs";
     try{
         // Unity and the plugin share a GL context. In particular, swapping
         // Unity's backbuffer can leave an error set before this event runs.
@@ -332,20 +364,33 @@ void FSR_CALLBACK renderEvent(int event,void *data){
         auto& g=gl();
         const auto w=frame.renderWidth,h=frame.renderHeight;
         const bool menu=event==MenuScene;
+        sample.output=menu?"menu":frame.copyOutput?"copied":"direct";
         if(menu && !menuInputs(frame)){
+            static uint32_t misses=0;
+            if(!(misses++%300))status("Menu upscaling skipped frame=%u scene=%d missingInputs=%u",frame.index,frame.scene,misses);
             lastMenuFrame.store(0,std::memory_order_relaxed);
             return;
         }
         if(!sharedOutput(frame.generation)){
+            stage="setup";
             GLint textureWidth=0,textureHeight=0;
             g.level(frame.sceneColor,0,GL_TEXTURE_WIDTH,&textureWidth);g.level(frame.sceneColor,0,GL_TEXTURE_HEIGHT,&textureHeight);
             if(textureWidth!=int(w) || textureHeight!=int(h))throw std::runtime_error("Unity scene texture size mismatch");
             publishedOutput.store(0,std::memory_order_release);
+            const auto retire=timing::Clock::now();
             delete active;active=nullptr;haveHistory=false;
+            const auto init=timing::Clock::now();
+            status("Upscaler setup frame=%u scene=%d generation=%u output=%s input=%ux%u target=%ux%u sharpness=%.2f releaseMs=%.3f",
+                   frame.index,frame.scene,frame.generation,sample.output,w,h,frame.width,frame.height,frame.sharpness,
+                   timing::elapsed(retire,init));
             auto next=std::make_unique<Pass>();next->init(frame,w,h);active=next.release();
             publishedOutput.store((uint64_t(frame.generation)<<32)|active->bridge.texture(Interop::Output),
                                   std::memory_order_release);
+            sample.setup=timing::elapsed(retire);
+            status("Upscaler ready frame=%u generation=%u provider=%s initMs=%.3f",
+                   frame.index,frame.generation,active->bridge.upscaler().name().c_str(),timing::elapsed(init));
         }
+        stage="inputs";
         {
             DrawState state;
             g.bindFramebuffer(GL_DRAW_FRAMEBUFFER,active->fb);g.bindArray(active->vao);g.use(active->program);
@@ -362,8 +407,14 @@ void FSR_CALLBACK renderEvent(int event,void *data){
         float ms=std::chrono::duration<float,std::milli>(now-lastFrame).count();
         float matrixChange=0;
         for(unsigned i=0;i<16;++i)matrixChange=std::max(matrixChange,std::abs(frame.clipFromWorld[i]-previous.clipFromWorld[i]));
-        bool reset=!haveHistory || previous.scene!=frame.scene || previous.camera!=frame.camera || frame.index!=previous.index+1 || ms>200 || matrixChange>3;
-        active->bridge.dispatch(frame.jitterX,frame.jitterY,reset?8.f:ms,frame.nearClip,frame.farClip,frame.verticalFov,frame.sharpness,reset);
+        sample.inputs=timing::elapsed(start,now)-sample.setup;
+        sample.gap=haveHistory?ms:0;
+        sample.reset=!haveHistory?"first":previous.scene!=frame.scene?"scene":previous.camera!=frame.camera?"camera":
+                     frame.index!=previous.index+1?"frame-gap":ms>200?"time-gap":matrixChange>3?"matrix":"none";
+        const bool reset=std::strcmp(sample.reset,"none")!=0;
+        stage="dispatch";
+        active->bridge.dispatch(frame.jitterX,frame.jitterY,reset?8.f:ms,frame.nearClip,frame.farClip,frame.verticalFov,frame.sharpness,reset,sample);
+        stage="output";
         const auto output=active->bridge.texture(Interop::Output);
         if(menu || frame.copyOutput)
             g.copy(output,GL_TEXTURE_2D,0,0,0,0,menu?frame.sceneColor:frame.destination,GL_TEXTURE_2D,0,0,0,0,frame.width,frame.height,1);
@@ -387,9 +438,16 @@ void FSR_CALLBACK renderEvent(int event,void *data){
             sampled=frame.index;
         }
         if(auto err=glGetError())throw std::runtime_error("OpenGL scene pass error "+std::to_string(err));
+        const auto end=timing::Clock::now();
+        sample.total=timing::elapsed(start,end);
+        active->lastIndex=frame.index;
+        active->bridge.timings.add(sample);
+        if(timing::elapsed(active->windowStart,end)>=1000.)active->report();
         if(!haveHistory){status("First game frame reconstructed: %u",frame.index);crash_guard::end();}
         previous=frame;lastFrame=now;haveHistory=true;
     }catch(const std::exception& error){
+        status("Upscaler failure frame=%u scene=%d generation=%u stage=%s output=%s elapsedMs=%.3f",
+               frame.index,frame.scene,frame.generation,stage,sample.output,timing::elapsed(start));
         stopped=true;disable(error.what());publishedOutput.store(0,std::memory_order_release);
         // Already submitted draws can still sample the external image.
         if(event!=MenuScene)fallback(frame);

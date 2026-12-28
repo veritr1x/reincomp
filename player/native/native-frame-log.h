@@ -618,12 +618,14 @@ static void observePlayerFrame(){
     // Before the frame reads its input. Set below with V-Sync.
     static double heldLimit=0;
     static desktop_pacing::Limit limit;
+    const double holdStart=heldLimit?frame_times::qpcMs():0;
     desktop_pacing::hold(limit,heldLimit,[](double ms){
         static const HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS); // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
         LARGE_INTEGER relative;relative.QuadPart=-static_cast<LONGLONG>(ms*10000.);
         if(timer && SetWaitableTimer(timer,&relative,0,nullptr,nullptr,FALSE))WaitForSingleObject(timer,INFINITE);
         else if(ms>2)Sleep(static_cast<DWORD>(ms-1));
     });
+    if(holdStart)frame_times::stages.limit=frame_times::qpcMs()-holdStart;
     static const bool traceActors=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
     if(traceActors)finishActorTraceFrame(id);
 #ifdef REINCOMP_BUNKER_MODULES
@@ -736,10 +738,15 @@ static void observePlayerFrame(){
     }
     previousIdleTarget=idleTarget;
     auto now=Clock::now();
+    const double boundaryMs=frame_times::qpcMs();
+    ULONG64 cycles=0;
+    QueryThreadCycleTime(GetCurrentThread(),&cycles);
     int handle=-1;
     scene(&handle);
     static bool world=false;
     if(lastScene!=handle){
+        if(lastFrame>=0)frameTimes.frame(id,std::chrono::duration<double,std::milli>(now-previous).count(),
+            0,target(),boundaryMs,cycles,true);
         auto name=sceneName(handle);
         auto size=static_cast<int>(name?invoke("il2cpp_string_length",name):0);
         auto chars=name?reinterpret_cast<const wchar_t *>(invoke("il2cpp_string_chars",name)):nullptr;
@@ -753,8 +760,12 @@ static void observePlayerFrame(){
         foreground=focusSamples=0;
     }else if(lastFrame>=0){
         intervals.push_back(std::chrono::duration<double,std::milli>(now-previous).count());
-        frameTimes.frame(id,intervals.back(),std::chrono::duration<double,std::milli>(now-start).count(),target());
+        frameTimes.frame(id,intervals.back(),std::chrono::duration<double,std::milli>(now-start).count(),target(),boundaryMs,cycles);
     }
+    frame_times::stages={};
+    frame_times::stages.id=id;
+    frame_times::stages.start=boundaryMs;
+    frame_times::stages.cycles=cycles;
     lastFrame=id;lastScene=handle;previous=now;
     auto lighting=player_window::shadows();
     lighting.colors=hdr::sceneColors();
@@ -864,6 +875,8 @@ static void observePlayerFrame(){
         const auto overEight=intervals.end()-std::upper_bound(intervals.begin(),intervals.end(),8.0);
         std::fprintf(log,"qpcMs=%.4f mode=%d frame=%d scene=%d size=%dx%d unityQuality=%d targetFps=%d actor=%s highest=%d loaded=%d renderInterval=%d intervals=%zu mean=%.3f p95=%.3f p99=%.3f max=%.3f ms mainCPU=%.3f ms/frame over8.3=%zu/%zu foreground=%u/%u over_8ms_budget=%zu/%zu\n",
             qpcMs,fullScreenMode(),id,handle,width(),height(),level(),target(),(state&1)?"3D":(state&2)?"2D":"none",bool(state&4),bool(state&8),renderInterval,n,mean,intervals[(95*n+99)/100-1],intervals[(99*n+99)/100-1],intervals.back(),spent/n,size_t(missed),n,foreground,focusSamples,size_t(overEight),n);
+        std::fprintf(log,"pacing frame=%d requestedFps=%d targetFps=%d requestedVsync=%d vSyncCount=%d idleTarget=%d limiterFps=%.2f\n",
+            id,requestedRate,target(),int(live.vsync),vsync(),idleTarget,heldLimit);
         frame_memory::record(log,id,qpcMs,invoke("il2cpp_gc_get_used_size"),invoke("il2cpp_gc_get_heap_size"));
         std::fflush(log);
     }

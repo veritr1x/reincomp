@@ -47,6 +47,34 @@ int main() {
     // A new run keeps the last one beside it.
     { Log again(path,previous); }
     assert(read(previous)==text && read(path).empty());
+    {
+        Log log(path,previous);
+        log.enterScene(4,L"battle",6);
+        stages={};
+        stages.id=41;
+        stages.start=100;
+        stages.cycles=500;
+        stages.rendered(110,116);
+        stages.rendered(117,124);
+        stages.scan=8;
+        stages.limit=1;
+        // Unity skipped an input callback. The render ID is the actual
+        // starting frame, which can differ from the closing frame minus one.
+        log.frame(43,33.1,33.1,60,133.1,3500500);
+        stages={};
+        stages.id=43;
+        stages.start=133.1;
+        log.frame(44,700,733.1,60,833.1,0,true);
+        log.enterScene(7,L"map",3);
+        for(int i=0;i<31;++i)log.frame(i+45,1000./30,733.1+(i+1)*1000./30,30);
+    }
+    text=read(path);
+    assert(count(text,"over33 ")==1 && !count(text,"drop "));
+    assert(text.find("startFrame=41 startQpcMs=100.000 endQpcMs=133.100")!=std::string::npos);
+    assert(text.find("renderCalls=2 renderMs=13.000 scanMs=8.000 limiterMs=1.000 mainMcycles=3.50")!=std::string::npos);
+    assert(text.find("beforeRenderMs=10.000 afterRenderMs=9.100")!=std::string::npos);
+    assert(count(text,"transition ")==1 && count(text,"beforeRenderMs=")==1);
+    assert(text.find("fps=30.0 worst=33.3 late=0")!=std::string::npos);
     DeleteFileA(path); DeleteFileA(previous);
     return 0;
 }
