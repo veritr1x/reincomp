@@ -32,6 +32,7 @@
 #include "rd_platform.h"
 #include "rd_perf.h"
 #include "rd_statcache.h"
+#include "rd_apk_view.h"
 #include "rd_patches.h"
 #include "rd_pacing.h"
 #include "nier_bunker_nx.h"
@@ -621,6 +622,8 @@ int main(int argc, char *argv[]) {
   boot_pick_resolution(resolution);
 
   check_data();
+  if (config.archive_cache && rd_apk_view_start())
+    debugPrintf("[io] Using shared APK with independent readers\n");
   nx_shader_cache_init(RD_GAME_HOME "/maxwell.cache");
   boot_sweep_case_probes();
 
@@ -676,6 +679,7 @@ int main(int argc, char *argv[]) {
   Unity_nativeDone(fake_env, fake_unityplayer_thiz);
 #endif
 
+  rd_apk_view_stop();
   debugPrintf("[exit] closing audio\n");
   debug_log_flush();
   opensles_shutdown();

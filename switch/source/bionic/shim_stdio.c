@@ -17,6 +17,7 @@
 #include "rd_archcache.h"   /* rd_archcache_is_archive */
 #include "nx_fonts.h"     /* system fonts served as /system/fonts */
 #include "rd_synth.h"
+#include "rd_apk_view.h"
 #include "rd_perfstat.h"
 
 
@@ -81,7 +82,12 @@ FILE *fopen_fake(const char *path, const char *mode) {
   }
   const int writing = strpbrk(mode, "wa+") != NULL;
   if (writing && fs_write_refused(path)) return NULL;
-  FILE *f = fopen(path, mode);
+  FILE *f = rd_apk_view_open(path, mode);
+  if (f) {
+    archive_buffering(f, path);
+    return f;
+  }
+  f = fopen(path, mode);
   if (!f && writing) {            // save file: create the subdir and retry
     mkdir_parents(path);
     f = fopen(path, mode);
