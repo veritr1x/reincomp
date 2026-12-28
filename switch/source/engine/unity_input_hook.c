@@ -16,6 +16,7 @@
 
 #include "unity_input_hook.h"
 #include "nier_bunker_view.h"
+#include "rd_overlay.h"
 #ifdef NIER_EMU
 #include "nx_pointer.h"         /* nxp_test_pad */
 #include "egl.h"
@@ -199,6 +200,12 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
   if (n < 0) n = 0;
   if (n > NX_MAX_TOUCH) n = NX_MAX_TOUCH;
 
+  /* Bunker above uses logical screen coordinates. Unity sees the smaller
+   * render target, with the same bottom-left origin for all input sources. */
+  const rd_viewport view = rd_overlay_viewport(screen_width, screen_height);
+  const float sx = screen_width > 0 ? (float)view.width / screen_width : 1.f;
+  const float sy = screen_height > 0 ? (float)view.height / screen_height : 1.f;
+
   /* 1) every finger that is down now: Began / Moved / Stationary */
   for (int i = 0; i < n; i++) {
     const HookTouch *was = NULL;
@@ -212,10 +219,10 @@ void nx_input_hook_update_multi(const NxTouchIn *in_real, int n) {
 
     cur[cn].id   = in[i].id;
     cur[cn].slot = s;
-    cur[cn].x  = in[i].x;
-    cur[cn].y  = in[i].y;
+    cur[cn].x  = in[i].x * sx;
+    cur[cn].y  = in[i].y * sy;
     if (was) {
-      float dx = in[i].x - was->x, dy = in[i].y - was->y;
+      float dx = cur[cn].x - was->x, dy = cur[cn].y - was->y;
       cur[cn].phase = (dx*dx + dy*dy > 0.25f) ? 1 /*Moved*/ : 2 /*Stationary*/;
     } else {
       cur[cn].phase = 0 /*Began*/;

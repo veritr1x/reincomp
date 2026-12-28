@@ -183,7 +183,8 @@ int rd_overlay_begin(int screen_w, int screen_h) {
   /* Some field effects leave their render target or UI stencil bound at
    * presentation. All overlays belong on the window's back buffer. */
   if (s_saved.draw) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-  glViewport(0, 0, screen_w, screen_h);
+  const rd_viewport view = rd_overlay_viewport(screen_w, screen_h);
+  glViewport(0, 0, view.width, view.height);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   glDisable(GL_STENCIL_TEST);
   glDisable(GL_DEPTH_TEST);

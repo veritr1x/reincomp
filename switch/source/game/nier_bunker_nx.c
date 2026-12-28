@@ -15,6 +15,7 @@
 #include "config.h"
 #include "libc_shim.h"
 #include "nier_bunker_nx.h"
+#include "rd_perf.h"
 #include "rd_il2cpp.h"
 #include "so_util.h"
 #include "util.h"
@@ -84,11 +85,12 @@ void scene_output_present(EGLDisplay display, EGLSurface surface, GLuint unscale
 static NierDisplay display;
 const char *bunker_nx_apply(const char *folder, const NierDisplay *settings);
 
-void nier_bunker_read_display(void) {
+int nier_bunker_read_display(void) {
   FILE *file = fopen(NIER_BUNKER_FOLDER "/display.conf", "r");
   display = nier_read_display(file, config.high_frame_rate);
   if (file) fclose(file);
   config.high_frame_rate = display.fps > 30;
+  return display.size == 6 ? RD_RES_1080 : RD_RES_720;
 }
 
 void nier_bunker_patches_apply(void) {

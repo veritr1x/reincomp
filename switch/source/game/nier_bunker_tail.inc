@@ -10,6 +10,6 @@ const char *bunker_nx_apply(const char *folder, const NierDisplay *settings) {
     bunker_select_directory(folder);
     snprintf(battle_mods_path, sizeof battle_mods_path, "%s/battle_mods.conf", folder);
     snprintf(display_path, sizeof display_path, "%s/display.conf", folder);
-    return apply(settings->fps, settings->size, settings->idle, settings->heat, settings->effects_off,
-                 settings->upscale, settings->supersample, display_path, message, sizeof message);
+    return apply(settings->fps, settings->size, 0, 0, settings->effects_off,
+                 0, 0, display_path, message, sizeof message);
 }

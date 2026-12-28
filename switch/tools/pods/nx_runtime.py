@@ -189,6 +189,8 @@ class Native:
         sys.modules.setdefault("extract_names", extract_names)
         sys.modules.setdefault("dump_masterdata", dump_masterdata)
         import android_display
+        android_display.PLATFORM = "switch"
+        android_display.DEFAULTS = android_display.defaults(android_display.PLATFORM)
         android_display.DEFAULTS["fps"] = "60" if self.bridge.high_fps() else "30"
 
     def size(self):

@@ -20,6 +20,8 @@ Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare 
 
 Tap the **Bunker** icon or press **+ and − together**. A keyboard assigned to the game can use **Ctrl+B**. All three open **Overview**. Choose **Pod Programs** or **Archive** there. On the console the game requests the system web applet. Hardware testing of loopback and web compatibility is still pending. For Ryujinx, use the [emulator launcher](tools/ryujinx/README.md) so the pages can run in Chromium.
 
+In **Pod Programs → Display**, choose 30 or 60 FPS, 540p, 640p, 720p (default) or 1080p, the frame-rate overlay, reflections, bloom and 3D shadows. Save and restart to apply changes. Selecting 1080p allocates a 1920×1080 window at startup. Other modes use the 1280×720 window. At lower resolutions the compositor scales the active picture and Bunker uses the same viewport. Switch keeps the game's own shadow-map and light-strength controls. The HDR and colour pass, mobile upscalers, supersampling, texture-size overrides and phone-specific pacing and screen-area controls are unavailable.
+
 ## Build the standalone templates
 
 Use a prepared Bunker checkout with its submodules, generated server protobufs and Python dependencies, including Jinja2 under Python 3.11. See `docs/SWITCH.md` in Bunker for the kit and web builder steps. Keep APKs, extracted files, generated caches, credentials, release kits and emulator data outside Git. The inherited `tools/stage_sd.py` targets a different game.

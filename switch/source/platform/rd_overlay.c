@@ -1,6 +1,21 @@
 /* rd_overlay.c -- the GL-free part of rd_overlay.h. MIT (see LICENSE). */
 #include <string.h>
+#include <stdint.h>
 #include "rd_overlay.h"
+
+/* Unity can change geometry on another thread. Publish both dimensions together. */
+static uint32_t viewport_size;
+
+void rd_overlay_set_viewport(unsigned width, unsigned height) {
+  if (width && height && width <= UINT16_MAX && height <= UINT16_MAX)
+    __atomic_store_n(&viewport_size, (height << 16) | width, __ATOMIC_RELAXED);
+}
+
+rd_viewport rd_overlay_viewport(int screen_w, int screen_h) {
+  const uint32_t packed = __atomic_load_n(&viewport_size, __ATOMIC_RELAXED);
+  if (!packed) return (rd_viewport){screen_w, screen_h};
+  return (rd_viewport){(int)(packed & 0xffff), (int)(packed >> 16)};
+}
 
 int rd_overlay_rect_tris(const rd_rect *r, int n, float *out, int max) {
   if (n > max) n = max;

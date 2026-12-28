@@ -24,6 +24,7 @@
 #include <switch.h>
 #include "android_native_unity.h"
 #include "nx_pointer.h"
+#include "rd_overlay.h"
 #include "libc_shim.h"   /* RD_GAME_HOME, fopen_fake/fclose_fake (locked file IO) */
 #include "util.h"   /* debugPrintf */
 #include "config.h" /* screen_width / screen_height */
@@ -78,6 +79,7 @@ static void nx_window_set_geom(NWindow *w, u32 bw, u32 bh) {
   u32 aw = 0, ah = 0;
   nwindowGetDimensions(w, &aw, &ah);
   g_geom_bw = bw; g_geom_bh = bh;
+  rd_overlay_set_viewport(bw, bh);
   g_geom_top = (ah > bh && aw >= bw) ? ah - bh : 0;
   nwindowSetCrop(w, 0, (s32)g_geom_top, (s32)bw, (s32)(g_geom_top + bh));
   nwindowSetTransform(w, 0u);   /* identity: landscape buffer -> landscape panel */

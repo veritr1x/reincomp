@@ -30,6 +30,7 @@
 #include "config.h"
 #include "rd_il2cpp.h"
 #include "rd_platform.h"
+#include "rd_perf.h"
 #include "rd_statcache.h"
 #include "rd_patches.h"
 #include "nier_bunker_nx.h"
@@ -213,15 +214,12 @@ static void boot_read_config(void) {
   rd_fsdeny_set_analytics(config.offline_ui);          /* no Unity Analytics queue on the SD */
 }
 
-/* Render resolution (config.txt render_resolution, rd_perf.h): auto = 720p handheld /
- * 1080p docked, chosen once at boot. Touch follows it (nx_pointer scales the panel). The same
- * mode picks the *_handheld / *_docked graphics keys (rd_settings_use_mode). */
-static void boot_pick_resolution(void) {
+/* The first EGL window fixes the buffer size for this run. Reserve full HD
+ * only when selected, independently of handheld/docked graphics presets.
+ * Unity's smaller modes use a crop within the default 720p window. */
+static void boot_pick_resolution(int resolution) {
   const int docked = appletGetOperationMode() == AppletOperationMode_Console;
-  rd_pick_resolution(config.render_res, docked, &screen_width, &screen_height);
-  /* nier_nx: the game sets 1280x720 itself (Screen.SetResolution) and takes touches in that
-   * space, so the surface is that size in both modes; the console scales it when docked. */
-  screen_width = 1280; screen_height = 720;
+  rd_pick_resolution(resolution, docked, &screen_width, &screen_height);
   rd_settings_use_mode(&config, docked);                 /* *_handheld / *_docked keys */
   debugPrintf("[gfx] graphics (%s keys): anisotropic %d, bloom %d, vignette %d, MSAA %d\n",
               docked ? "docked" : "handheld", config.anisotropic_filtering, config.ge_bloom,
@@ -608,8 +606,9 @@ int main(int argc, char *argv[]) {
 
   boot_enter_game_folder();
   boot_read_config();
+  int resolution = RD_RES_720;
 #ifdef NIER_BUNKER_PATCHES
-  nier_bunker_read_display();
+  resolution = nier_bunker_read_display();
 #endif
 #ifdef NIER_STANDALONE
   if (!nx_package_start(argc > 0 ? argv[0] : NULL)) return 0;
@@ -624,7 +623,7 @@ int main(int argc, char *argv[]) {
   debugPrintf("[boot] syscalls ok\n");
   mem_log_boot();
   mem_arm_overcommit();
-  boot_pick_resolution();
+  boot_pick_resolution(resolution);
 
   check_data();
   nx_shader_cache_init(RD_GAME_HOME "/maxwell.cache");

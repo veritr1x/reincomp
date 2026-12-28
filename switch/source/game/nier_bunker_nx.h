@@ -2,9 +2,9 @@
 #ifndef NIER_BUNKER_NX_H
 #define NIER_BUNKER_NX_H
 #include "rd_game.h"
-/* Applies Bunker's patches to the loaded game library. Call once libil2cpp is mapped and
- * before the engine starts. Logs what did not apply. */
-void nier_bunker_read_display(void);
+/* Snapshot the settings once. Returns the required window height before EGL starts. */
+int nier_bunker_read_display(void);
+/* Apply after libil2cpp is mapped and before the engine starts. */
 void nier_bunker_patches_apply(void);
 void nier_bunker_init_followers(void);
 int bunker_nx_page(void *klass, void *summons, void *quests, void **result);
