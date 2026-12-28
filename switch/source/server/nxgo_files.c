@@ -25,7 +25,7 @@ typedef struct {
 _Static_assert(sizeof(LinuxStat) == 128, "linux/arm64 stat");
 typedef struct {
   char path[PATH_CAP];
-  int fd, flags;
+  int fd, flags, database;
   DIR *directory;
   long offset;
 } File;
@@ -129,6 +129,33 @@ static long fill_stat(const char *path, LinuxStat *out, int fd) {
   return 0;
 }
 
+/* The SD service allows a single writer per file. SQLite can open a
+ * second connection to its database or WAL, including while taking a
+ * read-only snapshot. A failed second write-open makes SQLite silently
+ * fall back to a read-only connection. Share only compatible, writable
+ * opens of these private files. fs_lock serializes every operation and
+ * the logical descriptors retain independent seek positions. */
+static int database_writer(const char *path, int flags) {
+  if ((flags & (3 | 128 | 512 | 1024 | 65536)) != 2 || !under(path, home)) return 0;
+  const char *name = path + strlen(home);
+  const char *suffix;
+  if (!strncmp(name, "/data/game.db", sizeof("/data/game.db") - 1))
+    suffix = name + sizeof("/data/game.db") - 1;
+  else if (!strncmp(name, "/data/auth.db", sizeof("/data/auth.db") - 1))
+    suffix = name + sizeof("/data/auth.db") - 1;
+  else return 0;
+  return !*suffix || !strcmp(suffix, "-wal") || !strcmp(suffix, "-shm");
+}
+
+static int close_file(File *file) {
+  if (file->directory) return closedir(file->directory);
+  if (file->database) {
+    for (unsigned j = 3; j < FS_MAX; ++j)
+      if (files + j != file && files[j].database && files[j].fd == file->fd) return 0;
+  }
+  return close(file->fd);
+}
+
 static long open_file(int dir, const char *name, int flags) {
   int id = 3;
   while (id < FS_MAX && files[id].path[0]) id++;
@@ -140,6 +167,15 @@ static long open_file(int dir, const char *name, int flags) {
   int oflags = (flags & 3) | (flags & 64 ? O_CREAT : 0) | (flags & 128 ? O_EXCL : 0) |
                (flags & 512 ? O_TRUNC : 0) | (flags & 1024 ? O_APPEND : 0);
   int fd = -1;
+  int database = database_writer(path, flags);
+  if (database) {
+    for (int j = 3; j < FS_MAX; ++j)
+      if (files[j].database && !strcmp(path, files[j].path)) {
+        *file = (File){ .fd = files[j].fd, .flags = flags, .database = 1 };
+        strcpy(file->path, path);
+        return id;
+      }
+  }
   DIR *directory = NULL;
   struct stat st;
   if (flags & 65536 || (!(flags & 3) && stat(path, &st) == 0 && S_ISDIR(st.st_mode))) {
@@ -149,7 +185,7 @@ static long open_file(int dir, const char *name, int flags) {
     fd = open(path, oflags, 0666);
     if (fd < 0) return error();
   }
-  *file = (File){ .fd = fd, .flags = flags, .directory = directory };
+  *file = (File){ .fd = fd, .flags = flags, .directory = directory, .database = database };
   strcpy(file->path, path);
   return id;
 }
@@ -179,6 +215,8 @@ static long directory_entries(File *file, unsigned char *out, size_t length) {
 static long data_io(File *file, void *buf, size_t size, long offset, int writing) {
   if (file->directory) return -21;
   int fd = file->fd;
+  int sequential = file->database && offset < 0;
+  if (sequential) offset = file->offset;
   off_t last = 0;
 #ifdef NXGO_TRACE
   static int io_count;
@@ -203,6 +241,7 @@ static long data_io(File *file, void *buf, size_t size, long offset, int writing
 #ifdef NXGO_TRACE
   if (trace_io) nxgo_log("I/O done fd=%d last=%ld result=%ld", fd, (long)last, r);
 #endif
+  if (sequential && r > 0) file->offset += r;
   if (offset >= 0 && lseek(fd, last, SEEK_SET) < 0) return error();
   return r;
 }
@@ -325,14 +364,16 @@ static long handle(int number, long a, long b, long c, long d, long e, long f) {
     case 56: return open_file(a, (const char *)b, c);
     case 57: /* close */
       if (!file) return -9;
-      rc = file->directory ? closedir(file->directory) : close(file->fd);
+      rc = close_file(file);
       *file = (File){0};
       return rc ? error() : 0;
     case 61:
       return file ? directory_entries(file, (unsigned char *)b, c) : -9;
     case 62: {
       if (!file || file->directory) return -9;
+      if (file->database && c == SEEK_CUR && lseek(file->fd, file->offset, SEEK_SET) < 0) return error();
       off_t at = lseek(file->fd, b, c);
+      if (file->database && at >= 0) file->offset = at;
       return at < 0 ? error() : at;
     }
     case 63: case 64: case 67: case 68: /* read/write and positioned I/O */
