@@ -490,6 +490,7 @@ static void run_main_loop(void) {
     diag_frame(frame);
 #ifdef NIER_BUNKER_PATCHES
     if (frame == 90) nier_bunker_init_followers();
+    if (frame == 91) nier_bunker_init_formatters();
 #endif
     g_frame_count++;
     android_native_update_mode();

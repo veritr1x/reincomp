@@ -7,6 +7,7 @@ int nier_bunker_read_display(void);
 /* Apply after libil2cpp is mapped and before the engine starts. */
 void nier_bunker_patches_apply(void);
 void nier_bunker_init_followers(void);
+void nier_bunker_init_formatters(void);
 int bunker_nx_page(void *klass, void *summons, void *quests, void **result);
 int bunker_nx_indicators(void *type, void **result);
 int bunker_nx_controls(const char *name, void *type, void **result);

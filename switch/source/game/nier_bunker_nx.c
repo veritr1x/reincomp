@@ -120,6 +120,27 @@ void nier_bunker_init_followers(void) {
   }
 }
 
+/* The first wave save builds two type-to-formatter tables. Ask the VM to
+ * initialize them on Unity's main thread while the game is still starting.
+ * The class names are the same in both editions. No battle, resolver
+ * options, snapshot or save objects are needed to build these tables. */
+void nier_bunker_init_formatters(void) {
+  static const struct { const char *assembly, *ns, *name; } tables[] = {
+    { "MessagePack", "MessagePack.Unity", "UnityResolveryResolverGetFormatterHelper" },
+    { "Assembly-CSharp", "Dark.Game.TurnBattle.Resolvers", "BattleProgressBinaryResolverGetFormatterHelper" },
+  };
+  void (*init)(void *) = bunker_nx_dlsym(&il2cpp_mod, "il2cpp_runtime_class_init");
+  if (!init || !g_il2cpp.class_get_method_from_name) return;
+  for (unsigned i = 0; i < sizeof tables / sizeof tables[0]; ++i) {
+    uint64_t start = rd_now_ns();
+    void *klass = rd_il2cpp_class(&g_il2cpp, tables[i].assembly, tables[i].ns, tables[i].name);
+    if (!klass || !g_il2cpp.class_get_method_from_name(klass, ".cctor", 0)) continue;
+    init(klass);
+    debugPrintf("[battle] prepared %s in %llu ms\n", tables[i].name,
+                (unsigned long long)((rd_now_ns() - start) / RD_NS_PER_MS));
+  }
+}
+
 /* A global FindObjectsOfType for a script walks thousands of unrelated
  * behaviours. Unity already groups the live pages below window_system,
  * including Mama's notices. Look there at the original poll rate so taps
