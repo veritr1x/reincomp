@@ -1,8 +1,8 @@
 {
   "bunker": {
     "repository": "https://github.com/veritr1x/bunker",
-    "release": "v2.14.0",
-    "commit": "133fd54f40df5436454cfcc4606ce29244e69cf6",
+    "release": "v2.15.1",
+    "commit": "b62f03dc858f1e77526b0bf955eae66419bb9236",
     "browserKit": {
       "file": "bunker-windows-browser-2.14.0-reincomp-1.13.0.zip",
       "sha256": "ca3b1074db05fba2ddf0de5dbecec05e078badb829985c8039f978f378bc127b"

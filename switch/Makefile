@@ -80,7 +80,10 @@ LAYERS += server
 TARGET := Bunker$(if $(filter jp,$(REGION)),JP,Global)$(if $(EMU),-emu)
 APP_TITLE := Bunker $(if $(filter jp,$(REGION)),JP,Global)
 APP_AUTHOR := re[in]comp
-APP_VERSION := 1.0.0
+APP_VERSION := $(strip $(file <$(PYTHON_PREFIX)/rom/player.txt))
+ifeq ($(APP_VERSION),)
+$(error Prepare the Switch web package with tools/pods/pack.py before building)
+endif
 BUILD := build-$(TARGET)
 SERVER_OBJECT := nxgo_image.o nx_pods_module.o
 PODS_LIBS := $(addprefix $(PYTHON_PREFIX)/lib/lib,python3.11.a podsnative.a ssl.a crypto.a) -lexpat -llzma -lbz2 -llz4
@@ -238,8 +241,10 @@ nx_pods_module.o: $(TOPDIR)/tools/pods/module.c
 	$(CC) -MMD -MP -MF $(@:.o=.d) $(CFLAGS) -c $< -o $@
 $(OUTPUT).elf: $(filter %.a,$(PODS_LIBS))
 NROFLAGS += --romfsdir=$(PYTHON_PREFIX)/rom
+$(OUTPUT).nacp: $(PYTHON_PREFIX)/rom/player.txt
 $(OUTPUT).nro: $(PYTHON_PREFIX)/rom/packages.bin $(PYTHON_PREFIX)/rom/stdlib.zip \
-               $(PYTHON_PREFIX)/rom/$(REGION).gles $(PYTHON_PREFIX)/rom/web.zip
+               $(PYTHON_PREFIX)/rom/$(REGION).gles $(PYTHON_PREFIX)/rom/web.zip \
+               $(PYTHON_PREFIX)/rom/bunker.txt $(PYTHON_PREFIX)/rom/player.txt
 nxgo_image.o: $(BUNKER_SERVER) $(TOPDIR)/source/server/nxgo_image.S
 	$(CC) $(ASFLAGS) -x assembler-with-cpp -DNXGO_SERVER='"$<"' -c $(TOPDIR)/source/server/nxgo_image.S -o $@
 endif

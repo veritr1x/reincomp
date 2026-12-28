@@ -5,6 +5,8 @@ above the dated sections it holds.
 
 ## Unreleased
 
+This build includes [Bunker 2.15.1](https://github.com/veritr1x/bunker/releases/tag/v2.15.1). The web builder supports Android, iPhone/iPad/Mac, Windows, Linux and Switch.
+
 ### Switch homebrew
 
 - Added an experimental [Switch player](switch/README.md) for Global and Japanese game files. Pair the NRO with the extracted assets from the same edition. Each edition keeps its own saves.
@@ -21,6 +23,11 @@ above the dated sections it holds.
 ### Battles
 
 - Applied the desktop battle loading and result-screen fixes to the Japanese edition. Both editions now prepare the snapshot formatters during loading.
+
+### Events and summons
+
+- In both editions, Abyssal and Divine characters are limited-time again. Their side weapons stay in the general pool. Characters you already own are unaffected.
+- On the six paid Abyssal multi-step summons, the tenth draw of Step 1 guarantees an Abyssal character. On Steps 2 through 4, every 4★ is featured. The Rates page shows each step separately.
 - Restored regional event presets and updated the notice pack for Japanese home cards, Anecdotes and the New Year's Grab Bag.
 
 ### Game files

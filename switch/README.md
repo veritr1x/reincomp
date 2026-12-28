@@ -41,7 +41,7 @@ bash tools/build_switch_python.sh
 "$bunker/.venv/bin/python" tools/pods/pack.py "$bunker" /py/rom
 cd "$bunker/server"
 # Put the project and native dependency notices in "$out/licenses" as UTF-8 .txt files.
-python3 "$source/switch/tools/build_bunker_server.py" --version 2.14.0 \
+python3 "$source/switch/tools/build_bunker_server.py" --version "$(cat "$bunker/VERSION")" \
     --extra-licenses "$out/licenses" \
     --write-licenses "$out/THIRD-PARTY.txt" "$out/bunker.elf"
 cd "$source/switch"
