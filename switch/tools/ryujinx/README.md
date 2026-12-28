@@ -22,7 +22,7 @@ python -m playwright install chromium
 ./switch/tools/ryujinx/launch.ps1 -Root E:/local/standalone -Edition JP -Executable E:/local/Ryujinx-nx/Ryujinx.exe
 ```
 
-The launcher passes the profile path explicitly, separates Global and JP code and shader caches, and keeps a lock until the emulator exits. It checks for the NRO and local asset list before launch. Pass `-Runtime` to use a private .NET 10 installation. Pass `-BrowserPython` to select the Python executable with Playwright. The default `-BrowserScript` resolves to `switch/tools/bunker_view.py`, which also needs `pods/launcher.py` alongside it. The launcher passes `--audio-volume 0` and mutes Chromium. Keep the launcher open until the game closes. Each launch replaces the previous edition's host logs. These local diagnostic files may contain game data. Keep them private.
+The launcher passes the profile path explicitly, separates Global and JP code and shader caches, and keeps a lock until the emulator exits. It checks for the NRO and local asset list before launch. Pass `-Runtime` to use a private .NET 10 installation. Pass `-BrowserPython` to select the Python executable with Playwright. The default `-BrowserScript` resolves to `switch/tools/bunker_view.py`, which also needs `pods/launcher.py` alongside it. The launcher passes `--audio-volume 0`, selects the [SDL dummy driver](https://github.com/libsdl-org/SDL/blob/main/src/audio/dummy/SDL_dummyaudio.c) for the emulator process and mutes Chromium. It leaves system audio alone. Keep the launcher open until the game closes. Each launch replaces the previous edition's host logs. These local diagnostic files may contain game data. Keep them private.
 
 On a Ryzen 7 7800X3D with SMT and all 16 logical processors available, `-Pin7800X3D` places the main game, worker, renderer, graphics and clock threads on separate physical cores and requests high priority for this process. It uses the thread names and first frame 120 marker recorded by the emulator NRO with default logging. Omit the flag to use the OS scheduler. It has no effect on other processor models.
 
@@ -32,6 +32,7 @@ For a manual launch, also start `python switch/tools/bunker_view.py --resident -
 
 ```powershell
 $root = "E:/local/jp"
+$env:SDL_AUDIO_DRIVER = "dummy"
 $env:NX_EXIT_ON_GUEST_END = "1"
 $env:NX_PROFILE_ROOT = "$root/code-profile"
 $env:NX_SHADER_DIRECTORY = "$root/shaders"

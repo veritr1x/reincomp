@@ -129,9 +129,17 @@ try {
     $previous = Get-Item -LiteralPath "$game\debug.log" -ErrorAction SilentlyContinue
     $offset = if ($previous) { $previous.Length } else { 0 }
     $window = if ($env:NX_OFFSCREEN -eq '1') { 'Hidden' } else { 'Normal' }
-    $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -ArgumentList $flags `
-        -WindowStyle $window -PassThru -RedirectStandardOutput "$Root\$Edition.log" `
-        -RedirectStandardError "$Root\$Edition-error.log"
+    # Keep playback timing while the headless emulator has no sound output.
+    # The calling shell and other SDL applications keep their audio settings.
+    $audioDriver = $env:SDL_AUDIO_DRIVER
+    try {
+        $env:SDL_AUDIO_DRIVER = 'dummy'
+        $app = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -ArgumentList $flags `
+            -WindowStyle $window -PassThru -RedirectStandardOutput "$Root\$Edition.log" `
+            -RedirectStandardError "$Root\$Edition-error.log"
+    } finally {
+        $env:SDL_AUDIO_DRIVER = $audioDriver
+    }
     Write-Output "Launched $Edition with process ID $($app.Id)"
     if ($Pin7800X3D) {
         try { Set-GuestThreadPlacement $app $offset }
