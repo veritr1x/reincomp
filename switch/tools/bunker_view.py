@@ -42,6 +42,34 @@ INPUT_ONLY = 0x100
 END = 0xFFFFFFFF
 OVERVIEW = IN_GAME
 
+# A system select popup lives outside Chromium's page screencast. Ask the
+# browser to paint its native picker in the page's top layer. Keep the real
+# form elements, Bunker's arrow and all existing event handlers intact.
+STREAM_PICKERS = """
+if (CSS.supports("appearance: base-select")) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+        @layer screencast {
+            select:not([multiple]):is(:not([size]),[size="0"],[size="1"]),
+            select:not([multiple]):is(:not([size]),[size="0"],[size="1"])::picker(select) {
+                appearance: base-select !important;
+            }
+        }
+        :root[data-design] select::picker-icon { display: none }
+        :root[data-design] select::picker(select) {
+            background: var(--sheet);
+            border: 1px solid var(--line);
+        }
+        :root[data-design] select:open option { min-height: 36px; padding-inline: 10px }
+        :root[data-design] select:open option:enabled:is(:focus, :hover) {
+            background: var(--ink);
+            color: var(--sheet);
+        }
+    `);
+    document.adoptedStyleSheets.push(sheet);
+}
+"""
+
 
 @dataclass
 class Overview:
@@ -180,6 +208,7 @@ class WebView:
             self.context.route("**/*", self.route)
             self.page = self.context.new_page()
             self.page.set_default_timeout(6000)
+            self.page.add_init_script(STREAM_PICKERS)
             self.page.add_init_script("""document.addEventListener("click", event => {
                 const link = event.target.closest?.("a[target=_blank]");
                 if (link) link.target = "_self";

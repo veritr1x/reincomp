@@ -15,6 +15,47 @@ import bunker_view as view
 from pods.launcher import HOME, Launcher
 
 
+class ScreencastTests(unittest.TestCase):
+    def test_select_in_page(self):
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            self.skipTest("Playwright is optional for console builds")
+        with sync_playwright() as driver:
+            try:
+                browser = driver.chromium.launch(args=["--mute-audio"])
+            except Error as error:
+                if "Executable doesn't exist" in str(error):
+                    self.skipTest("Chromium is not installed")
+                raise
+            try:
+                page = browser.new_page()
+                page.add_init_script(view.STREAM_PICKERS)
+                page.route("**/*", lambda request: request.fulfill(content_type="text/html", body="""
+                    <html data-design="test"><style>
+                    :root[data-design] body select:not([multiple]):not([size]) {
+                        appearance: none !important;
+                    }
+                    </style><form>
+                      <select name="resolution" onchange="this.form.dataset.saved = this.value">
+                       <option value="540">540p</option><option value="640">640p</option>
+                      </select>
+                      <select multiple></select><select size="4"></select>
+                    </form></html>
+                """))
+                page.goto("http://127.0.0.1/display")
+                self.assertEqual(page.locator("select").evaluate_all(
+                    "els => els.map(e => getComputedStyle(e).appearance)"),
+                    ["base-select", "auto", "auto"])
+                page.locator("[name=resolution]").click()
+                option = page.locator("option[value='640']")
+                self.assertTrue(option.is_visible())
+                option.click(timeout=2000)
+                self.assertEqual(page.locator("form").get_attribute("data-saved"), "640")
+            finally:
+                browser.close()
+
+
 class LauncherTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
