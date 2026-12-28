@@ -12,6 +12,11 @@ int rd_log_urgent(const char *line) {
 int rd_log_wanted(int level, const char *line) {
   if (!line) return 0;
   if (level != RD_LOG_MINIMAL) return 1;
+#ifdef NIER_EMU
+  /* The optional local launcher reads just the guest thread names and
+   * this one readiness marker. Keep full debug logging opt-in. */
+  if (starts(line, "[thread] ") || starts(line, "[boot] frame 120 rendered")) return 1;
+#endif
   return rd_log_urgent(line) ||
          starts(line, RD_LOG_TAG_BANNER) ||
          starts(line, "[package]") || starts(line, "[server-nx]") || starts(line, "[fatal]") ||
