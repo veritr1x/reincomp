@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"github.com/go-webengine/engine"
+	"image"
 	"io"
 	"net/http"
 	"net/url"
@@ -44,9 +47,27 @@ func showGamePage(id uint32, raw []byte) {
 	if err != nil || len(body) == 0 || len(body) >= 1<<20 {
 		return
 	}
-	const style = "<style>html,body{margin:0;background:#141310;color:#e9e0c3;font:32px sans-serif}body{padding:50px 60px}h1{font-size:44px;border-bottom:2px solid #b3a783;padding-bottom:18px}</style>"
-	p, err := renderHTML(style+string(body), true)
-	if err == nil {
-		result = p.frame
+
+	result = renderNotice(body)
+}
+
+func renderNotice(body []byte) []byte {
+	const source = "http://bunker.local/notice"
+	renderer := engine.New()
+	renderer.DisableJS = true
+	renderer.Fetcher = func(_ context.Context, u string) ([]byte, string, error) {
+		if u != source {
+			return nil, "", errors.New("unexpected subresource")
+		}
+		return body, "text/html", nil
 	}
+	im, _, err := renderer.Render(context.Background(), source, image.Rect(0, 0, screenW, screenH))
+	if err != nil {
+		return nil
+	}
+	frame := make([]byte, 4*screenW*screenH)
+	for y := 0; y < min(screenH, im.Rect.Dy()); y++ {
+		copy(frame[y*screenW*4:(y+1)*screenW*4], im.Pix[y*im.Stride:y*im.Stride+min(screenW, im.Rect.Dx())*4])
+	}
+	return frame
 }

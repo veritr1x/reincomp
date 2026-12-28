@@ -80,11 +80,20 @@ void scene_output_before_screen(GLuint previous) { (void)previous; }
 void scene_output_capture(GLuint framebuffer, int width, int height) { (void)framebuffer; (void)width; (void)height; }
 void scene_output_present(EGLDisplay display, EGLSurface surface, GLuint unscaled) { (void)display; (void)surface; (void)unscaled; }
 
-const char *bunker_nx_apply(const char *folder, int fps, int size, int effects_off);   /* display_patch.c's tail */
+#include "nier_bunker_settings.h"
+static NierDisplay display;
+const char *bunker_nx_apply(const char *folder, const NierDisplay *settings);
+
+void nier_bunker_read_display(void) {
+  FILE *file = fopen(NIER_BUNKER_FOLDER "/display.conf", "r");
+  display = nier_read_display(file, config.high_frame_rate);
+  if (file) fclose(file);
+  config.high_frame_rate = display.fps > 30;
+}
 
 void nier_bunker_patches_apply(void) {
   debug_log_flush();
-  const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, config.high_frame_rate ? 60 : 0, 0, 0);
+  const char *result = bunker_nx_apply(NIER_BUNKER_FOLDER, &display);
   debugPrintf("[bunker] game patches: %s (%s frames a second)\n", result && result[0] ? result : "applied",
               config.high_frame_rate ? "60" : "30");
 }

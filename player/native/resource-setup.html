@@ -71,7 +71,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <div class="update-line"><span id="installed-version"></span><a id="release-notes" target="_blank" rel="noopener">{{ t('launcher.main.whats_new') }} ›</a></div>
 <div class="update-actions"><button class="solid" id="install-update" hidden disabled>Update and restart</button><a class="solid" id="update-builder" target="_blank" rel="noopener">Build this release</a>
 <button class="outline" id="later" autofocus>{{ t('launcher.main.later') }}</button><button class="outline" id="skip">{{ t('launcher.main.skip') }}</button></div></div></div></dialog>
-<iframe id="update-worker" title="{{ 'Linux' if linux else 'Windows' }} update" hidden referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
+<iframe id="update-worker" title="{{ platform|default('Linux' if linux else 'Windows') }} update" hidden referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
 <dialog id="options" aria-label="{{ t('launcher.main.options') }}"><div class="panel"><div class="scroll">
 {# Older Bunker runtimes have neither this catalogue entry nor the shared renderer. #}
 {% set design_label = t('launcher.menu.new_design', default='') %}
@@ -91,7 +91,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 {{ option('import-master','launcher.menu.import_master') }}{{ option('export-save','launcher.menu.export_save') }}{{ option('import-save','launcher.menu.import_save') }}
 {{ heading('launcher.menu.support') }}{{ option('show-log','launcher.menu.log') }}<a id="export-log" class="option" href="logs.zip" download>{{ t('launcher.menu.export_log') }} (.zip)</a>
 {{ option('auto-deploy','launcher.menu.auto_deploy_on') }}{{ option('display-theme','launcher.display.title') }}{{ option('updates','launcher.menu.updates_on') }}{{ option('check-updates','launcher.menu.check_updates') }}
-<button class="option" id="auto-install" hidden></button><button class="option" id="managed-updates" disabled hidden>RecompLauncher keeps this up to date</button>
+<button class="option" id="auto-install" hidden></button><button class="option" id="managed-updates" disabled hidden>{{ managed_updates|default('RecompLauncher keeps this up to date') }}</button>
 <a class="option" href="/display" data-program aria-disabled="true">{{ t('launcher.menu.app_settings') }}</a>
 <button class="option" data-dialog="help-dialog">{{ t('launcher.menu.help') }}</button><button class="option" data-dialog="about-dialog">{{ t('launcher.menu.about') }}</button>
 </div>
@@ -169,7 +169,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <dialog id="info-dialog" aria-labelledby="info-title"><div class="panel"><div class="scroll"><h2 id="info-title"></h2><p id="info-text"></p>{{ close_button() }}</div></div></dialog>
 <dialog id="log-dialog"><div class="panel"><div class="scroll"><h2>{{ t('launcher.menu.log') }}</h2><pre></pre>{{ close_button() }}</div></div></dialog>
 <dialog id="help-dialog"><div class="panel"><div class="scroll"><h2>{{ t("launcher.menu.help") }}</h2><p>{{ t("launcher.help.server") }}</p><p>Press Ctrl+B, Xbox View (Select/Back), or PlayStation Options during play to open the Bunker launcher. Press it again to return to the game.</p><a href="https://github.com/veritr1x/bunker#readme" target="_blank" rel="noopener">{{ t("launcher.menu.help") }}</a> {{ close_button() }}</div></div></dialog>
-<dialog id="about-dialog"><div class="panel"><div class="scroll"><h2>re[in]comp {{ reincomp }}</h2><p>Bunker {{ version }} · {{ 'Linux' if linux else 'Windows' }}</p><p>{{ t("launcher.about.created",author="veritr1x",site="github.com/veritr1x/bunker") }}</p>
+<dialog id="about-dialog"><div class="panel"><div class="scroll"><h2>re[in]comp {{ reincomp }}</h2><p>Bunker {{ version }} · {{ platform|default('Linux' if linux else 'Windows') }}</p><p>{{ t("launcher.about.created",author="veritr1x",site="github.com/veritr1x/bunker") }}</p>
 <h3>{{ t("launcher.about.credits") }}</h3>{% for name in ["credit_lunar_tear","credit_lunar_scripts","credit_lunar_base","credit_patcher","credit_threejs"] %}<p>{{ t("launcher.about."+name) }}</p>{% endfor %}<p>{{ t("launcher.about.disclaimer") }}</p>{{ close_button() }}</div></div></dialog>
 <script>
 const el=id=>document.getElementById(id);
@@ -217,7 +217,7 @@ function syncOverview(target=overview){
   if(target===overview&&!loaded)return;
   const canEdit=programLinks[0].getAttribute('aria-disabled')==='false';
   const status={
-    desktop:true,covered:hostCovered,ready:filesReady,platform:"{{ 'Linux' if linux else 'Windows' }}",inGame,
+    desktop:true,covered:hostCovered,ready:filesReady,platform:"{{ platform|default('Linux' if linux else 'Windows') }}",inGame,
     busy:serviceBusy||starting,play:starting?words['chip.starting']:'',
     dark:document.documentElement.dataset.theme==='dark',canPlay:!el('deploy').disabled,
     canChoose:!el('choose').hidden&&!el('choose').disabled,canEdit,canArchive:canEdit,

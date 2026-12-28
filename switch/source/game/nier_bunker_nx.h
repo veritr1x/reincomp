@@ -4,6 +4,7 @@
 #include "rd_game.h"
 /* Applies Bunker's patches to the loaded game library. Call once libil2cpp is mapped and
  * before the engine starts. Logs what did not apply. */
+void nier_bunker_read_display(void);
 void nier_bunker_patches_apply(void);
 void nier_bunker_init_followers(void);
 int bunker_nx_page(void *klass, void *summons, void *quests, void **result);

@@ -7,7 +7,6 @@ affects just this invocation. No changes to GOROOT or Bunker are necessary.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 from pathlib import Path
@@ -29,22 +28,7 @@ ASM = ("runtime/sys_linux_arm64.s",
        "syscall/asm_linux_arm64.s", "internal/runtime/syscall/linux/asm_linux_arm64.s")
 
 
-def compass(markup: str) -> str:
-    """Inline Bunker's cross-SVG symbol references for the small renderer."""
-    def symbol(name: str) -> str:
-        match = re.search(r'<symbol id="' + name + r'"[^>]*>(.*?)</symbol>', markup, re.DOTALL)
-        if not match:
-            raise RuntimeError(f"Check Bunker's {name} symbol")
-        return match.group(1)
-
-    emblem = '<g transform="translate(100 110) scale(2)">' + symbol("emblem") + "</g>"
-    dial = re.sub(r'<use href="#emblem"[^>]*/>', lambda _: emblem, symbol("compass"))
-    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" '
-           'stroke="#898470" stroke-width="2.4" fill="none">' + symbol("orbit") + dial + '</svg>')
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.replace("currentColor", "#898470").encode()).decode()
-
-
-def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> Path:
+def overlay(root: Path, work: Path, test_only: bool = False) -> Path:
     paths = {}
 
     def put(source: Path, text: str) -> None:
@@ -117,14 +101,8 @@ def overlay(root: Path, work: Path, programs: Path, test_only: bool = False) -> 
         if test_only or not source.name.endswith("_test.go"):
             paths[str(cmd / ("switch_" + source.name))] = str(source)
     web = work / "web.go"
-    web.write_text("package main\nconst homeCSS = " +
-                   json.dumps((src / "home.css").read_text(encoding="utf-8"), ensure_ascii=False) +
-                   "\nconst compassArt = " + json.dumps(compass((overview / "home.html").read_text(encoding="utf-8"))) +
-                   "\nconst panelCSS = " +
-                   json.dumps((src / "panel.css").read_text(encoding="utf-8"), ensure_ascii=False) +
-                   "\nconst podHTML = " + json.dumps(programs.read_text(encoding="utf-8"), ensure_ascii=False) + "\n",
-                   encoding="utf-8")
-    paths[str(cmd / "switch_web.go")] = str(web)
+    web.write_text("package main\n", encoding="utf-8")
+    paths[str(cmd / "switch_notices.go")] = str(web)
     config = work / "overlay.json"
     config.write_text(json.dumps({"Replace": paths}), encoding="utf-8")
     return config
@@ -156,7 +134,7 @@ def collect_licenses(root: Path, env: dict[str, str], mod: Path, config: Path,
     """Collect the dependencies of the actual non-networked ARM64 binary."""
     rows = subprocess.check_output(
         ["go", "list", "-deps", "-buildvcs=false", "-mod=mod", "-modfile", str(mod),
-         "-tags=webengine_nonet", "-overlay", str(config), "-f",
+         "-tags=webengine_nonet,webengine_nojs", "-overlay", str(config), "-f",
          "{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}",
          "./cmd/bunker-server"], env=env, text=True)
     docs = ["Bunker for Nintendo Switch\nOpen-source licenses and notices"]
@@ -196,7 +174,6 @@ def main() -> None:
     ap.add_argument("output", type=Path, nargs="?")
     ap.add_argument("--test-only", action="store_true", help="run the browser tests on the build host")
     ap.add_argument("--version", required=True)
-    ap.add_argument("--programs", type=Path, required=True, help="HTML produced by prepare_browser.py")
     ap.add_argument("--extra-licenses", type=Path, help="additional native and project notices as UTF-8 .txt files")
     ap.add_argument("--write-licenses", type=Path, help="also export the embedded license text here")
     args = ap.parse_args()
@@ -208,7 +185,7 @@ def main() -> None:
     env = dict(os.environ, GOOS="linux", GOARCH="arm64", CGO_ENABLED="0")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        config = overlay(root, work, args.programs, args.test_only)
+        config = overlay(root, work, args.test_only)
         mod = work / "switch.mod"
         mod.write_text(Path("go.mod").read_text(encoding="utf-8").replace("go 1.25.8", "go 1.27.5") +
                        "\nrequire github.com/go-webengine/engine v0.55.13\n", encoding="utf-8")
@@ -221,13 +198,13 @@ def main() -> None:
         with (work / "web.go").open("a", encoding="utf-8") as web:
             web.write("const embeddedLicenses = " + json.dumps(notices, ensure_ascii=False) + "\n")
         if args.test_only:
-            subprocess.run(["go", "test", "-v", "-buildvcs=false", "-tags=webengine_nonet",
+            subprocess.run(["go", "test", "-v", "-buildvcs=false", "-tags=webengine_nonet,webengine_nojs",
                             "-mod=mod", "-modfile", str(mod), "-overlay", str(config),
                             "./cmd/bunker-server"], check=True)
             return
         flags = "-s -w -X lunar-tear/server/internal/bunkerversion.Version=" + args.version
         subprocess.run(["go", "build", "-buildvcs=false", "-buildmode=pie", "-trimpath",
-                        "-mod=mod", "-modfile", str(mod), "-tags=webengine_nonet",
+                        "-mod=mod", "-modfile", str(mod), "-tags=webengine_nonet,webengine_nojs",
                         "-overlay", str(config), "-ldflags", flags, "-o", str(work / "server"),
                         "./cmd/bunker-server"], env=env, check=True)
         image = (work / "server").read_bytes()

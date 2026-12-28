@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include "nx_package.h"
 #include "nxgo.h"
+#include "nx_pods.h"
 #include "nx_assets.h"
 #include "nx_net.h"
 #include "rd_game.h"
@@ -226,7 +227,7 @@ static void install(void) {
     if (!receipt || fputs(stamp, receipt) < 0 || fclose(receipt))
       fail("Could not save install information.");
   }
-  romfsExit();
+  /* The web application continues to serve the packaged files from RomFS. */
 }
 
 /* Both 3.7.1 releases use the same Octo format marker. Without it a new
@@ -262,7 +263,14 @@ int nx_package_start(const char *program) {
   int first = !exists(RD_GAME_HOME "/data/game.db", 0);
   if (!nxgo_start(RD_GAME_HOME, assets, RD_BUNKER_OFFSET)) fail("Could not start Bunker.");
   started = 1;
-  for (unsigned i = 0; !nxgo_status(); ++i) {
+  /* Populate the same master tables and localized names as the other
+   * players while the server installs. Keep this work out of gameplay. */
+#ifdef NIER_EMU
+  remove(RD_GAME_HOME "/bunker-site.json");
+#endif
+  if (!nx_pods_start()) nx_pods_preparing(-1);
+  for (unsigned i = 0; nxgo_status() >= 0 && (!nxgo_status() ||
+       (nx_pods_state() >= 0 && nx_pods_state() < 3)); ++i) {
     if (!appletMainLoop()) {
       nx_package_stop();
       consoleExit(NULL);
@@ -270,14 +278,17 @@ int nx_package_start(const char *program) {
     }
     if (i % 10 == 0) {
       char message[128];
-      snprintf(message, sizeof message, "%s  %um %02us",
-               first ? "Building local game data. This can take several minutes." : "Starting local Bunker...",
-               i / 600, (i / 10) % 60);
+      const char *what = first ? "Building local game data. This can take several minutes." :
+                                 "Starting local Bunker...";
+      if (nx_pods_state() == 1) what = "Preparing Pod Programs game data...";
+      if (nx_pods_state() == 2) what = "Preparing item and character names...";
+      snprintf(message, sizeof message, "%s  %um %02us", what, i / 600, (i / 10) % 60);
       progress(message);
     }
     svcSleepThread(100000000);
   }
   if (nxgo_status() < 0) fail("Bunker stopped. Check the master data and free SD space.");
+  if (nx_pods_state() < 0) debugPrintf("[package] Bunker web app failed to start\n");
   progress("Starting the game...");
   consoleExit(NULL);
   return 1;
@@ -286,6 +297,11 @@ int nx_package_start(const char *program) {
 void nx_package_stop(void) {
   if (!started) return;
   started = 0;
+  nx_pods_stop();
+  nx_pods_close();
+#ifdef NIER_EMU
+  remove(RD_GAME_HOME "/bunker-site.json");
+#endif
   nxgo_stop();
   for (int i = 0; i < 100 && nxgo_status() >= 0; ++i) svcSleepThread(50000000);
   debug_log_flush();

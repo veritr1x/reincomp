@@ -1,0 +1,169 @@
+"""Package Bunker's prepared Python application, dependencies and unmodified web assets.
+
+Run using Bunker's pinned Python environment. The Switch has no writable Python
+import path, package installer or system site directory. Compile only the
+application and the packages selected below. Leave scripts, forms, fonts and
+stylesheets in their original locations for the normal static-file handler.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import marshal
+import shutil
+import sys
+import sysconfig
+import zipfile
+import zlib
+from pathlib import Path
+
+PACKAGES = (
+    "anyio", "click", "fastapi", "h11", "idna", "jinja2", "markupsafe", "msgpack",
+    "multipart", "pydantic", "python_multipart", "starlette", "typing_extensions.py", "uvicorn",
+    "Crypto/__init__.py", "Crypto/Util/__init__.py", "Crypto/Util/py3compat.py", "Crypto/Util/Padding.py",
+)
+SKIP = {"__pycache__", ".git", ".pytest_cache", "tests", "test"}
+HERE = Path(__file__).resolve().parent
+
+
+def package_notices(bunker: Path, dest: Path) -> None:
+    dest.mkdir(exist_ok=True)
+    shutil.copyfile(bunker / "LICENSE", dest / "Bunker.txt")
+    for name in ("anyio", "click", "fastapi", "h11", "idna", "jinja2", "markupsafe", "msgpack",
+                 "pydantic", "python-multipart", "starlette", "typing_extensions", "uvicorn", "pycryptodome"):
+        dist = importlib.metadata.distribution(name)
+        notices = [item for item in dist.files or () if
+                   item.name.lower().startswith(("license", "licence", "copying", "notice"))]
+        if not notices:
+            raise FileNotFoundError(f"Missing license for {name} {dist.version}")
+        for item in notices:
+            shutil.copyfile(item.locate(), dest / f"{name}-{item.name}")
+
+
+def compile_templates(app: Path, target: Path) -> None:
+    """Use the same loaders, autoescaping, gettext helpers and filters as the app.
+
+    Jinja verifies each source checksum and interpreter version before loading
+    a template. Its shared cache also keys by *target* filename, including
+    the Switch's device prefix. No compiled template comes from the SD card.
+    """
+    sys.path.insert(0, str(app.resolve()))
+    try:
+        import bunker_text
+        from jinja2.bccache import Bucket
+        from pod_template_cache import archive_templates
+        from starlette.templating import Jinja2Templates
+
+        bunker_text.install_everywhere()
+        bunker_text.keep_compiled(target / "pods-templates")
+        for base, group in (("lunar_base/web/templates", "calendar-templates"),
+                            ("archive/templates", "archive-templates"),
+                            ("external_mods", None)):
+            source_dir = app / base
+            archive = group == "archive-templates"
+            env = (archive_templates(source_dir) if archive else Jinja2Templates(directory=str(source_dir))).env
+            cache = env.bytecode_cache
+            if group:
+                (target / group).mkdir(parents=True, exist_ok=True)
+            extensions = ["html", "js"] if base == "lunar_base/web/templates" else ["html"]
+            for name in sorted(env.list_templates(extensions=extensions)):
+                source = env.loader.get_source(env, name)[0]
+                filename = f"romfs:/app/{base}/{name}"
+                bucket = cache.get_bucket(env, name, filename, source)
+                bucket.code = env.compile(source, name=name, filename=filename)
+                if not archive:
+                    cache.set_bucket(bucket)
+                    if not cache._file(bucket).is_file():
+                        raise RuntimeError(f"Cannot package compiled {name}")
+                if group and (archive or name.startswith("calendar_") or name in
+                              ("base.html", "_info.html", "_calendar_update_choice.html")):
+                    # Bunker's lazy Calendar and Archive loaders key by name.
+                    portable = Bucket(env, cache.get_cache_key(name), bucket.checksum)
+                    portable.code = bucket.code
+                    with (target / group / f"__jinja2_{portable.key}.cache").open("wb") as f:
+                        portable.write_bytecode(f)
+    finally:
+        sys.path.pop(0)
+
+
+def compile_package(bunker: Path, output: Path) -> None:
+    if sys.version_info[:2] != (3, 11):
+        raise RuntimeError("Build Pod Programs with Python 3.11.")
+    app = bunker / "app"
+    site = Path(sysconfig.get_path("purelib"))
+    native = HERE.parents[2] / "player/native"
+    if not (app / "lunar_base/web/templates/base.html").is_file():
+        raise RuntimeError("Prepare Bunker's application with scripts/prepare.py first.")
+    output.mkdir(parents=True, exist_ok=True)
+    code = {}
+
+    def add(name, src):
+        part = name.removesuffix(".py")
+        mod = part.removesuffix("/__init__").replace("/", ".")
+        if mod == "uvicorn":
+            # Embed the HTTP server, excluding its CLI and multiprocessing
+            # supervisor. libnx cannot spawn child processes.
+            src = src.replace(b"from uvicorn.main import Server, main, run", b"from uvicorn.server import Server")
+            src = src.replace(b'["main", "run", "Config", "Server"]', b'["Config", "Server"]')
+        source = "romfs:/app/" + name
+        if mod in code:
+            raise RuntimeError(f"Duplicate module {mod}")
+        blob = marshal.dumps(compile(src, source, "exec", dont_inherit=True))
+        code[mod] = (source, zlib.compress(blob, 6))
+
+    for package in PACKAGES:
+        root = site / package
+        if not root.exists():
+            raise FileNotFoundError(root)
+        for file in sorted(root.rglob("*.py")) if root.is_dir() else (root,):
+            if not SKIP.intersection(file.relative_to(site).parts):
+                add(file.relative_to(site).as_posix(), file.read_bytes())
+
+    # Native libraries are static on Horizon. Import their linked extension
+    # modules instead of looking for loadable Linux or Windows libraries.
+    add("mmap.py", (HERE / "readonly_map.py").read_bytes())
+    add("lz4/__init__.py", "")
+    add("lz4/block.py", "from _block import compress, decompress, LZ4BlockError")
+    add("Crypto/Cipher/__init__.py", "")
+    add("Crypto/Cipher/AES.py", (HERE / "cipher.py").read_bytes())
+    for file in sorted(app.rglob("*")):
+        rel = file.relative_to(app)
+        if SKIP.intersection(rel.parts) or not file.is_file():
+            continue
+        if file.suffix == ".py":
+            add(rel.as_posix(), file.read_bytes())
+        elif file.name == "LICENSE" or file.suffix in (".woff2", ".html", ".css", ".js", ".json", ".png", ".jpg", ".z", ".txt"):
+            dst = output / "app" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, dst)
+    package_notices(bunker, output / "licenses")
+    compile_templates(app, output / "app")
+    for src, name in ((bunker / "VERSION", "bunker.txt"), (native.parents[1] / "launcher/VERSION", "player.txt")):
+        (output / name).write_text(src.read_text(encoding="utf-8").splitlines()[0], encoding="utf-8")
+    # Input slots for Bunker's buildSwitchNro. A filled NRO cannot be reused
+    # as a template or published to the builder.
+    for name in ("base.apk", "master.bin", "region.txt"):
+        (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
+    for name in ("resource-setup.html", "resource-setup.css"):
+        shutil.copyfile(native / name, output / name)
+    for name in ("launcher.py", "nx_runtime.py"):
+        if (HERE / name).is_file():
+            add(name, (HERE / name).read_bytes())
+    # Ryujinx does not implement the browser applet. Its authenticated
+    # Chromium bridge can fetch this immutable tree in one loopback trip,
+    # instead of one Switch BSD connection per stylesheet, font and script.
+    web = output / "app/lunar_base/web/static"
+    with zipfile.ZipFile(output / "web.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for item in sorted(web.rglob("*")):
+            if item.is_file() and item.suffix in (".css", ".js", ".woff2"):
+                archive.write(item, item.relative_to(web).as_posix())
+    (output / "packages.bin").write_bytes(marshal.dumps(code))
+    shutil.copyfile(HERE / "bootstrap.py", output / "bootstrap.py")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bunker", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    compile_package(args.bunker, args.output)

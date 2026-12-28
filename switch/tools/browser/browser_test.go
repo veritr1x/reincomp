@@ -1,83 +1,59 @@
 package main
 
 import (
-	"image"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestWebMenu(t *testing.T) {
-	ui := &browser{data: t.TempDir(), assets: t.TempDir()}
-	// A first launch can open the dashboard before a save exists.
-	home, err := render(ui.overview())
-	if err != nil || home == nil {
-		t.Fatalf("render overview: %v", err)
+func TestSwitchUsesUnmodifiedOverview(t *testing.T) {
+	h := host{data: t.TempDir(), assets: t.TempDir()}
+	src, err := h.dispatch(command{Op: "home"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	menu, err := renderHTML(podHTML, true)
-	if err != nil || menu == nil {
-		t.Fatalf("render programs: %v", err)
-	}
-	if len(menu.controls) < 18 {
-		t.Fatalf("only %d Pod links", len(menu.controls))
-	}
-	routes := map[string]bool{}
-	for _, page := range []*page{home, menu} {
-		if len(page.frame) != screenW*screenH*4 {
-			t.Fatal("incomplete frame")
-		}
-		for _, target := range page.controls {
-			if !target.bounds.In(image.Rect(0, 0, screenW, screenH)) {
-				t.Errorf("%s outside screen (%v)", target.action, target.bounds)
-			}
-			routes[target.action] = true
+	for _, want := range []string{"<button", "data-go=\"programs\"", "bunker-home", "bunkerStatus", "@font-face", "data-go=\"options\""} {
+		if !strings.Contains(src, want) {
+			t.Errorf("missing %s", want)
 		}
 	}
-	for _, route := range []string{"programs", "overview", "controller", "mods", "display", "weapons", "decks", "language"} {
-		if !routes[route] {
-			t.Errorf("%s missing from navigation", route)
-		}
-	}
-	for route := range routes {
-		switch route {
-		case "programs", "deploy", "close", "theme", "overview":
-			continue
-		case "options":
-			route = "mods"
-		}
-		panel := ui.program(route, 0)
-		if panel == nil {
-			t.Errorf("missing route %s", route)
-			continue
-		}
-		page, err := renderHTML(panel.html(false), true)
-		if err != nil || page == nil || len(page.controls) < 4 {
-			t.Errorf("no links on %s, error %v", route, err)
-			continue
-		}
-		for _, link := range page.controls {
-			if !link.bounds.In(image.Rect(0, 0, screenW, screenH)) {
-				t.Errorf("%s has an offscreen link %s %v", route, link.action, link.bounds)
-			}
-		}
+	if _, err = h.dispatch(command{Op: "display"}); err == nil {
+		t.Fatal("Only Bunker's Python app can host a Pod page")
 	}
 }
-
-func TestWebProfile(t *testing.T) {
-	const model = `<script type="application/json" id="model">{"Player":{"Name":"\u003cimg\u003e","Gold":234,"Level":13}}</script>`
-	b := browser{data: t.TempDir(), player: publicProfile(model)}
-	if b.player.Gold != 234 || b.player.Guest {
-		t.Fatal("missing Overview account")
+func TestConsistentReadSnapshot(t *testing.T) {
+	h := host{data: t.TempDir(), assets: t.TempDir()}
+	db, err := sql.Open("sqlite", filepath.Join(h.data, "game.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(b.program("users", 0).html(false), "<img>") {
-		t.Fatal("profile data became markup")
+	defer db.Close()
+	if _, err = db.Exec("PRAGMA journal_mode=WAL;CREATE TABLE player(id INTEGER)"); err != nil {
+		t.Fatal(err)
 	}
-	if !publicProfile("").Guest || !publicProfile("<html>").Guest {
-		t.Fatal("expected guest")
+	for i := 1; i <= 2; i++ {
+		if _, err = db.Exec("INSERT INTO player VALUES(?)", i); err != nil {
+			t.Fatal(err)
+		}
+		if err = h.snapshot(); err != nil {
+			t.Fatal(err)
+		}
+		verify, err := sql.Open("sqlite", "file:"+filepath.Join(h.data, "pods-read.db")+"?mode=ro&immutable=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err = verify.QueryRow("SELECT count(*) FROM player").Scan(&count); err != nil || count != i {
+			t.Fatalf("snapshot %d: count=%d err=%v", i, count, err)
+		}
+		verify.Close()
 	}
-	if b.program("unknown", 0) != nil {
-		t.Fatal("unexpected program")
+}
+func TestNotice(t *testing.T) {
+	if len(renderNotice([]byte("<html><body><h1>Notice</h1></body></html>"))) != screenW*screenH*4 {
+		t.Fatal("notice did not render")
 	}
 }
 func TestEmbeddedLicenses(t *testing.T) {
@@ -95,27 +71,6 @@ func TestEmbeddedLicenses(t *testing.T) {
 		if err != nil || string(file) != embeddedLicenses {
 			t.Fatalf("license file changed: %v", err)
 		}
-	}
-}
-func TestNameSavedDuringRender(t *testing.T) {
-	initial := &page{}
-	previous := make(chan *browser, 1)
-	ui := &browser{data: t.TempDir(), assets: t.TempDir(), home: initial, loading: previous}
-	ui.stamp = ui.revision()
-	var event [packetSize]byte
-	ui.event(6, event[:])
-	ui.event(6, event[:])
-	if !ui.playerChanged || ui.loading != previous {
-		t.Fatal("name changes must coalesce while a render is in flight")
-	}
-	previous <- &browser{home: &page{}}
-	ui.event(5, event[:])
-	if ui.playerChanged || ui.loading == nil || ui.loading == previous || ui.home != initial {
-		t.Fatal("stale overview replaced the page or a matching file stamp hid the new player")
-	}
-	ui.acceptUpdate()
-	if ui.loading != nil || ui.home == initial {
-		t.Fatal("replacement page was not published")
 	}
 }
 func TestProfileRefreshOnFirstQuest(t *testing.T) {

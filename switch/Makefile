@@ -73,13 +73,17 @@ ifneq ($(BUNKER_SERVER),)
 ifeq ($(BUNKER),)
 $(error BUNKER_SERVER requires a BUNKER checkout)
 endif
+ifeq ($(PYTHON_PREFIX),)
+$(error BUNKER_SERVER requires PYTHON_PREFIX from tools/build_switch_python.sh and tools/pods/pack.py)
+endif
 LAYERS += server
 TARGET := Bunker$(if $(filter jp,$(REGION)),JP,Global)$(if $(EMU),-emu)
 APP_TITLE := Bunker $(if $(filter jp,$(REGION)),JP,Global)
 APP_AUTHOR := re[in]comp
 APP_VERSION := 1.0.0
 BUILD := build-$(TARGET)
-SERVER_OBJECT := nxgo_image.o
+SERVER_OBJECT := nxgo_image.o nx_pods_module.o
+PODS_LIBS := $(addprefix $(PYTHON_PREFIX)/lib/lib,python3.11.a podsnative.a ssl.a crypto.a) -lexpat -llzma -lbz2 -llz4
 endif
 SOURCES  := $(addprefix source/,$(LAYERS))
 INCLUDES := $(SOURCES)
@@ -179,7 +183,7 @@ MESA := $(addprefix $(MESA_PREFIX)/lib/lib,GLESv2.a EGL.a glapi.a)
 else
 MESA := -lGLESv2 -lEGL -lglapi
 endif
-LIBS := $(FFMPEG) $(MESA) -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
+LIBS := $(FFMPEG) $(MESA) $(PODS_LIBS) -ldrm_nouveau -lpng -lz $(if $(BUNKER),-lturbojpeg) -lnx -lm
 
 LIBDIRS := $(FFMPEG_PREFIX) $(MESA_PREFIX) $(PORTLIBS) $(LIBNX)
 
@@ -227,6 +231,15 @@ $(OUTPUT).elf : $(OFILES)
 # any other object changes, so debug.log always identifies the exact build.
 main.o : $(filter-out main.o,$(OFILES))
 ifneq ($(BUNKER_SERVER),)
+# Isolate CPython's Unix headers and compatibility definitions from the
+# Android loader and from Mesa. Keep only compiled code in the NRO.
+nx_pods_python.o nx_pods_module.o: CFLAGS += -isystem $(PYTHON_PREFIX)/include -Wno-unused-parameter -Wno-missing-prototypes -Wno-missing-field-initializers
+nx_pods_module.o: $(TOPDIR)/tools/pods/module.c
+	$(CC) -MMD -MP -MF $(@:.o=.d) $(CFLAGS) -c $< -o $@
+$(OUTPUT).elf: $(filter %.a,$(PODS_LIBS))
+NROFLAGS += --romfsdir=$(PYTHON_PREFIX)/rom
+$(OUTPUT).nro: $(PYTHON_PREFIX)/rom/packages.bin $(PYTHON_PREFIX)/rom/stdlib.zip \
+               $(PYTHON_PREFIX)/rom/web.zip
 nxgo_image.o: $(BUNKER_SERVER) $(TOPDIR)/source/server/nxgo_image.S
 	$(CC) $(ASFLAGS) -x assembler-with-cpp -DNXGO_SERVER='"$<"' -c $(TOPDIR)/source/server/nxgo_image.S -o $@
 endif

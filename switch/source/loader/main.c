@@ -604,6 +604,9 @@ int main(int argc, char *argv[]) {
 
   boot_enter_game_folder();
   boot_read_config();
+#ifdef NIER_BUNKER_PATCHES
+  nier_bunker_read_display();
+#endif
 #ifdef NIER_STANDALONE
   if (!nx_package_start(argc > 0 ? argv[0] : NULL)) return 0;
 #endif

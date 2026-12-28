@@ -25,6 +25,13 @@
 #include "unity_softinput.h"
 #include "util.h"
 
+#ifdef NIER_STANDALONE
+#include "nx_pods.h"
+#ifndef NIER_EMU
+#define NATIVE_APPLET
+#endif
+#endif
+
 #define VIEW_CONFIG RD_GAME_HOME "/bunker-view.txt"
 enum { WIDTH = 1280, HEIGHT = 720, MAX_IMAGE = 2 * 1024 * 1024, QUEUE = 32 };
 enum { CLICK = 1, BACK = 2, NEXT = 4, PREV = 8, ENTER = 16, HOME = 32, TEXT = 64, INPUT_ONLY = 256 };
@@ -36,19 +43,16 @@ extern int screen_width, screen_height;
 /* The game thread owns the thread handle and starts a new worker only once
  * the previous one has exited. The GL thread exclusively owns the texture.
  * Ownership of a decoded frame passes through pending by atomic exchange. */
-#ifndef NIER_STANDALONE
+#ifndef NATIVE_APPLET
 static Thread worker;
-#endif
 static int running;
 static atomic_int active, finished;
 static _Atomic(unsigned char *) pending, spare;
 static atomic_uint revision;
 static atomic_uint_fast64_t opened;
 static atomic_uint cursor;
-#ifndef NIER_STANDALONE
 static struct sockaddr_in server;
 static char hello[sizeof("NXUI2 ") + 32];
-#endif
 static struct {
   Mutex lock;
   Input items[QUEUE], latest;
@@ -62,44 +66,12 @@ static int touching, wait_release, wait_a;
 
 static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000; }
 
+#endif
 #ifdef NIER_STANDALONE
-#include "battle_mods.h"
-#include "config.h"
-
-/* The game thread is the only writer of Bunker's gameplay preferences.
- * The embedded web worker may request a change, never call Unity. */
-enum { MOD_SURVIVE = 1, MOD_HIT = 2, MOD_SKILLS = 4, SHOW_FPS = 8, FAST_CURSOR = 16, MOD_FLAGS = 7 };
-static atomic_uint settings, commands, jump_to;
-static atomic_int show_fps = -1;
-static int fast_cursor;
-
-int nier_view_show_fps(int initial) {
-  int choice = show_fps;
-  return choice < 0 ? initial : choice;
-}
-
-static void web_settings(void) {
-  unsigned toggle = atomic_exchange(&commands, 0);
-  BattleMods mods = battle_mods_get();
-  if (toggle & MOD_FLAGS) {
-    if (toggle & MOD_SURVIVE) mods.no_death = !mods.no_death;
-    if (toggle & MOD_HIT) mods.one_hit = !mods.one_hit;
-    if (toggle & MOD_SKILLS) mods.zero_cooldown = !mods.zero_cooldown;
-    battle_mods_set(mods);
-  }
-  if (toggle & SHOW_FPS) show_fps = !nier_view_show_fps(config.debug_fps_counter);
-  if (toggle & FAST_CURSOR) fast_cursor = !fast_cursor;
-  settings = (mods.no_death ? MOD_SURVIVE : 0) | (mods.one_hit ? MOD_HIT : 0) |
-             (mods.zero_cooldown ? MOD_SKILLS : 0) | (fast_cursor ? FAST_CURSOR : 0) |
-             (nier_view_show_fps(config.debug_fps_counter) ? SHOW_FPS : 0);
-}
-
-/* Private call from Bunker's web worker. No network, JPEG conversion, or
- * pointers kept into the Go heap. Each response belongs to one opening of
- * the panel. An old page cannot replace a new one after a close/reopen. */
+/* Only the original UniWebView notices are bitmaps. The Bunker UI runs
+ * in the system browser, or in a Chromium view on the emulator. */
+static Mutex page_lock;
 static CondVar browser_ready;
-static unsigned opening;
-static int closing, refreshed, player_saved;
 static char request_path[512];
 static unsigned request_id;
 typedef struct {
@@ -109,65 +81,24 @@ typedef struct {
 static _Atomic(BrowserImage *) game_frame;
 
 void nier_page_request(unsigned id, const char *path) {
-  mutexLock(&input.lock);
+  mutexLock(&page_lock);
   request_id = id;
   snprintf(request_path, sizeof request_path, "%s", path);
   condvarWakeOne(&browser_ready);
-  mutexUnlock(&input.lock);
+  mutexUnlock(&page_lock);
 }
 
 long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
   if (op == 0) {
-    if (!buffer || length < 12 + TEXT_CAP) return -22;
+    if (!buffer || length < (long)(4 + sizeof request_path)) return -22;
     unsigned char *dst = buffer;
-    mutexLock(&input.lock);
-    while (!request_id && !opening && !closing && !refreshed && !player_saved &&
-           input.head == input.tail && !input.wheel)
-      condvarWait(&browser_ready, &input.lock);
-    if (player_saved) {
-      player_saved = 0;
-      mutexUnlock(&input.lock);
-      return 6;
-    }
-    if (refreshed) {
-      refreshed = 0;
-      mutexUnlock(&input.lock);
-      return 5;
-    }
-    if (request_id) {
-      memcpy(dst, &request_id, sizeof request_id);
-      memcpy(dst + 12, request_path, sizeof request_path);
-      request_id = 0;
-      mutexUnlock(&input.lock);
-      return 4;
-    }
-    int kind = opening ? 1 : closing ? 3 : 2;
-    unsigned id = revision;
-    memcpy(dst, &id, sizeof id);
-    if (kind == 2) {
-      unsigned slot = input.head % QUEUE;
-      Input event = input.head == input.tail ? input.latest : input.items[input.head++ % QUEUE];
-      event.wheel = htons((uint16_t)input.wheel);
-      input.wheel = 0;
-      memcpy(dst + 4, &event, sizeof event);
-      if (ntohs(event.flags) & TEXT) memcpy(dst + 12, input.text[slot], TEXT_CAP);
-    }
-    opening = closing = 0;
-    mutexUnlock(&input.lock);
-    return kind;
-  }
-  if (op == 1) {
-    if (!buffer || length != WIDTH * HEIGHT * 4) return -22;
-    if (!active || revision != session) return 0;
-    unsigned char *rgba = atomic_exchange(&spare, NULL);
-    if (!rgba) rgba = malloc(WIDTH * HEIGHT * 4);
-    if (!rgba) return -12;
-    memcpy(rgba, buffer, length);
-    mutexLock(&input.lock);
-    if (active && revision == session) rgba = atomic_exchange(&pending, rgba);
-    mutexUnlock(&input.lock);
-    free(rgba);
-    return 0;
+    mutexLock(&page_lock);
+    while (!request_id) condvarWait(&browser_ready, &page_lock);
+    memcpy(dst, &request_id, sizeof request_id);
+    memcpy(dst + 4, request_path, sizeof request_path);
+    request_id = 0;
+    mutexUnlock(&page_lock);
+    return 4;
   }
   if (op == 4) {
     BrowserImage *frame = NULL;
@@ -180,35 +111,26 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     nier_page_loaded(session, frame != NULL);
     return 0;
   }
-  if (op == 7 || op == 8) {
-    mutexLock(&input.lock);
-    if (op == 7) refreshed = 1;
-    else player_saved = 1;
-    condvarWakeOne(&browser_ready);
-    mutexUnlock(&input.lock);
-    return 0;
-  }
-  if (op == 5 || op == 6) {
-    if (length != 4 || !buffer || !active || session != revision) return -22;
-    uint32_t value;
-    memcpy(&value, buffer, sizeof value);
-    if (op == 5) {
-      if (value & ~(MOD_FLAGS | SHOW_FPS | FAST_CURSOR)) return -22;
-      mutexLock(&input.lock);
-      if (value && active && session == revision) atomic_fetch_xor(&commands, value);
-      unsigned result = settings ^ commands;
-      mutexUnlock(&input.lock);
-      return (long)result;
-    }
-    if ((value & 65535u) >= WIDTH || (value >> 16) >= HEIGHT) return -22;
-    jump_to = value;
-    return 0;
-  }
-  if (op != 2 && op != 3) return -22;
-  mutexLock(&input.lock);
-  if (active && revision == session) finished = op == 2 ? VIEW_CLOSED : VIEW_FAILED;
-  mutexUnlock(&input.lock);
-  return 0;
+  return nx_pods_exchange(op, session, buffer, length);
+}
+#endif
+
+#ifdef NATIVE_APPLET
+/* The system web applet owns presentation and touch input until exit. */
+static int closed;
+int nier_view_open(void) {
+  closed = nx_pods_open();
+  return closed;
+}
+int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
+  (void)held; (void)dx; (void)dy; (void)scroll;
+  if (!closed) return VIEW_OFF;
+  closed = 0;
+  return VIEW_CLOSED;
+}
+int nier_view_touch(int down, float x, float y) {
+  (void)down; (void)x; (void)y;
+  return closed;
 }
 #else
 static int connect_view(void) {
@@ -243,7 +165,7 @@ static int send_input(int fd, int request_frame);
 
 static int transfer(int fd, void *data, size_t size, int writing) {
   unsigned char *p = data;
-  uint64_t end = now_ms() + 12000;
+  uint64_t end = now_ms() + 45000;
   while (size && active && now_ms() < end) {
     /* A tap or scroll need not wait behind a full image. The send path does
      * not recurse and the relay replies only to explicit frame requests. */
@@ -330,13 +252,8 @@ static void stream(void *unused) {
   finished = result;
 }
 
-#endif
-
 int nier_view_open(void) {
   if (running) return 1;
-#ifdef NIER_STANDALONE
-  mutexLock(&input.lock);
-#else
   if (!nx_net_is_up()) return 0;
   FILE *file = fopen(VIEW_CONFIG, "rb");
   if (!file) return 0;
@@ -348,9 +265,11 @@ int nier_view_open(void) {
   fclose(file);
   server = (struct sockaddr_in){ .sin_len = sizeof server, .sin_family = AF_INET };
   if (!ok || inet_pton(AF_INET, host, &server.sin_addr) != 1) return 0;
+#ifdef NIER_STANDALONE
+  if (server.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) return 0;
+#endif
   server.sin_port = htons((uint16_t)port);
   snprintf(hello, sizeof hello, "NXUI2 %s", token);
-#endif
   x = WIDTH / 2;
   y = HEIGHT / 2;
   cursor = (WIDTH / 2) | ((HEIGHT / 2) << 16);
@@ -364,15 +283,6 @@ int nier_view_open(void) {
   opened = tick;
   ++revision;
   finished = 0;
-#ifdef NIER_STANDALONE
-  web_settings();
-  jump_to = 0;
-  active = 1;
-  opening = revision;
-  closing = 0;
-  condvarWakeOne(&browser_ready);
-  mutexUnlock(&input.lock);
-#else
   /* Idle priority on the main core can starve behind Unity for hundreds
    * of milliseconds. Use the same placement as the video decoder. */
   u64 mask = 0;
@@ -385,7 +295,6 @@ int nier_view_open(void) {
     threadClose(&worker);
     return 0;
   }
-#endif
   running = 1;
   debugPrintf("[bunker] opening Overview\n");
   return 1;
@@ -413,9 +322,6 @@ static void publish(unsigned flags, int wheel, const char *text) {
     }
   }
   input.latest = (Input){ event.x, event.y, 0, htons((uint16_t)(flags & CLICK)) };
-#ifdef NIER_STANDALONE
-  if (input.head != input.tail || input.wheel) condvarWakeOne(&browser_ready);
-#endif
   mutexUnlock(&input.lock);
 }
 
@@ -424,22 +330,10 @@ static float clamp(float v, int limit) { return fminf(fmaxf(v, 0.f), (float)(lim
 
 int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   if (!running) return VIEW_OFF;
-#ifdef NIER_STANDALONE
-  mutexLock(&input.lock);
-  web_settings();
-  mutexUnlock(&input.lock);
-  unsigned jump = atomic_exchange(&jump_to, 0);
-  if (jump && !touching) {
-    x = (float)(jump & 65535u);
-    y = (float)(jump >> 16);
-  }
-#endif
   int result = finished;
   if (result) {
-#ifndef NIER_STANDALONE
     threadWaitForExit(&worker);
     threadClose(&worker);
-#endif
     running = 0;
     free(atomic_exchange(&pending, NULL));
     if (!atomic_exchange(&active, 0)) return VIEW_OFF;
@@ -450,28 +344,13 @@ int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
   previous = held;
   if (!(held & HidNpadButton_A)) wait_a = 0;
   if ((down & HidNpadButton_Plus) && !(held & HidNpadButton_Minus)) {
-#ifdef NIER_STANDALONE
-    mutexLock(&input.lock);
-    active = running = 0;
-    opening = 0;
-    input.head = input.tail;
-    input.wheel = 0;
-    closing = 1;
-    free(atomic_exchange(&pending, NULL));
-    condvarWakeOne(&browser_ready);
-    mutexUnlock(&input.lock);
-#else
     active = 0;
-#endif
     debugPrintf("[bunker] view closed\n");
     return VIEW_CLOSED;
   }
   uint64_t now = now_ms();
   float dt = fminf((float)(now - tick), 50.f);
   tick = now;
-#ifdef NIER_STANDALONE
-  if (fast_cursor) dt *= 1.6f;
-#endif
   if (!touching) {
     x = clamp(x + axis(dx) * dt, WIDTH);
     y = clamp(y - axis(dy) * dt, HEIGHT);
@@ -510,6 +389,8 @@ int nier_view_touch(int down, float tx, float ty) {
 
 /* Only the GL thread uploads frames. Unity may leave a pixel unpack buffer
  * or a subimage layout bound. Restore both after the upload. */
+#endif
+
 static void upload(GLuint *tex, unsigned char *rgba) {
   GLint binding, unpack, row, pixels, rows, alignment;
   glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
@@ -566,6 +447,10 @@ static void draw_game_page(void) {
 #endif
 
 int nier_view_draw(void) {
+#ifdef NATIVE_APPLET
+  draw_game_page();
+  return 0;
+#else
 #ifdef NIER_STANDALONE
   if (!active) draw_game_page();
 #endif
@@ -599,6 +484,7 @@ int nier_view_draw(void) {
   rd_overlay_solid(RD_OVERLAY_TRIANGLES, arrow, 6, left+2*scale, top+3*scale, .61f*scale, 1, .97f, .85f, 1);
   rd_overlay_end();
   return 0;
+#endif
 }
 #else
 int nier_view_touch(int down, float x, float y) { (void)down; (void)x; (void)y; return 0; }
