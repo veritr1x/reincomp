@@ -5,8 +5,66 @@
 // its addresses.
 #include <windows.h>
 #include "shader-build.h"
+#include "battle-programs.h"
 
 namespace shader_build {
+inline uint64_t fingerprint(const Library &library, size_t index) {
+    // FNV-1a of the two stages and ordered attribute list, each terminated
+    // by a zero, so changes to shader conversion invalidate the profile.
+    uint64_t hash = 14695981039346656037ull;
+    for (auto id : library.programs[index]) {
+        for (unsigned char ch : library.text(id)) hash = (hash ^ ch) * 1099511628211ull;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+template<class Get>
+void prepareBinaries(const Library &library, const Functions &gl, Get get) {
+    const auto dir = battle_programs::directory();
+    PFNGLGETSHADERIVPROC status;
+    PFNGLGETPROGRAMBINARYPROC binary;
+    if (dir.empty() || !get(status, "glGetShaderiv") || !get(binary, "glGetProgramBinary")) return;
+    if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return;
+
+    // Keep this separate from the timed sample. On NVIDIA only draw
+    // these battle variants, in the helper's private context.
+    // Unity stores the program before drawing with it. A missing or changed
+    // program follows Unity's ordinary source path.
+    FirstDraw firstDraw{};
+    const bool draw = GetModuleHandleW(L"nvoglv64.dll") && firstDraw.prepare(get);
+    Builder builder{library, gl, {}, draw ? &firstDraw : nullptr};
+    for (const auto &item : battle_programs::profile) {
+        auto path = dir / item.name;
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ||
+            item.index >= library.programs.size() || fingerprint(library, item.index) != item.fingerprint) continue;
+        builder.add(item.index, status);
+        const GLuint program = builder.waiting.front().program;
+        GLint linked = 0, size = 0;
+        gl.getProgramiv(program, GL_LINK_STATUS, &linked);
+        if (linked) gl.getProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &size);
+        if (size > 0 && size <= 1 << 24) {
+            std::vector<char> bytes(size);
+            GLsizei written = 0;
+            GLenum format = 0;
+            binary(program, size, &written, &format, bytes.data());
+            if (written > 0 && written <= size) {
+                // Unity's 2019.4 OpenGL cache header, then the opaque binary.
+                const uint32_t header[] = {format, 0, 0};
+                auto temp = path;
+                temp += L"." + std::to_wstring(GetCurrentProcessId());
+                if (auto file = _wfopen(temp.c_str(), L"wb")) {
+                    const bool ok = std::fwrite(header, sizeof header, 1, file) == 1 &&
+                                    std::fwrite(bytes.data(), written, 1, file) == 1;
+                    if (std::fclose(file) || !ok || !MoveFileW(temp.c_str(), path.c_str()))
+                        DeleteFileW(temp.c_str());
+                }
+            }
+        }
+        builder.finishOne();
+    }
+}
+
 inline int runOnWindows(const wchar_t *library) {
     const auto load = [](const wchar_t *name) { return LoadLibraryExW(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); };
     const HMODULE user = load(L"user32.dll"), gdi = load(L"gdi32.dll"), gl = load(L"opengl32.dll");
@@ -40,7 +98,7 @@ inline int runOnWindows(const wchar_t *library) {
     const int result = run(_wfopen(library, L"rb"), [&](const char *name) {
         const auto function = reinterpret_cast<void *>(wglGetProcAddress(name));
         return function ? function : reinterpret_cast<void *>(GetProcAddress(gl, name));  // OpenGL 1.1's own
-    });
+    }, [](const Library &lib, const Functions &functions, auto get) { prepareBinaries(lib, functions, get); });
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(context);
     return result;

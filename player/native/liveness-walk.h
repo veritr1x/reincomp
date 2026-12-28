@@ -25,10 +25,8 @@ static void append(ObjectList *list,addr_t object){
 }
 // Called after the lifted visitor's entry poll. The original owns all growth,
 // flushing and callbacks. Check both lists before modifying either of them.
-extern "C" bool MarkLivenessInPlace(State &s){
-    const auto object=s.gpr.x0.qword;
-    const auto state=s.gpr.x1.qword;
-    bool enqueue=false;
+static bool mark(addr_t object,addr_t state,bool &enqueue){
+    enqueue=false;
     const auto klass=object?read<addr_t>(object):0;
     if(object && !(klass&1)){
         enqueue=(read<uint16_t>(klass+0x12e)&0x20)!=0;
@@ -49,6 +47,11 @@ extern "C" bool MarkLivenessInPlace(State &s){
             if(enqueue)append(pending,object);
         }
     }
+    return true;
+}
+extern "C" bool MarkLivenessInPlace(State &s){
+    bool enqueue;
+    if(!mark(s.gpr.x0.qword,s.gpr.x1.qword,enqueue))return false;
     s.gpr.x0.qword=enqueue;
     s.gpr.pc.qword=s.gpr.x30.qword;
     return true;
@@ -69,6 +72,80 @@ struct DescriptorCheck {
 static thread_local DescriptorCheck *checking;
 static thread_local bool referenceMark;
 static unsigned registeredWalkers;
+
+// Reserve for the worst case before touching a single mark bit. A fallback
+// may grow a list or recursively flush it and must see the original inputs.
+static bool canVisit(addr_t state,size_t count){
+    if(checking || referenceMark || __bunker_guest_poll_requested())return false;
+    auto filter=read<addr_t>(state+0x10);
+    if(filter && !read<uint8_t>(filter+0x128))return false;
+    const auto all=read<ObjectList *>(state+8),pending=read<ObjectList *>(state+0x18);
+    auto fits=[count](const ObjectList *list){
+        auto cap=list->capacity & 0x7fffffffffffffffULL;
+        return cap>=list->size && cap-list->size>=count;
+    };
+    return all!=pending && fits(all) && fits(pending);
+}
+
+// The descriptor walker returns the last visitor's answer (the incoming
+// object for an empty bitmap). Keep bit order and aliases exactly as in BL.
+extern "C" bool VisitLivenessBitmap(State &s){
+    const auto object=s.gpr.x0.qword,state=s.gpr.x1.qword;
+    auto bits=read<uint64_t>((read<addr_t>(object)&~addr_t(1))+8)&~uint64_t(3);
+    if(!canVisit(state,__builtin_popcountll(bits)))return false;
+    while(bits){
+        const unsigned i=__builtin_clzll(bits);
+        bits^=uint64_t(1)<<(63-i);
+        bool pushed;
+        if(!mark(read<addr_t>(object+i*8),state,pushed))std::abort();
+        s.gpr.x0.qword=pushed;
+    }
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return true;
+}
+
+// The slow visitor asks the VM about every field of every array element.
+// Only handle already initialized, flat structs with simple reference slots.
+// Keep nested values, enums, unresolved generic classes and byrefs in IL2CPP.
+extern "C" bool VisitLivenessValue(State &s){
+    if(!(s.gpr.x1.qword&1))return false;
+    const auto klass=s.gpr.x2.qword,state=s.gpr.x3.qword;
+    if((read<uint8_t>(klass+0x12e)&0x86)!=0x86)return false;
+    const auto fields=read<addr_t>(klass+0x80);
+    auto count=read<uint16_t>(klass+0x11c);
+    if(!fields || count>16)return false;
+    for(auto p=read<addr_t>(klass+0x58);p;p=read<addr_t>(p+0x58)){
+        if(!(read<uint8_t>(p+0x12e)&0x80) || read<uint16_t>(p+0x11c))return false;
+    }
+    unsigned offsets[16],n=0;
+    for(unsigned i=0;i<count;++i){
+        const auto field=fields+i*32,type=read<addr_t>(field+8);
+        const auto flags=read<uint32_t>(type+8);
+        if(flags&0x10)continue; // static
+        if(flags&0x40000000)return false;
+        const auto kind=uint8_t(flags>>16);
+        if((kind>=2 && kind<=13) || kind==0x18 || kind==0x19)continue;
+        if(flags&0x40)return false;
+        if(kind==0x15){
+            const auto generic=read<addr_t>(type);
+            const auto resolved=generic?read<addr_t>(generic+0x18):0;
+            if(!resolved || (read<uint8_t>(resolved+0x12e)&6)!=4)return false;
+        }else if(kind!=0x0e && kind!=0x12 && kind!=0x14 && kind!=0x1c && kind!=0x1d)return false;
+        const auto offset=read<int32_t>(field+0x18);
+        if(offset<16)return false;
+        offsets[n++]=offset-16;
+    }
+    if(!canVisit(state,n))return false;
+    bool any=false;
+    for(unsigned i=0;i<n;++i){
+        bool pushed;
+        if(!mark(read<addr_t>(s.gpr.x0.qword+offsets[i]),state,pushed))std::abort();
+        any|=pushed;
+    }
+    s.gpr.x0.qword=any;
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return true;
+}
 
 static recomp::Entry publicWalker(addr_t pc){
     if(pc==GAME_PC(8254da4c))return enter<GAME_PC(8257dde0),GAME_LIVENESS(8257dde0)>;

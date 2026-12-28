@@ -66,17 +66,19 @@ def build(root, image, tools=None):
         if set(re.findall(r'^define ptr @(sub_[0-9a-f]+)\(', ir, re.M)) != names:
             raise ValueError('Unexpected liveness traversal entry points')
         # Keep the original cooperative poll before the bounded native path.
-        marker = re.compile(r'(^define ptr @sub_8257d9e8\([^\n]+\n(?:(?!^\}).)*?^poll\.continue:[^\n]*\n)', re.M | re.S)
-        ir, count = marker.subn(lambda m: m[0] + """
-  %marked.in.place = call zeroext i1 @MarkLivenessInPlace(ptr %state)
+        for pc, visitor in [('8257d9e8', 'MarkLivenessInPlace'), ('8257d710', 'VisitLivenessBitmap'),
+                            ('8257d8b4', 'VisitLivenessValue')]:
+            marker = re.compile(r'(^define ptr @sub_' + pc + r'\([^\n]+\n(?:(?!^\}).)*?^poll\.continue:[^\n]*\n)', re.M | re.S)
+            ir, count = marker.subn(lambda m: m[0] + f"""
+  %marked.in.place = call zeroext i1 @{visitor}(ptr %state)
   br i1 %marked.in.place, label %mark.done, label %mark.original
 mark.done:
   ret ptr %memory
 mark.original:
 """, ir)
-        if count != 1:
-            raise ValueError('Missing lifted liveness visitor entry poll')
-        ir += '\ndeclare zeroext i1 @MarkLivenessInPlace(ptr)\n'
+            if count != 1:
+                raise ValueError('Missing lifted liveness visitor entry poll for ' + pc)
+            ir += f'\ndeclare zeroext i1 @{visitor}(ptr)\n'
         ir = re.sub(r'@(sub_[0-9a-f]+)\b', lambda m: m[0] + '_liveness' if m[1] in names else m[0], ir)
         (directory / 'walk.ll').write_text(ir)
         run(clang, '-target', 'x86_64-w64-windows-gnu', '-O2', '-ffp-contract=off',

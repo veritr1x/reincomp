@@ -5,6 +5,7 @@
 #include <fstream>
 #include <climits>
 #include <cstdlib>
+#include <cstdint>
 
 namespace window_size {
 // Bit 1 requests a resize. The remaining bits identify the window mode.
@@ -15,6 +16,24 @@ inline constexpr UINT refreshDisplay=WM_APP+0x380, coverDisplay=WM_APP+0x381;
 inline constexpr UINT firstGame=WM_APP+0x382;
 enum class Mode : UINT { Windowed=0, Borderless=1, Exclusive=4 };
 struct Size { int width{}, height{}, maximized{}; };
+
+// The host owns the monitor-sized rectangle. Unity's FullScreenWindow
+// scales an independent back buffer to it. Windowed and exclusive modes
+// follow the client (Win32 already selects the exclusive display mode).
+struct RenderSize {
+    uint32_t selected{};
+    static constexpr uint64_t scaled = uint64_t(1) << 32;
+    static uint32_t pack(int w, int h) {
+        if (w <= 0 || h <= 0 || w > 65535 || h > 65535) return 0;
+        return (uint32_t(w) << 16) | uint32_t(h);
+    }
+    uint64_t request(Mode mode, int clientWidth, int clientHeight) const {
+        const auto client = pack(clientWidth, clientHeight);
+        if (!client) return 0;
+        if (mode == Mode::Borderless && selected) return scaled | selected;
+        return client;
+    }
+};
 
 inline UINT dpi(HWND window) {
     static const auto get=reinterpret_cast<UINT(WINAPI *)(HWND)>(

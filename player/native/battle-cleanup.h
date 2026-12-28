@@ -10,14 +10,27 @@ constexpr addr_t cleanAsync = GAME_PC(82800f78);
 constexpr addr_t forgetTask = GAME_PC(8410cf30);
 constexpr addr_t afterWaveDispose = GAME_PC(832d29d8);
 constexpr addr_t afterLoadingDispose = GAME_PC(830700dc);
+constexpr addr_t afterSceneRelease = GAME_PC(828ab2c4);
 // The original Big Hunt loader requests a global unused-asset scan after each wave.
 static bool inBigHunt;
 static unsigned deferredScans;
 static ULONGLONG exitDeadline;
+// ReleaseSceneAsync cleans the outgoing battle just before the loading
+// screen appears. LoadSceneAsync requests the same global scan under cover.
+enum class ReleasePhase { None, ExpectingRelease, WaitingForLoad };
+static ReleasePhase releasePhase;
+static ULONGLONG nextPressureCheck;
 // The default loader spans all waves of a quest. Only its first loading
 // screen disposal is eligible, never the same call from a field or menu.
 static addr_t defaultLoader;
-enum class EntryPhase { Idle, Loading, Fading };
+// The last StoreBattleProgress is followed by the reward assets and
+// another batch of requests when the player closes the results screen.
+static bool waveSaved, returningToMap;
+static void savingWave() { waveSaved = true; }
+static bool paceRequests() {
+    return !inBigHunt && (returningToMap || (defaultLoader && waveSaved));
+}
+enum class EntryPhase { Idle, Loading, Fading, ScanStarted, Playing };
 static EntryPhase phase;
 
 // The first battle builds these metadata lists during scene activation and
@@ -86,44 +99,85 @@ static void trace(const char *event) {
     }
 }
 
-static void flush() {
-    trace("flush");
-    exitDeadline = 0;
-    deferredScans = 0;
+static void startScan() {
     const auto task = threads->Run(cleanAsync, {0, 0});
     threads->Run(forgetTask, {task, 0});
+}
+
+static void flush() {
+    returningToMap = false;
+    exitDeadline = 0;
+    releasePhase = ReleasePhase::None;
+    if (!deferredScans) return;
+    trace("flush");
+    deferredScans = 0;
+    startScan();
+}
+
+static bool hasReserve(const MEMORYSTATUSEX &status) {
+    constexpr uint64_t reserve = 4ull << 30;
+    return status.ullAvailPhys > reserve && status.ullAvailPageFile > reserve;
+}
+
+static bool hasReserve() {
+    MEMORYSTATUSEX status{sizeof(status)};
+    return GlobalMemoryStatusEx(&status) && hasReserve(status);
 }
 
 static void beginDefault(State &s) {
     if (GetCurrentThreadId() != owner || inBigHunt) return;
     if (exitDeadline) flush();
     defaultLoader = s.gpr.x0.qword;
+    waveSaved = returningToMap = false;
     phase = EntryPhase::Loading;
     trace("battle-load");
 }
 
 // PlayOutAsync is called while the loading screen still covers the battle.
 static bool loadingOut() {
-    if (GetCurrentThreadId() != owner || phase != EntryPhase::Loading) return false;
+    if (GetCurrentThreadId() != owner) return false;
+    returningToMap = false;
+    if (releasePhase == ReleasePhase::WaitingForLoad) flush();
+    if (phase != EntryPhase::Loading) return false;
     phase = EntryPhase::Fading;
+    // Under pressure we cannot wait until the end of the quest. Start the
+    // game's scan while the loading screen still covers the scene. Only the
+    // corresponding disposal below can consume this early request.
+    MEMORYSTATUSEX status{sizeof(status)};
+    if (defaultLoader && !inBigHunt && !deferredScans && GlobalMemoryStatusEx(&status) && !hasReserve(status)) {
+        phase = EntryPhase::ScanStarted;
+        trace("entry-scan");
+        startScan();
+    }
     trace("battle-ready");
     return true;
 }
 
-static void endDefault(State &s) {
+static void endDefault(State &s, bool terminated) {
     if (GetCurrentThreadId() != owner || !defaultLoader || s.gpr.x0.qword != defaultLoader) return;
+    returningToMap = terminated && waveSaved && phase == EntryPhase::Playing;
+    waveSaved = false;
     defaultLoader = 0;
+    if (terminated && phase == EntryPhase::Playing)
+        releasePhase = ReleasePhase::ExpectingRelease;
     phase = EntryPhase::Idle;
     // The game's scene-release scan normally follows immediately. Reuse
     // Big Hunt's fallback if teardown skips it (including a cancelled load).
-    if (deferredScans) {
+    if (deferredScans || releasePhase == ReleasePhase::ExpectingRelease) {
         trace("exit");
         exitDeadline = GetTickCount64() + 1000;
     }
 }
 
 extern "C" __declspec(dllexport) void ServiceBattleCleanup() {
-    if (GetCurrentThreadId() == owner && exitDeadline && GetTickCount64() >= exitDeadline) flush();
+    if (GetCurrentThreadId() != owner || !exitDeadline) return;
+    const auto now = GetTickCount64();
+    if (now >= exitDeadline) {
+        flush();
+    } else if (releasePhase == ReleasePhase::WaitingForLoad && now >= nextPressureCheck) {
+        nextPressureCheck = now + 250;
+        if (!hasReserve()) flush();
+    }
 }
 
 static Memory *clean(State &state, addr_t pc, Memory *memory) {
@@ -131,22 +185,49 @@ static Memory *clean(State &state, addr_t pc, Memory *memory) {
         return GAME_SUB(82800f78)(state, pc, memory);
 
     const addr_t caller = state.gpr.x30.qword;
-    const bool battleEntry = phase == EntryPhase::Fading && caller == afterLoadingDispose;
-    if (battleEntry) phase = EntryPhase::Idle;
+    const bool battleEntry = caller == afterLoadingDispose &&
+                             (phase == EntryPhase::Fading || phase == EntryPhase::ScanStarted);
+    bool completed = battleEntry && phase == EntryPhase::ScanStarted;
+    if (battleEntry) phase = EntryPhase::Playing;
     const bool hunt = inBigHunt && deferredScans < 3 && (caller == afterWaveDispose || caller == afterLoadingDispose);
-    if ((battleEntry && !deferredScans) || hunt) {
+    if (completed) {
+        trace("entry-scan-reused");
+    } else if (releasePhase == ReleasePhase::ExpectingRelease && caller == afterSceneRelease &&
+               !inBigHunt && GetTickCount64() < exitDeadline) {
+        // Only the first release after normal termination can join the
+        // incoming scene's scan. Under pressure keep the original one-second
+        // exit deadline, just long enough for the loading panel to come in.
         MEMORYSTATUSEX status{sizeof(status)};
-        constexpr uint64_t reserve = 4ull << 30;
-        if (GlobalMemoryStatusEx(&status) && status.ullAvailPhys > reserve && status.ullAvailPageFile > reserve) {
+        if (GlobalMemoryStatusEx(&status)) {
+            releasePhase = ReleasePhase::WaitingForLoad;
+            if (hasReserve(status)) {
+                const auto now = GetTickCount64();
+                nextPressureCheck = now + 250;
+                exitDeadline = now + 5000;
+                trace("defer-release");
+            } else {
+                nextPressureCheck = exitDeadline;
+                trace("cover-release");
+            }
+            ++deferredScans;
+            completed = true;
+        }
+    } else if ((battleEntry && !deferredScans) || hunt) {
+        if (hasReserve()) {
             ++deferredScans;
             trace("defer");
-            // Both callers discard this UniTask. A null awaiter encodes CompletedTask.
-            state.gpr.x0.qword = 0;
-            state.gpr.pc.qword = caller;
-            return memory;
+            completed = true;
         }
     }
+    if (completed) {
+        // A null awaiter encodes CompletedTask.
+        state.gpr.x0.qword = 0;
+        state.gpr.pc.qword = caller;
+        return memory;
+    }
     if (deferredScans) trace("collected-by-game");
+    if (phase == EntryPhase::Playing) phase = EntryPhase::Idle;
+    releasePhase = ReleasePhase::None;
     exitDeadline = 0;
     deferredScans = 0;
     return GAME_SUB(82800f78)(state, pc, memory);
@@ -177,8 +258,8 @@ static void install() {
     // TurnBattleAssetLoaderDefault pre-initialize and terminate, plus its
     // base Dispose for loads cancelled before normal battle termination.
     recomp::AddGuestProbe(GAME_PC(834be68c), beginDefault);
-    recomp::AddGuestProbe(GAME_PC(834be7cc), endDefault);
-    recomp::AddGuestProbe(GAME_PC(832cf8e0), endDefault);
+    recomp::AddGuestProbe(GAME_PC(834be7cc), [](State &s) { endDefault(s, true); });
+    recomp::AddGuestProbe(GAME_PC(832cf8e0), [](State &s) { endDefault(s, false); });
     // BigHunt.OnInitialize, pre-initialize asset load, and next-wave asset load.
     for (addr_t pc : {GAME_PC64(832d2bec), GAME_PC64(832d2688), GAME_PC64(832d25c8)})
         recomp::AddGuestProbe(pc, [](State &) {

@@ -17,7 +17,22 @@ static mouse_cursor::Pointer pointer;
 static std::unique_ptr<bunker::windows::BunkerView> bunker;
 static std::atomic<HWND> attached;
 static std::atomic<HHOOK> setupHook;
-static std::atomic<uint32_t> pendingResolution;
+// Only the message thread updates the selection. Publish mode and dimensions
+// together so a late host resize cannot replace a saved borderless size.
+static std::atomic<uint64_t> pendingResolution;
+static auto &renderSize() {
+    static window_size::RenderSize size=[] {
+        int width=0,height=0;
+        const auto value=_wgetenv(L"REINCOMP_BORDERLESS_SIZE");
+        if(!value || swscanf(value,L"%dx%d",&width,&height)!=2){
+            const auto w=_wgetenv(L"REINCOMP_WINDOW_WIDTH"), h=_wgetenv(L"REINCOMP_WINDOW_HEIGHT");
+            width=w?_wtoi(w):0;
+            height=h?_wtoi(h):0;
+        }
+        return window_size::RenderSize{window_size::RenderSize::pack(width,height)};
+    }();
+    return size;
+}
 static uint32_t packShadows(scene_shadows::Settings s) {
     return (uint32_t(s.map)<<16) | (uint32_t(s.strength)<<8) | s.detail;
 }
@@ -36,6 +51,18 @@ static scene_shadows::Settings shadows() {
 }
 using window_size::Mode;
 static window_size::Fullscreen fullscreen;
+static Mode hostMode(HWND parent){
+    // The resource window uses a one-pixel border in borderless mode.
+    const auto style=GetWindowLongPtrW(parent,GWL_STYLE);
+    return (style & WS_OVERLAPPEDWINDOW)==WS_BORDER ? Mode::Borderless : Mode::Windowed;
+}
+static void queueResolution(HWND window,Mode mode){
+    RECT client{};
+    if(!IsIconic(window) && GetClientRect(window,&client)){
+        if(auto request=renderSize().request(mode,client.right,client.bottom))
+            pendingResolution.store(request,std::memory_order_release);
+    }
+}
 static HWND launcherWindow(){
     static HWND window=[]{
         const auto *handle=_wgetenv(L"REINCOMP_WINDOW_PARENT");
@@ -64,10 +91,22 @@ static void toggleFrameStats(){
 }
 
 static bool setMode(HWND window,Mode mode,LPARAM size=0){
+    static uint32_t previousClient{};
     if(mode!=Mode::Windowed && fullscreen.mode==Mode::Windowed){
+        RECT client{};
+        GetClientRect(window,&client);
+        previousClient=window_size::RenderSize::pack(client.right,client.bottom);
         if(const auto *data=_wgetenv(L"REINCOMP_PLAYER_DATA"))window_size::save(window,data);
     }
-    return fullscreen.set(window,mode,size);
+    const auto old=fullscreen.mode;
+    if(!fullscreen.set(window,mode,size))return false;
+    // Unity may still report a maximized client until it processes the
+    // change back to windowed. Use the size saved before Alt+Enter.
+    if(old==Mode::Borderless && mode==Mode::Windowed && previousClient)
+        pendingResolution.store(previousClient,std::memory_order_release);
+    else if(old!=mode && (old==Mode::Borderless || mode==Mode::Borderless))
+        queueResolution(window,mode);
+    return true;
 }
 
 static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
@@ -118,6 +157,12 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
         return 0;
     }
     if(message==WM_NCPAINT && fullscreen.paintFrame(window))return 0;
+    if(message==WM_STYLECHANGING && w==WPARAM(GWL_STYLE) && fullscreen.mode==Mode::Borderless){
+        // Setting Unity's presentation mode must not restore a caption or
+        // remove the thin border used to keep the desktop composited.
+        auto &style=reinterpret_cast<STYLESTRUCT *>(l)->styleNew;
+        style=(style & ~(WS_OVERLAPPEDWINDOW|WS_MAXIMIZE|WS_POPUP)) | WS_BORDER;
+    }
     // -1: activation does not repaint the frame in the system's color.
     if(message==WM_NCACTIVATE && fullscreen.presented!=Mode::Windowed)l=-1;
     if(message==WM_WINDOWPOSCHANGING && fullscreen.mode!=Mode::Windowed){
@@ -137,7 +182,7 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
         if(auto parent=launcherWindow(); parent && GetParent(window)==parent &&
            GetClientRect(parent,&client) && client.right>0 && client.bottom>0){
             SetWindowPos(window,nullptr,0,0,client.right,client.bottom,SWP_NOZORDER|SWP_NOACTIVATE);
-            pendingResolution.store((uint32_t(client.right)<<16)|uint32_t(client.bottom),std::memory_order_release);
+            queueResolution(parent,hostMode(parent));
         }
         return 0;
     }
@@ -159,7 +204,11 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     }
     if(message==WM_APP+0x36e && w){
         if(w==0 || w>65535 || l<=0 || l>65535)return 0;
-        pendingResolution.store((uint32_t(w)<<16)|uint32_t(l),std::memory_order_release);
+        const auto size=window_size::RenderSize::pack(int(w),int(l));
+        renderSize().selected=size;
+        const auto parent=launcherWindow();
+        const auto mode=parent?hostMode(parent):fullscreen.mode;
+        pendingResolution.store(mode==Mode::Borderless ? window_size::RenderSize::scaled|size : size);
         return 1;
     }
     if(message==window_size::applyDisplay){
@@ -168,12 +217,15 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
         if((w&2) && !(mode==Mode::Exclusive && !l) && (!HIWORD(l) || !LOWORD(l)))return 0;
         if(auto parent=launcherWindow()){
             if(!PostMessageW(parent,message,w,l))return 0;
-            // A borderless host always fills the monitor; the child can still
-            // accept a new render resolution when the user explicitly selects one.
-            if(w==3)pendingResolution.store(uint32_t(l));
+            if((w&2) && l)renderSize().selected=uint32_t(l);
+            if(w==3)queueResolution(parent,mode);
         }else{
             if(!setMode(window,mode,mode==Mode::Exclusive?l:0))return -1;
-            if((w&2) && mode==Mode::Windowed)window_size::resizeClient(window,HIWORD(l),LOWORD(l));
+            if((w&2) && l)renderSize().selected=uint32_t(l);
+            if((w&2) && mode==Mode::Windowed){
+                window_size::resizeClient(window,HIWORD(l),LOWORD(l));
+                pendingResolution.store(uint32_t(l),std::memory_order_release);
+            }else if(w==3)queueResolution(window,mode);
         }
         return 1;
     }

@@ -17,6 +17,16 @@ int main() {
     assert(GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor));
 
     using window_size::Mode;
+    using window_size::RenderSize;
+    RenderSize render{RenderSize::pack(1280,720)};
+    assert(!render.request(Mode::Borderless,0,0));
+    assert(render.request(Mode::Borderless,2558,1438)==(RenderSize::scaled|RenderSize::pack(1280,720)));
+    assert(render.request(Mode::Borderless,3838,2158)==render.request(Mode::Borderless,2558,1438));
+    assert(render.request(Mode::Windowed,1024,600)==RenderSize::pack(1024,600));
+    assert(render.request(Mode::Exclusive,1920,1080)==RenderSize::pack(1920,1080));
+    render.selected=RenderSize::pack(2560,1440);
+    assert(render.request(Mode::Borderless,3838,2158)==(RenderSize::scaled|RenderSize::pack(2560,1440)));
+    assert(!RenderSize::pack(-1,720) && !RenderSize::pack(1280,65536));
     window_size::Fullscreen fullscreen;
     assert(fullscreen.set(window,Mode::Borderless));
     assert(fullscreen.set(window,Mode::Borderless));

@@ -899,7 +899,14 @@ int main(int argc,char **argv){
     struct GrpcEnd{~GrpcEnd(){live_grpc=nullptr;}} grpc_end;
     logging.SetAllocator([&](uint64_t size){return libc.Malloc(size);});
     libc.SetErrorSink(error);
-    libc.SetEnvironment(load_gc::environment(desktop_pacing::deck(),GameFrameCap()));
+    bool battleSpace=false;
+#if defined(_WIN32) && defined(REINCOMP_EMBEDDED_PLAYER) && !defined(REINCOMP_JP)
+    MEMORYSTATUSEX ram{};
+    ram.dwLength=sizeof(ram);
+    if (std::getenv("REINCOMP_INTERACTIVE_WINDOW") && GlobalMemoryStatusEx(&ram))
+        battleSpace=load_gc::roomForBattleHeap(ram.ullTotalPhys,ram.ullAvailPhys,ram.ullAvailPageFile);
+#endif
+    libc.SetEnvironment(load_gc::environment(desktop_pacing::deck(),GameFrameCap(),battleSpace));
     // Import callbacks can reference this audit until every worker has joined.
     GameTlsAudit tls_audit;tls_audit.free_callback=libc.Marker("free");
 #if defined(BUNKER_GAME_COLLECTOR_DELIVERY) && BUNKER_GAME_COLLECTOR_DELIVERY

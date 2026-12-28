@@ -26,12 +26,7 @@ static void begin(){
     loading=profile && !std::strcmp(profile,"native-checkpoint-field") && nextType<std::size(questUpdateTypes);
 #endif
 }
-static void prepareNext(){
-    if(!loading || GetCurrentThreadId()!=owner)return;
-    const auto registration=read<addr_t>(registrationSlot);
-    if(!registration)return;
-    const auto index=questUpdateTypes[nextType++];
-    if(nextType==std::size(questUpdateTypes))loading=false;
+static void prepareType(addr_t registration,unsigned index){
     const auto count=read<int32_t>(registration+0x30);
     const auto types=read<addr_t>(registration+0x38);
     if(!types || count<=0 || index>=unsigned(count))return;
@@ -50,5 +45,13 @@ static void prepareNext(){
         static FILE *log=std::fopen("field-metadata.tsv","w");
         if(log){std::fprintf(log,"%u\t%d\n",index,bool(assignable));std::fflush(log);}
     }
+}
+static void prepareNext(){
+    if(!loading || GetCurrentThreadId()!=owner)return;
+    const auto registration=read<addr_t>(registrationSlot);
+    if(!registration)return;
+    const auto index=questUpdateTypes[nextType++];
+    if(nextType==std::size(questUpdateTypes))loading=false;
+    prepareType(registration,index);
 }
 }

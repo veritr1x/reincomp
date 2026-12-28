@@ -19,9 +19,22 @@ const load_gc::Api api{
 }
 
 int main() {
+    constexpr auto GiB=1024*MiB;
+    assert(load_gc::roomForBattleHeap(12*GiB,6*GiB,6*GiB));
+    assert(!load_gc::roomForBattleHeap(8*GiB,6*GiB,6*GiB));
+    assert(!load_gc::roomForBattleHeap(16*GiB,6*GiB-1,6*GiB));
+    assert(!load_gc::roomForBattleHeap(16*GiB,6*GiB,6*GiB-1));
+    assert(load_gc::needsCollection(480*MiB,768*MiB,false,true));
+    assert(!load_gc::needsCollection(479*MiB,768*MiB,false,true));
+    assert(!load_gc::needsCollection(480*MiB,768*MiB,false));
+    assert(!load_gc::needsCollection(400*MiB,512*MiB,false,true));
     for (int fps : {0,30,60,90,120,144,240}) {
         assert(load_gc::environment(false,fps).empty());
+        auto windows=load_gc::environment(false,fps,true);
+        if (fps>=60) assert(windows.at("GC_INITIAL_HEAP_SIZE")=="805306368");
+        else assert(windows.empty());
         auto vars=load_gc::environment(true,fps);
+        assert(vars==load_gc::environment(true,fps,true));
         if (fps==120) {
             assert(vars.size()==1 && vars.at("GC_INITIAL_HEAP_SIZE")=="436207616");
         } else assert(vars.empty());

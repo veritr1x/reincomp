@@ -12,7 +12,9 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <type_traits>
 #include <vector>
 
@@ -99,6 +101,24 @@ inline bool answerFor(HMODULE module) {
     return window;
 }
 
+// Unity puts its linked programs in the process temporary directory. Each
+// driver writes the same filenames and replaces the cache version on a
+// switch. Give an explicitly selected card its own directory, leaving the
+// default card's cache and the launcher's environment alone.
+inline void separateShaderCache(UINT vendor, UINT device) {
+    wchar_t path[MAX_PATH];
+    const auto n = GetTempPathW(MAX_PATH, path);
+    if (!n || n >= MAX_PATH) return;
+    const auto count = std::swprintf(path + n, MAX_PATH - n, L"reincomp-%04x-%04x", vendor, device);
+    if (count <= 0 || DWORD(count) >= MAX_PATH - n) return;
+    if (!CreateDirectoryW(path, nullptr)) {
+        if (GetLastError() != ERROR_ALREADY_EXISTS) return;
+        const auto attrs = GetFileAttributesW(path);
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) return;
+    }
+    SetEnvironmentVariableW(L"TMP", path);
+}
+
 // WANTED is "vendor:device" in PCI's hexadecimal IDs, such as 10de:2684, or
 // null for Windows' choice. NVIDIA and AMD are the exports that ask a laptop's
 // driver for its faster card: they stay on only for that card. Call it before
@@ -124,6 +144,7 @@ inline bool install(const char *wanted, DWORD &nvidia, DWORD &amd) {
         std::fprintf(stderr, "reincomp: this Windows gives no way to choose the graphics card; Windows chooses\n");
         return false;
     }
+    separateShaderCache(vendor, device);
     std::fprintf(stderr, "reincomp: graphics card %04x:%04x, chosen in Display\n", vendor, device);
     return true;
 }

@@ -90,6 +90,21 @@ int draw(const char *id) {
 }  // namespace
 
 int main(int count, char **arguments) {
+    if (count > 1 && std::string(arguments[1]) == "--cache") {
+        if (count != 3 || !CreateDirectoryA(arguments[2], nullptr) ||
+            !SetEnvironmentVariableA("TMP", arguments[2])) return 1;
+        wchar_t before[MAX_PATH], after[MAX_PATH];
+        if (!GetTempPathW(MAX_PATH, before)) return 1;
+        for (const auto vendor : {0x1002u, 0x10deu, 0x1002u}) {
+            gpu_choice::separateShaderCache(vendor, 0x000a);
+            const std::wstring expected = std::wstring(before) +
+                (vendor == 0x1002 ? L"reincomp-1002-000a\\" : L"reincomp-10de-000a\\");
+            if (!GetTempPathW(MAX_PATH, after) || after != expected ||
+                GetFileAttributesW(after) == INVALID_FILE_ATTRIBUTES) return 1;
+            if (!SetEnvironmentVariableW(L"TMP", before)) return 1;
+        }
+        return 0;
+    }
     if (count > 1) return draw(arguments[1]);
     char self[MAX_PATH];
     GetModuleFileNameA(nullptr, self, sizeof self);

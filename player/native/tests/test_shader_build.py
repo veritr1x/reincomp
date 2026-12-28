@@ -77,6 +77,44 @@ class ShaderBuild(unittest.TestCase):
                           for vertex, fragment, names in rows[40:]])
         self.assertLessEqual({int(line.rpartition("=")[2]) for line in built}, set(range(1, 9)))
 
+    def test_radeon_draws_linked_programs_in_the_sample_and_resumed_build(self):
+        mesh = "in_POSITION0 in_NORMAL0 in_TANGENT0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD1 in_TEXCOORD2 in_TEXCOORD3"
+        effect = "in_POSITION0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD1 in_TEXCOORD2"
+        shadow = "in_POSITION0 in_TEXCOORD0 in_TEXCOORD2 in_TEXCOORD3"
+        data = library([("first", "f", mesh), ("refuse", "f", mesh), ("post", "f", "in_POSITION0"),
+                        ("last", "f", effect), ("caster", "SV_TARGET0", shadow)])
+        vendor = "ATI Technologies Inc."
+        child = self.start(data, "", vendor)
+        self.assertEqual(child.stdout.readline(), f"driver {vendor} | Card | 4.5 | first draw 2\n")
+        child.stdin.write("build 1\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 1\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        # Each draw records its enabled attributes, two strides and the type of the third attribute.
+        resumed = ["fullscreen depth", "fullscreen color", "effect 1f 76 76 float",
+                   "shadow24 f 40 4 half", "shadow24 f 40 8 half", "shadow24 f 40 8 float",
+                   "shadow24 f 40 12 half", "shadow24 f 40 40 half", "shadow24 f 36 36 half", "finish, 0 left"]
+        self.assertEqual([line for line in self.calls() if not line.startswith(("V:", "threads"))],
+                         ["mesh ff 40 40 half", "mesh f7 36 36 half", *resumed, *resumed])
+
+    def test_radeon_normal_input_is_shared_by_shadow_and_color_passes(self):
+        names = "in_POSITION0 in_NORMAL0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD2 in_TEXCOORD3"
+        data = library([("v", "SV_TARGET0", names), ("v", "SV_Target0", names)])
+        child = self.start(data, "", "ATI Technologies Inc.")
+        child.communicate()
+        self.assertEqual(child.returncode, 0)
+        draws = [line for line in self.calls() if line.startswith(("mesh", "shadow"))]
+        self.assertEqual([line.split()[0] for line in draws], ["shadow16"] * 6 + ["mesh"] * 6)
+        self.assertIn("shadow16 3f 40 40 byte", draws)
+        self.assertIn("mesh 3f 40 40 byte", draws)
+
+    def test_missing_draw_function_keeps_link_only_preparation(self):
+        child = self.start(library([("first", "f", "in_POSITION0 in_TEXCOORD2")]), "glDrawArrays", "ATI Technologies Inc.")
+        self.assertEqual(child.stdout.readline(), "driver ATI Technologies Inc. | Card | 4.5\n")
+        child.stdin.write("build 0\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        self.assertFalse(any(line.startswith("effect") for line in self.calls()))
+
     def test_it_stops_when_its_input_closes(self):
         child = self.start(library([(f"slow{n}", "fragment", "") for n in range(2000)]))
         child.stdout.readline(), child.stdout.readline()

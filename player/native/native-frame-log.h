@@ -639,8 +639,10 @@ static void observePlayerFrame(){
     const bool liveChanged=liveSeen!=live.pack();
     liveSeen=live.pack();
     if(const auto size=player_window::pendingResolution.exchange(0,std::memory_order_acq_rel)){
-        if(width()!=int(size>>16) || height()!=int(size&0xffff))
-            setSize(int(size>>16),int(size&0xffff),fullScreenMode(),0);
+        const int w=HIWORD(size),h=LOWORD(size);
+        const int mode=(size & window_size::RenderSize::scaled)?1:3;
+        if(width()!=w || height()!=h || fullScreenMode()!=mode)
+            setSize(w,h,mode,0);
     }
     game_pages::frame(width(),height());
     static auto desktopInput=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"AdvanceDesktopInput"));
@@ -699,18 +701,14 @@ static void observePlayerFrame(){
             routeTitleHandle=0;
         }
     }
-    if(checkpoint && (lastFrame<0 || id%120==0)){
-        const int desiredMode=(!interactive && borderless)?1:3;
-        if(!interactive || (lastFrame<0 && player_window::launcherWindow())){
-            const char *w=std::getenv("REINCOMP_WINDOW_WIDTH"),*h=std::getenv("REINCOMP_WINDOW_HEIGHT");
-            RECT client{};
-            const auto parent=player_window::launcherWindow();
-            const bool embedded=parent && GetClientRect(parent,&client) && client.right>0 && client.bottom>0;
-            const int desiredW=embedded?client.right:(interactive && w?std::atoi(w):3840);
-            const int desiredH=embedded?client.bottom:(interactive && h?std::atoi(h):2160);
-            if(width()!=desiredW || height()!=desiredH || (lastFrame<0 && fullScreenMode()!=desiredMode))
-                setSize(desiredW,desiredH,desiredMode,0);
-        }
+    if(checkpoint && !interactive && (lastFrame<0 || id%120==0)){
+        const int desiredMode=borderless?1:3;
+        RECT client{};
+        const auto parent=player_window::launcherWindow();
+        const bool embedded=parent && GetClientRect(parent,&client) && client.right>0 && client.bottom>0;
+        const int desiredW=embedded?client.right:3840,desiredH=embedded?client.bottom:2160;
+        if(width()!=desiredW || height()!=desiredH || (lastFrame<0 && fullScreenMode()!=desiredMode))
+            setSize(desiredW,desiredH,desiredMode,0);
     }
     static int previousIdleTarget=0;
     if(checkpoint && (idleTarget || idleTarget!=previousIdleTarget || liveChanged || lastFrame<0 || id%120==0)){

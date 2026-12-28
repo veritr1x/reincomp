@@ -316,6 +316,7 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 	cmd := exec.Command(game, "-force-glcore45", "-screen-width", width, "-screen-height", height, "-screen-fullscreen", "0",
 		"-logFile", filepath.Join(data, "player.log"))
 	cmd.Env = append(os.Environ(), "REINCOMP_NATIVE_CHECKPOINT=1", "REINCOMP_DESKTOP_BUNDLES=1",
+		"REINCOMP_BORDERLESS_SIZE="+display.size,
 		"REINCOMP_INTERACTIVE_WINDOW=1", "REINCOMP_WINDOW_WIDTH="+width, "REINCOMP_WINDOW_HEIGHT="+height,
 		"REINCOMP_INSTALL_ROOT="+root, "REINCOMP_PLAYER_DATA="+data, "REINCOMP_TARGET_FPS="+display.fps)
 	if registrySettings(data) {

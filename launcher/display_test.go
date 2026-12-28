@@ -185,6 +185,7 @@ func TestDesktopWindowModes(t *testing.T) {
 		args := strings.Join(cmd.Args, " ")
 		env := strings.Join(cmd.Env, "\n")
 		if !strings.Contains(args, "-screen-fullscreen 0") || !strings.Contains(args, "-screen-width 1200") ||
+			!slices.Contains(cmd.Env, "REINCOMP_BORDERLESS_SIZE=1920x1080") ||
 			strings.Contains(env, "REINCOMP_EXCLUSIVE_SIZE=native") != (value == "exclusive") ||
 			strings.Contains(env, "REINCOMP_NATIVE_FULLSCREEN=1") != (value == "borderless") {
 			t.Errorf("window mode %q produced %s", value, args)

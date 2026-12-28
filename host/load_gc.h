@@ -13,20 +13,32 @@ namespace load_gc {
 constexpr int64_t MiB=1024*1024;
 constexpr int64_t deckHeap=416*MiB;
 constexpr int64_t movementSpace=160*MiB;
+constexpr int64_t battleHeap=768*MiB;
+
+// A three-wave quest can use over 640 MiB between the loading scan and
+// the result screen. Leave several GiB for native assets and the driver.
+inline bool roomForBattleHeap(uint64_t total,uint64_t available,uint64_t commit) {
+    return total>=12*1024*MiB && available>=6*1024*MiB && commit>=6*1024*MiB;
+}
 
 // Boehm reads this before the game loads its graphics preset. The Deck
 // profile at 120 FPS used about 240 MiB after loading, then about 5 MiB
 // per minute of sustained movement. Leave room for a half-hour session
 // and fragmentation. The collector can still run and grow the heap.
-inline std::map<std::string,std::string> environment(bool deck,int launchFps) {
+inline std::map<std::string,std::string> environment(bool deck,int launchFps,bool battleSpace=false) {
+    if (!deck && launchFps>=60 && battleSpace)
+        return {{"GC_INITIAL_HEAP_SIZE",std::to_string(battleHeap)}};
     if (!deck || launchFps!=120) return {};
     return {{"GC_INITIAL_HEAP_SIZE",std::to_string(deckHeap)}};
 }
 
-inline bool needsCollection(int64_t used,int64_t heap,bool deck120) {
+inline bool needsCollection(int64_t used,int64_t heap,bool deck120,bool battle=false) {
     if (used<=0 || heap<used) return false;
     const auto remaining=heap-used;
     if (deck120 && heap>=deckHeap) return remaining<=movementSpace;
+    // Quest selection and loading can already have filled most of the
+    // initial heap. Allow for the first frame and three waves of snapshots.
+    if (battle && heap>=battleHeap) return remaining<=288*MiB;
     return remaining<=24*MiB && remaining<=heap/8;
 }
 
@@ -59,11 +71,11 @@ struct Policy {
     // Only repeated liveness walks share a cooldown. The default battle
     // loader already gates this check to one fade per battle, and a quick
     // Try Again can fill the heap before a minute has elapsed.
-    static void collectIfNeeded(const Api &api,bool deck120=false,Clock::time_point *nextWalk=nullptr) {
+    static void collectIfNeeded(const Api &api,bool deck120=false,Clock::time_point *nextWalk=nullptr,bool battle=false) {
         auto now=Clock::now();
         if ((nextWalk && now<*nextWalk) || api.disabled() || api.incremental()) return;
         const auto used=api.used(),heap=api.heap();
-        if (!needsCollection(used,heap,deck120)) return;
+        if (!needsCollection(used,heap,deck120,battle)) return;
         if (nextWalk) *nextWalk=now+std::chrono::minutes(1);
         api.collect(2);
         std::fprintf(stderr,"Load GC: %lld KiB used of %lld KiB, reclaimed %lld KiB in %.1f ms\n",

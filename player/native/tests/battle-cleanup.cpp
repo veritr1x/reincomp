@@ -132,10 +132,21 @@ int main() {
     clockMs += 60000;
     ServiceBattleCleanup();
     assert(calls.log.empty());  // No maintenance flush in the middle of play.
+    assert(!paceRequests());
+    savingWave();
+    assert(paceRequests());
     stopQuest(0x7000);
+    assert(paceRequests());
     assert(exitDeadline);
-    request(0x828ab2c4);  // Try Again and Done both release the scene.
+    request(afterSceneRelease);  // Try Again and Done both release the scene.
+    assert(collections == 4 && deferredScans == 2 && exitDeadline);
+    assert(!s.gpr.x0.qword && s.gpr.pc.qword == afterSceneRelease);
+    clockMs += 2100;
+    ServiceBattleCleanup();
+    assert(calls.log.empty());
+    request(0x828a50c0);  // LoadSceneAsync collects the outgoing scene too.
     assert(collections == 5 && !exitDeadline && !deferredScans);
+    assert(paceRequests() && !loadingOut() && !paceRequests());
 
     startQuest();
     for (int i = 0; i < 100; ++i) prepareMetadata();
@@ -179,6 +190,107 @@ int main() {
     request(afterLoadingDispose);
     stopQuest(0x7000);
     assert(collections == 10 && !deferredScans && !exitDeadline);
+    collections = 0;
+
+    // Under physical or commit pressure the scan starts before the fade.
+    // The matching disposal must not start it again, even if headroom
+    // recovers. Other callers, including worker threads, still collect.
+    for (auto low : {&physical, &commit}) {
+        *low = 4ull << 30;
+        startQuest();
+        current = 2;
+        assert(!loadingOut() && calls.log.empty());
+        current = owner;
+        assert(loadingOut() && !loadingOut());
+        assert((calls.log == std::vector<addr_t>{cleanAsync, forgetTask}));
+        current = 2;
+        request(afterLoadingDispose);
+        current = owner;
+        request(afterWaveDispose);
+        assert(collections == 2);
+        *low = 8ull << 30;
+        s.gpr.x0.qword = 123;
+        s.gpr.pc.qword = 0;
+        request(afterLoadingDispose);
+        assert(collections == 2 && !deferredScans && !s.gpr.x0.qword && s.gpr.pc.qword == afterLoadingDispose);
+        request(afterLoadingDispose);
+        stopQuest(0x7000);
+        assert(collections == 3 && calls.log.size() == 2 && !exitDeadline);
+        calls.log.clear();
+        collections = 0;
+    }
+
+    commit = 3ull << 30;
+    startQuest();
+    assert(loadingOut());
+    stopQuest(0x7000, 0x832cf8e0);
+    request(afterLoadingDispose);  // A later field or menu still needs its own scan.
+    assert(collections == 1 && calls.log.size() == 2 && !deferredScans && !exitDeadline);
+    commit = 8ull << 30;
+    calls.log.clear();
+    collections = 0;
+
+    // The release window is specific to a normal battle, its caller and
+    // the main thread. A second call must still collect.
+    auto finishQuest = [&] {
+        startQuest();
+        assert(loadingOut());
+        request(afterLoadingDispose);
+        stopQuest(0x7000);
+    };
+    finishQuest();
+    current = 2;
+    request(afterSceneRelease);
+    current = owner;
+    request(afterSceneRelease);
+    assert(collections == 1 && deferredScans == 2);
+    request(afterSceneRelease);
+    assert(collections == 2 && !deferredScans && !exitDeadline);
+    finishQuest();
+    request(0x1234);
+    request(afterSceneRelease);
+    assert(collections == 4 && !exitDeadline);
+    startQuest();
+    assert(loadingOut());
+    request(afterLoadingDispose);
+    stopQuest(0x7000, 0x832cf8e0);
+    request(afterSceneRelease);
+    assert(collections == 5 && !exitDeadline);
+    finishQuest();
+    clockMs += 1001;
+    request(afterSceneRelease);
+    assert(collections == 6 && !exitDeadline);
+
+    // Keep the low-memory safeguard even when only the incoming load
+    // is missing. Pressure, the fade and timeout all flush exactly once.
+    finishQuest();
+    commit = 3ull << 30;
+    request(afterSceneRelease);
+    assert(collections == 6 && exitDeadline == clockMs + 1000);
+    clockMs += 1000;
+    ServiceBattleCleanup();
+    assert((calls.log == std::vector<addr_t>{cleanAsync, forgetTask}));
+    assert(!deferredScans && !exitDeadline);
+    calls.log.clear();
+    commit = 8ull << 30;
+    for (int reason : {0, 1, 2}) {
+        finishQuest();
+        request(afterSceneRelease);
+        if (reason == 0) {
+            physical = 3ull << 30;
+            clockMs += 250;
+        } else if (reason == 1) {
+            assert(!loadingOut());
+        } else {
+            clockMs += 5000;
+        }
+        ServiceBattleCleanup();
+        physical = 8ull << 30;
+        ServiceBattleCleanup();
+        assert((calls.log == std::vector<addr_t>{cleanAsync, forgetTask}));
+        assert(!exitDeadline && !deferredScans);
+        calls.log.clear();
+    }
     collections = 0;
 
     request(afterWaveDispose);

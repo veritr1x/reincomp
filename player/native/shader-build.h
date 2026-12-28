@@ -10,13 +10,14 @@
 // Windows drivers read their store.
 //
 // It reads the file of shader_library.py and writes lines to stdout:
-//   driver VENDOR | RENDERER | VERSION
+//   driver VENDOR | RENDERER | VERSION [| first draw 2]
 //   sample US COUNT     the time one program took on average, in microseconds,
 //                       from a few spread over the file, and how many it holds
 //   built N             the programs before number N are built
 //   done REFUSED        after the last one
 // After "sample" it waits for "build N" on stdin, to go on from program N.
 // It stops when stdin closes.
+#include "shader-draw.h"
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <algorithm>
@@ -85,11 +86,7 @@ struct Functions {
     void (APIENTRY *finish)();
     PFNGLMAXSHADERCOMPILERTHREADSKHRPROC maxThreads;  // null without the extension
 
-    template<class Find> bool load(Find find) {
-        const auto get = [&](auto &function, const char *name) {
-            function = reinterpret_cast<std::decay_t<decltype(function)>>(find(name));
-            return function != nullptr;
-        };
+    template<class Get> bool load(Get get) {
         if (!get(maxThreads, "glMaxShaderCompilerThreadsKHR")) get(maxThreads, "glMaxShaderCompilerThreadsARB");
         return get(createShader, "glCreateShader") && get(shaderSource, "glShaderSource") &&
             get(compileShader, "glCompileShader") && get(deleteShader, "glDeleteShader") &&
@@ -109,7 +106,12 @@ struct Builder {
     static constexpr size_t ahead = 8;
     const Library &library;
     const Functions &gl;
-    std::deque<GLuint> waiting;
+    struct Pending {
+        GLuint program;
+        FirstDraw::Layout layout;
+    };
+    std::deque<Pending> waiting;
+    const FirstDraw *firstDraw = nullptr;
     int refused = 0;
 
     GLuint shader(GLenum type, uint32_t index) {
@@ -122,30 +124,39 @@ struct Builder {
         return id;
     }
     // As Unity puts a program together. A driver's store also goes by these settings.
-    void add(size_t index) {
+    void add(size_t index, PFNGLGETSHADERIVPROC checkStage = nullptr) {
         const auto &[vertex, fragment, attributes] = library.programs[index];
         const GLuint program = gl.createProgram();
         const GLuint parts[] = {shader(GL_VERTEX_SHADER, vertex), shader(GL_FRAGMENT_SHADER, fragment)};
-        for (GLuint part : parts) gl.attachShader(program, part);
+        for (GLuint part : parts) {
+            // Unity waits on each stage before it attaches it. Radeon
+            // otherwise serializes a much larger binary on a warm driver.
+            GLint compiled = 0;
+            if (checkStage) checkStage(part, GL_COMPILE_STATUS, &compiled);
+            gl.attachShader(program, part);
+        }
         std::string names = library.text(attributes);
+        const auto layout = firstDraw ? FirstDraw::layout(names) : FirstDraw::Layout{};
         GLuint location = 0;
         for (char *name = std::strtok(names.data(), " "); name; name = std::strtok(nullptr, " "))
             gl.bindAttribLocation(program, location++, name);
         gl.programParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
         gl.linkProgram(program);
         for (GLuint part : parts) gl.deleteShader(part);
-        waiting.push_back(program);
+        waiting.push_back({program, layout});
         if (waiting.size() >= ahead) finishOne();
     }
     void finishOne() {
+        const auto &[program, layout] = waiting.front();
         GLint linked = 0;
-        gl.getProgramiv(waiting.front(), GL_LINK_STATUS, &linked);
+        gl.getProgramiv(program, GL_LINK_STATUS, &linked);
         // Mesa answers before its threads are done, and drops their work with the program.
         if (gl.maxThreads)
-            for (GLint done = 0; gl.getProgramiv(waiting.front(), GL_COMPLETION_STATUS_KHR, &done), linked && !done;)
+            for (GLint done = 0; gl.getProgramiv(program, GL_COMPLETION_STATUS_KHR, &done), linked && !done;)
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
         refused += !linked;
-        gl.deleteProgram(waiting.front());
+        if (linked && firstDraw) firstDraw->run(gl.getProgramiv, program, layout);
+        gl.deleteProgram(program);
         waiting.pop_front();
     }
     void finish() {
@@ -160,21 +171,35 @@ inline void say(const char *line) {
 }
 
 // The caller has made an OpenGL context current, of the kind the game uses.
-template<class Find> int run(std::FILE *from, Find find) {
+template<class Find, class Prepare = std::nullptr_t>
+int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
     char line[1024];
     Library library;
     Functions gl;
     if (!library.open(from)) return std::fputs("Shaders: the collected file is missing or damaged\n", stderr), 2;
-    if (!gl.load(find)) return std::fputs("Shaders: this OpenGL driver lacks a function\n", stderr), 3;
+    const auto get = [&](auto &function, const char *name) {
+        function = reinterpret_cast<std::decay_t<decltype(function)>>(find(name));
+        return function != nullptr;
+    };
+    if (!gl.load(get)) return std::fputs("Shaders: this OpenGL driver lacks a function\n", stderr), 3;
     if (gl.maxThreads) gl.maxThreads(0xffffffffu);
     const auto name = [&](GLenum what) {
         const auto text = reinterpret_cast<const char *>(gl.getString(what));
         return text ? text : "";
     };
-    std::snprintf(line, sizeof line, "driver %s | %s | %s\n", name(GL_VENDOR), name(GL_RENDERER), name(GL_VERSION));
+    FirstDraw firstDraw{};
+    // The launcher keys its saved progress by this line. An old link-only
+    // pass must not cause it to skip the first draw on an existing install.
+    const bool draw = !std::strcmp(name(GL_VENDOR), "ATI Technologies Inc.") && firstDraw.prepare(get);
+    std::snprintf(line, sizeof line, "driver %s | %s | %s%s\n", name(GL_VENDOR), name(GL_RENDERER), name(GL_VERSION),
+                  draw ? " | first draw 2" : "");
     say(line);
 
-    Builder builder{library, gl, {}};
+    if constexpr (!std::is_same_v<Prepare, std::nullptr_t>) {
+        // On NVIDIA the Windows helper limits draws to the battle profile.
+        if (draw || !std::strcmp(name(GL_VENDOR), "NVIDIA Corporation")) prepare(library, gl, get);
+    }
+    Builder builder{library, gl, {}, draw ? &firstDraw : nullptr};
     using Clock = std::chrono::steady_clock;
     const size_t count = library.programs.size(), few = std::min<size_t>(count, 64);
     const auto start = Clock::now();

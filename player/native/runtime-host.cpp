@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include "battle-programs.h"
 #include <map>
 #include <string>
 #include <string_view>
@@ -132,6 +133,8 @@ static addr_t livenessMarker(addr_t callback,bool objects){
 // The same callbacks as a plain table, so that game code reaches them without the import lookup.
 recomp::EngineBinding engineBindings[8192];
 void registerEngine(const char *name,void *fn) {
+    if(!std::strcmp(name,"UnityEngine.GL::GLIssuePluginEvent"))
+        battle_programs::issue=reinterpret_cast<battle_programs::Issue>(fn);
     const auto marker=engineBase+8*registered++;
     const std::string key=name;
     if(androidReady){
@@ -229,14 +232,20 @@ static const bool earlyGcSlot=[]{(void)native_gc::current.get();return true;}();
 #include "field-metadata.h"
 #include "library-recall.h"
 #include "battle-cleanup.h"
+#include "battle-entry.h"
 #include "field-load-queue.h"
 #include "story-work.h"
 #include "master-table-queries.h"
+#ifndef REINCOMP_JP
+#include "battle-results.h"
+#endif
 #include "liveness-walk.h"
 // A deferred asset scan no longer signals the adapter's post-walk policy.
 // Check once on the Unity thread before PlayOutAsync starts the fade. A
 // nested guest call preserves the loading continuation's collector roots.
 static void prepareBattleHeap() {
+    if (std::getenv("REINCOMP_TRACE_BATTLE_CLEANUP"))
+        std::fprintf(stderr,"Battle graphics level %d\n",bunker::windows::frame_rate::GraphicsLevel());
     static const load_gc::Api gc{
         [] { return bool(threads->Run(modules->Symbol(handle,"il2cpp_gc_is_disabled"))); },
         [] { return bool(threads->Run(modules->Symbol(handle,"il2cpp_gc_is_incremental"))); },
@@ -244,7 +253,7 @@ static void prepareBattleHeap() {
         [] { return int64_t(threads->Run(modules->Symbol(handle,"il2cpp_gc_get_heap_size"))); },
         [](int generation) { threads->Run(modules->Symbol(handle,"il2cpp_gc_collect"),{addr_t(generation)}); }
     };
-    load_gc::Policy::collectIfNeeded(gc);
+    load_gc::Policy::collectIfNeeded(gc,false,nullptr,true);
 }
 #include "bunker-events.h"
 #include "external-mods.h"
@@ -352,6 +361,18 @@ extern "C" void __real__ZN6recomp21PublishGuestOverridesEv();
 extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     liveness_walk::installTestVisitors();
     battle_cleanup::install();
+    recomp::AddGuestDirectEntry(GAME_PC(83a05030),battle_entry::activate);
+    recomp::AddGuestDirectEntry(GAME_PC(83a0523c),battle_entry::activateConductor);
+    recomp::AddGuestDirectEntry(GAME_PC(83a04b64),battle_entry::update);
+    recomp::AddGuestDirectEntry(GAME_PC(83a04d3c),battle_entry::lateUpdate);
+#ifndef REINCOMP_JP
+    battle_results::install();
+    recomp::AddGuestDirectEntry(GAME_PC(830ccdc0),battle_entry::beginSound);
+    recomp::AddGuestDirectEntry(GAME_PC(82c04ff8),battle_entry::setupTimelines);
+    recomp::AddGuestDirectEntry(GAME_PC(82eeceec),battle_entry::registerOne);
+    recomp::AddGuestDirectEntry(GAME_PC(83249080),battle_entry::registerComponents);
+    recomp::AddGuestDirectEntry(GAME_PC(833cd744),battle_entry::requestMover);
+#endif
     real_time_battle::install();
     recomp::AddGuestDirectEntry(GAME_PC(84d7fd7c),summonCameraEulerAngles);
     if(std::getenv("REINCOMP_TRACE_GAME_PAGES")){
@@ -407,9 +428,9 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         else recomp::AddGuestDirectEntry(GAME_PC(830cfc3c),StartFollowPathRelease);
         const auto profile=std::getenv("REINCOMP_BENCH_PROFILE");
         recomp::AddGuestDirectEntry(GAME_PC(83da6318),field_load_queue::canExecute);
+        recomp::AddGuestDirectEntry(GAME_PC(83d8edcc),field_load_queue::prepare);
         if(!profile || !std::strcmp(profile,"native-checkpoint-field")){
             field_load_queue::paceField=true;
-            recomp::AddGuestDirectEntry(GAME_PC(83d8edcc),field_load_queue::prepare);
             recomp::AddGuestDirectEntry(GAME_PC(83d9921c),field_load_queue::paceInventory);
         }
     }
@@ -469,6 +490,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
             if(p.pc==GAME_PC(8306e628)){
                 loadingOut=0;
                 if(GetCurrentThreadId()==owner){
+                    battle_programs::install();
                     field_load_queue::loading=true;
                     field_metadata::begin();
                 }
@@ -868,7 +890,9 @@ extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
     if(GetCurrentThreadId()==owner)field_load_queue::prepareTicks=0;
     download_menu::poll();
+    if(GetCurrentThreadId()==owner && field_load_queue::loading) battle_programs::prepareNext();
     battle_cleanup::prepareMetadata();
+    battle_entry::prepareNext();
     if(!target)return 0; // The game's own frame rate still services menu completion.
     field_metadata::prepareNext();
     // The last limit and the value written for it, so that a changed limit replaces it.

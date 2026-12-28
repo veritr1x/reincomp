@@ -41,14 +41,20 @@ extern "C" Memory *GAME_SUB(83d8edcc)(State &,addr_t,Memory *);
 static Memory *prepare(State &s, addr_t pc, Memory *memory) {
     constexpr addr_t unityMoveNextReturn = GAME_PC(84d78500); // SetupCoroutine.InvokeMoveNext
     const auto caller = s.gpr.x30.qword;
-    if (GetCurrentThreadId() != owner || !titleLoad || !loading || caller != unityMoveNextReturn ||
+    if (GetCurrentThreadId() != owner || caller != unityMoveNextReturn)
+        return GAME_SUB(83d8edcc)(s,pc,memory);
+    const auto loaded = loadingOut.load(std::memory_order_relaxed);
+    const bool battle = battle_cleanup::paceRequests() || (battle_entry::soundLoader && battle_entry::soundLoader == battle_cleanup::defaultLoader &&
+                        !battle_cleanup::inBigHunt &&
+                        loaded && GetTickCount64() - loaded < 1800);
+    if ((!battle && !(titleLoad && loading && paceField)) ||
         field_metadata::read<int32_t>(s.gpr.x0.qword + 0x10) != 0)
         return GAME_SUB(83d8edcc)(s,pc,memory);
     static const int64_t budget = [] {
         LARGE_INTEGER hz; QueryPerformanceFrequency(&hz);
         return hz.QuadPart / 200; // 5 ms per frame for title cache checks.
     }();
-    if (prepareTicks >= budget) {
+    if (prepareTicks >= (battle ? budget / 4 : budget)) {
         s.gpr.x0.qword = 1;
         s.gpr.pc.qword = caller;
         return memory;
@@ -62,6 +68,7 @@ static Memory *prepare(State &s, addr_t pc, Memory *memory) {
 }
 extern "C" Memory *GAME_SUB(83da6318)(State &,addr_t,Memory *);
 static int64_t executorBudgetMicros(){
+    if(battle_cleanup::paceRequests())return loading?8000:1500;
     if(loading)return paceField?12000:0;
     const auto loaded=loadingOut.load(std::memory_order_relaxed);
     if(!loaded)return 0;
@@ -86,10 +93,18 @@ static Memory *canExecute(State &s,addr_t pc,Memory *memory){
     static unsigned admitted=0;
     if(caller==GAME_PC(83da6ccc)){
         active=0;
-        if(!s.gpr.x0.dword || field_metadata::read<int32_t>(executor+0x2c)<2)return result;
+        // The first file can take several milliseconds by itself. Leave it
+        // queued once when a heavy battle callback is due in this update.
+        if(!s.gpr.x0.dword)return result;
+        const auto queued=field_metadata::read<int32_t>(executor+0x2c);
+        if(queued>0 && battle_entry::postponeAsset()){
+            s.gpr.x0.qword=0;
+            return result;
+        }
+        if(queued<2)return result;
         budgetMicros=executorBudgetMicros();
         if(!budgetMicros)return result;
-        // The first request always runs. Limit further admissions in the same
+        // Once the first request starts, limit further admissions in the same
         // frame so the loading screen can still render and process input.
         active=executor;
         admitted=0;

@@ -58,7 +58,11 @@ export async function playerMethods(tools, original, patched, heads, springHeads
   await compile("snap-scroll.o",applyPatches(slice(scroll,scrollEnd),[{offset:snap-scroll,bytes:"00102e1e"}]),
     scroll,[scroll],()=>"UpdateSnapPositionBunker");
   await compile("walk.o",applyPatches(slice(walk,walkEnd),[{offset:loop-walk,bytes:livenessLoop}]),
-    walk,walks,n=>"sub_"+n.toString(16)+"_liveness",ir=>askHost(ir,mark,"MarkLivenessInPlace"));
+    walk,walks,n=>"sub_"+n.toString(16)+"_liveness",ir=>{
+      ir=askHost(ir,mark,"MarkLivenessInPlace");
+      ir=askHost(ir,loop-0x20,"VisitLivenessBitmap");
+      return askHost(ir,mark-0x134,"VisitLivenessValue");
+    });
   await compile("spring.o",patched,base,springHeads,n=>"sub_"+n.toString(16)+"_spring", ir=>
     Object.entries(answers[region]).reduce((text,[name,pc])=>askHost(text,pc,"Native"+name),ir).replace(/^(define ptr @sub_[a-f\d]+\([^\n]*\)) \{(.*?)\n\}/gms,(_,header,body)=>{
       if (region === "jp") body = orderSpringSlots(body);
