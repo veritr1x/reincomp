@@ -10,6 +10,7 @@
 #include "nx_package.h"
 #include "nxgo.h"
 #include "nx_pods.h"
+#include "nx_programs.h"
 #include "nx_assets.h"
 #include "nx_net.h"
 #include "rd_game.h"
@@ -289,12 +290,18 @@ int nx_package_start(const char *program) {
   }
   if (nxgo_status() < 0) fail("Bunker stopped. Check the master data and free SD space.");
   if (nx_pods_state() < 0) debugPrintf("[package] Bunker web app failed to start\n");
+  if (!nx_prepare_programs(progress)) {
+    nx_package_stop();
+    consoleExit(NULL);
+    return 0;
+  }
   progress("Starting the game...");
   consoleExit(NULL);
   return 1;
 }
 
 void nx_package_stop(void) {
+  nx_programs_close();
   if (!started) return;
   started = 0;
   nx_pods_stop();

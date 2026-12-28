@@ -22,6 +22,7 @@
 #include "nx_net.h"
 #ifdef NIER_STANDALONE
 #include "nx_package.h"
+#include "nx_programs.h"
 #endif
 #include "nier_overrides.h"
 #include "nier_symdump.h"
@@ -556,6 +557,9 @@ static void run_main_loop(void) {
 #ifdef NIER_EMU
     g_nier_frame = frame;
     if (frame % 120 == 0) nx_shader_cache_report();
+#ifdef NIER_STANDALONE
+    if (frame % 120 == 0) nx_programs_report();
+#endif
     nier_probes_frame();
     if (frame == 300) nier_symdump((uintptr_t)il2cpp_mod.load_virtbase, il2cpp_mod.load_size, il2cpp_sym, &il2cpp_mod);
 #endif

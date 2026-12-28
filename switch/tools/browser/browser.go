@@ -72,13 +72,14 @@ func writeLicenses(data string) error {
 // Serve Bunker's native operations to the bundled Python app. No HTML or
 // settings are constructed here. Use the same operations as control.go.
 type host struct {
+	shaders      shaderFiles
 	data, assets string
 	paused       bool
 }
 type command struct {
 	Op, Payload                         string
 	Bundle, Actor, Folder, Clip, Target string
-	Size                                int
+	Offset, Size                        int
 	Title                               bool
 }
 
@@ -184,6 +185,12 @@ func (h *host) handle(id uint32, body []byte) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return
 	}
+	if c.Op == "shader" {
+		// The loader requests a compressed range named by the read-only
+		// index. Keep shader source and binary data out of the web API.
+		out = h.shaders.read(h.assets, c)
+		return
+	}
 	result, err := h.dispatch(c)
 	if err != nil {
 		out = append([]byte{1}, err.Error()...)
@@ -193,6 +200,7 @@ func (h *host) handle(id uint32, body []byte) {
 }
 
 func (h *host) run() {
+	defer h.shaders.close()
 	for {
 		n := exchange(9, 0, nil)
 		if n <= 0 || n > 64<<20 {

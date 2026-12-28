@@ -224,7 +224,7 @@ $(OUTPUT).elf: $(FFMPEG)
 endif
 ifneq ($(MESA_PREFIX),)
 $(OUTPUT).elf: $(MESA)
-nx_shader_cache.o: $(wildcard $(MESA_PREFIX)/maxwell-cache-id)
+nx_shader_cache.o nx_programs.o: $(wildcard $(MESA_PREFIX)/maxwell-cache-id)
 endif
 $(OUTPUT).elf : $(OFILES)
 # main.c logs __DATE__/__TIME__ as the build stamp -- rebuild it whenever
@@ -239,7 +239,7 @@ nx_pods_module.o: $(TOPDIR)/tools/pods/module.c
 $(OUTPUT).elf: $(filter %.a,$(PODS_LIBS))
 NROFLAGS += --romfsdir=$(PYTHON_PREFIX)/rom
 $(OUTPUT).nro: $(PYTHON_PREFIX)/rom/packages.bin $(PYTHON_PREFIX)/rom/stdlib.zip \
-               $(PYTHON_PREFIX)/rom/web.zip
+               $(PYTHON_PREFIX)/rom/$(REGION).gles $(PYTHON_PREFIX)/rom/web.zip
 nxgo_image.o: $(BUNKER_SERVER) $(TOPDIR)/source/server/nxgo_image.S
 	$(CC) $(ASFLAGS) -x assembler-with-cpp -DNXGO_SERVER='"$<"' -c $(TOPDIR)/source/server/nxgo_image.S -o $@
 endif

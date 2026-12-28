@@ -50,11 +50,12 @@ int nx_pods_request(const void *input, size_t length, void **output, size_t *siz
   }
   *output = box.output;
   *size = box.size;
+  int unavailable = stopping || box.input != NULL;
   box.input = box.output = NULL;
   box.size = box.length = box.running = 0;
   mutexUnlock(&box.lock);
   mutexUnlock(&box.caller);
-  return *output != NULL;
+  return *output ? 1 : unavailable ? -1 : 0;
 }
 
 long nx_pods_exchange(int op, unsigned id, void *buffer, long size) {

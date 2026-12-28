@@ -332,7 +332,15 @@ static void banded_glReadPixels(int x, int y, int w, int h, unsigned format, uns
   real_glReadPixels(x, y, w, h, format, type, out);
 }
 
+#ifdef NIER_STANDALONE
+#include "nx_programs.h"
+#endif
+
 void *egl_wrap_gl(const char *name, void *real) {
+#ifdef NIER_STANDALONE
+  void *prepared = nx_cached_program_proc(name, real);
+  if (prepared) real = prepared;
+#endif
   if (real && !strcmp(name, "glReadPixels")) { real_glReadPixels = real; real = (void *)banded_glReadPixels; }
 #if defined(NIER_EMU) && !defined(NIER_MESA_SKINNING)
   if (real && !strcmp(name, "glGetString")) { real_glGetString = real; real = (void *)es30_glGetString; }

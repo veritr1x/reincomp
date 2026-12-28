@@ -136,6 +136,9 @@ def compile_package(bunker: Path, output: Path) -> None:
             dst = output / "app" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, dst)
+    for region in ("jp", "global"):
+        plan = zlib.decompress((HERE.parent / "shaders" / (region + ".idx.z")).read_bytes())
+        (output / (region + ".gles")).write_bytes(plan)
     package_notices(bunker, output / "licenses")
     compile_templates(app, output / "app")
     for src, name in ((bunker / "VERSION", "bunker.txt"), (native.parents[1] / "launcher/VERSION", "player.txt")):

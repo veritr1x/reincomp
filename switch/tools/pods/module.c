@@ -66,7 +66,7 @@ static PyObject *call(PyObject *self, PyObject *request) {
   Py_BEGIN_ALLOW_THREADS
   ok = nx_pods_request(input, (size_t)length, &data, &size);
   Py_END_ALLOW_THREADS
-  if (!ok || !data || !size) {
+  if (ok <= 0 || !data || !size) {
     free(data);
     return PyErr_Format(PyExc_RuntimeError, "Bunker's server is unavailable");
   }
