@@ -5,6 +5,18 @@ import asyncio
 from pathlib import Path
 
 
+async def wait_for_services(bridge, web, media) -> bool:
+    """Only publish Overview when all three local services can take requests."""
+    while not (bridge.stopping() or web.should_exit or media.should_exit):
+        state = bridge.server_status()
+        if state < 0:
+            break
+        if state and web.started and media.started:
+            return True
+        await asyncio.sleep(0.1 if not state else 0.025)
+    return False
+
+
 async def warm_archive(database: Path, app, port: int, token: str) -> int | None:
     """Populate Archive's normal caches once. Never follow a redirect to index setup."""
     if not database.is_file():

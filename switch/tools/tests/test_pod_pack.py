@@ -5,11 +5,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pods.pack import package_app
-from pods.read_ahead import warm_archive
+from pods.read_ahead import wait_for_services, warm_archive
 
 
 class PackageTests(unittest.TestCase):
@@ -42,6 +43,32 @@ class PackageTests(unittest.TestCase):
             tree = rom / "app"
             files = {p.relative_to(tree).as_posix(): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
             self.assertEqual(files, resources)
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_overview_waits_for_game_and_both_sites(self):
+        server = Mock(stopping=lambda: False)
+        server.server_status.side_effect = [0, 0, 1, 1]
+        web = SimpleNamespace(started=True, should_exit=False)
+        media = SimpleNamespace(started=True, should_exit=False)
+
+        async def advance(delay):
+            media.started = server.server_status.call_count != 2
+
+        with patch("pods.read_ahead.asyncio.sleep", side_effect=advance):
+            self.assertTrue(await wait_for_services(server, web, media))
+        self.assertEqual(server.server_status.call_count, 4)
+
+    async def test_stop_or_failed_service_does_not_publish(self):
+        server = Mock(stopping=lambda: False, server_status=lambda: -1)
+        site = SimpleNamespace(started=True, should_exit=False)
+        self.assertFalse(await wait_for_services(server, site, site))
+        server.server_status = lambda: 1
+        site.should_exit = True
+        self.assertFalse(await wait_for_services(server, site, site))
+        site.should_exit = False
+        server.stopping = lambda: True
+        self.assertFalse(await wait_for_services(server, site, site))
 
 
 class ArchiveWarmTests(unittest.IsolatedAsyncioTestCase):

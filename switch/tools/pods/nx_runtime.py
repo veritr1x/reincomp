@@ -288,11 +288,14 @@ async def serve(native):
     session = native.root / "bunker-site.json"
 
     async def supervise():
-        while not web.started or not media.started:
-            if native.bridge.stopping() or web.should_exit or media.should_exit:
-                web.should_exit = media.should_exit = True
-                return
-            await asyncio.sleep(0.025)
+        from read_ahead import wait_for_services, warm_archive
+
+        # Overview and the first save snapshot both use the Go service.
+        # Advertising the site earlier can leave repeated page requests
+        # waiting for its command queue throughout a cold start.
+        if not await wait_for_services(native.bridge, web, media):
+            web.should_exit = media.should_exit = True
+            return
         port = sock.getsockname()[1]
         other = second.getsockname()[1]
         if native.emulator:
@@ -305,7 +308,6 @@ async def serve(native):
         # Reuse Bunker's normal startup read-ahead for templates, language
         # packs and content while the game is still at the splash screen.
         import bunker_warm
-        from read_ahead import warm_archive
 
         running = asyncio.get_running_loop()
 

@@ -52,6 +52,7 @@ static PyObject *cipher_update(PyObject *self, PyObject *args) {
 }
 
 #include "nx_pods.h"
+#include "nxgo.h"
 #include "nx_package.h"
 #include "rd_game.h"
 #include "config.h"
@@ -106,6 +107,7 @@ static PyObject *quit_game(PyObject *self, PyObject *args) {
 }
 
 static PyObject *stopping(PyObject *self, PyObject *args) { return PyBool_FromLong(nx_pods_stopping()); }
+static PyObject *server_status(PyObject *self, PyObject *args) { return PyLong_FromLong(nxgo_status()); }
 static PyObject *revision(PyObject *self, PyObject *args) { return PyLong_FromUnsignedLong(nx_pods_revision()); }
 static PyObject *high_fps(PyObject *self, PyObject *args) { return PyBool_FromLong(config.high_frame_rate); }
 static PyObject *paths(PyObject *self, PyObject *args) {
@@ -127,6 +129,7 @@ static PyMethodDef methods[] = {
   {"revision", revision, METH_NOARGS, NULL},
   {"quit_game", quit_game, METH_NOARGS, NULL},
   {"stopping", stopping, METH_NOARGS, NULL},
+  {"server_status", server_status, METH_NOARGS, NULL},
   {"high_fps", high_fps, METH_NOARGS, NULL},
   {"paths", paths, METH_NOARGS, NULL},
   {"cipher_open", cipher_open, METH_VARARGS, NULL},
