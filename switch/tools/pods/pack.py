@@ -104,6 +104,17 @@ def package_app(app: Path, output: Path, add) -> None:
             shutil.copyfile(file, dst)
 
 
+def switch_restore_hook(src: bytes) -> bytes:
+    # Bunker installs a database-swap hook but 2.16 calls the local mobile
+    # implementation directly. Keep its backup, validation and retention
+    # handling and route only the final swap through the platform hook.
+    local = b"            swap(selected)"
+    hook = b"            backup_service._swap_database(selected)"
+    if src.count(local) + src.count(hook) != 1:
+        raise RuntimeError("Check Bunker's restore flow before packaging it for Switch")
+    return src.replace(local, hook)
+
+
 def compile_package(bunker: Path, output: Path) -> None:
     if sys.version_info[:2] != (3, 11):
         raise RuntimeError("Build Pod Programs with Python 3.11.")
@@ -118,6 +129,8 @@ def compile_package(bunker: Path, output: Path) -> None:
     def add(name, src):
         part = name.removesuffix(".py")
         mod = part.removesuffix("/__init__").replace("/", ".")
+        if mod == "android_runtime":
+            src = switch_restore_hook(src)
         if mod == "uvicorn":
             # Embed the HTTP server, excluding its CLI and multiprocessing
             # supervisor. libnx cannot spawn child processes.
@@ -158,7 +171,7 @@ def compile_package(bunker: Path, output: Path) -> None:
         (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
     for name in ("resource-setup.html", "resource-setup.css"):
         shutil.copyfile(native / name, output / name)
-    for name in ("launcher.py", "nx_runtime.py", "read_ahead.py"):
+    for name in ("launcher.py", "nx_runtime.py", "nx_save.py", "read_ahead.py"):
         add(name, (HERE / name).read_bytes())
     # Ryujinx does not implement the browser applet. Its authenticated
     # Chromium bridge can fetch this immutable tree in one loopback trip,

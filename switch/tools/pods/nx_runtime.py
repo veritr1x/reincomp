@@ -172,6 +172,10 @@ class Native:
             self.bridge.phase(2 if message == android_runtime.t("pods.runtime.preparing_names") else 1)
 
         self.config = android_runtime.configure(self.data, self.game, self.data, self.edit, report)
+        from lunar_base.web.services import backup_service
+        from nx_save import install_restore
+
+        install_restore(self.config, backup_service, android_runtime.database_uri, android_runtime.t)
         self.config.REVISIONS_DIR = self.revision.parent
         self.config.GAME_DB_PATH = self.snapshot_path
         # Bunker's upstream desktop bytecode cache is on a writable disk.
