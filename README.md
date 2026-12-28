@@ -2,6 +2,8 @@
 
 Play **NieR Re[in]carnation** on **Windows or Linux** with a mouse, keyboard or controller. The game runs natively on x86-64 using the desktop Unity player and [Bunker](https://github.com/veritr1x/bunker) for offline play.
 
+For the experimental **[Switch homebrew player](switch/README.md)**, use a Switch-enabled Bunker builder. Put the generated NRO and the extracted `revision/0` folder together on your SD card. The desktop steps below apply to Windows and Linux.
+
 **[Build the game](https://veritr1x.github.io/bunker/)** · <a name="build-offline-without-the-web-builders-site"></a>[Offline builder](docs/setup.md#offline-builder) · [What's new](CHANGELOG.md)
 
 ## How to play

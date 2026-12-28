@@ -5,6 +5,24 @@ above the dated sections it holds.
 
 ## Unreleased
 
+### Switch homebrew
+
+- Added an experimental [Switch player](switch/README.md) for Global and Japanese game files. Pair the NRO with the extracted assets from the same edition. Each edition keeps its own saves.
+- Tap the Bunker icon or press **+ and − together** to open the original Overview page. From there, open Pod Programs, Display or Archive.
+- Added 30 FPS, 60 FPS and Unlimited settings and resolutions up to 1080p. First launch prepares the shader cache. Actual frame rates depend on the scene and device.
+- Reused the open game archive during scene changes so readers can load different parts of the APK without reopening it.
+- Tested in Ryujinx. The system browser and performance on physical hardware still need verification.
+
+### Graphics
+
+- Borderless mode on Windows now honors the selected resolution.
+- Stabilized FSR and DLSS motion vectors far from the world origin. Windows diagnostics now include upscaler timings and long frames.
+
+### Battles
+
+- Applied the desktop battle loading and result-screen fixes to the Japanese edition. Both editions now prepare the snapshot formatters during loading.
+- Restored regional event presets and updated the notice pack for Japanese home cards, Anecdotes and the New Year's Grab Bag.
+
 ### Game files
 
 - Fixed a loading freeze in the Cage after changing story characters or texture packs on Windows and Linux. Existing installations get the fix on update. You can leave Unlock Hidden Stories on. If you used the story cache repair tool, the first launch restores the missing cache entries automatically.
