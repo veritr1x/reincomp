@@ -1,5 +1,6 @@
 // Linux GLX/Vulkan integration test. Uses an offscreen context, no Unity or game files.
 #define GL_GLEXT_PROTOTYPES
+#include "../../native/fsr31-live.h"
 #include <GL/glx.h>
 #include "../../native/fsr31-pass.h"
 #include <cmath>
@@ -35,11 +36,12 @@ int main(int argc, char **argv) {
     const bool dlss = std::getenv("REINCOMP_UPSCALER") && !std::strcmp(std::getenv("REINCOMP_UPSCALER"), "dlss");
     SceneFrame frame{};
     frame.camera = 1;
+    frame.choice = dlss ? live::Dlss : live::Fsr3;
     frame.nearClip = .1f;
     frame.farClip = 100.f;
     frame.verticalFov = 1.f;
     frame.sharpness = .2f;
-    for (int i=0; i<16; i+=5) frame.clipFromWorld[i]=frame.worldFromClip[i]=1.f;
+    frame.clipFromWorld=motion::camera(motion::identity,motion::identity);
     for (unsigned scale : {2u, 1u}) {
         ++frame.generation;
         frame.renderWidth=dlss && !fallback ? 640 : 192;

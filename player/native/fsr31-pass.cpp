@@ -161,9 +161,8 @@ struct Pass {
         const char *fragment=R"(#version 450
         layout(binding=14) uniform sampler2D depthMap;
         layout(binding=15) uniform sampler2D sceneColor;
-        layout(location=0) uniform mat4 worldFromClip;
-        layout(location=4) uniform mat4 previousClipFromWorld;
-        layout(location=8) uniform vec2 jitterUV;
+        layout(location=0) uniform mat4 previousFromCurrent;
+        layout(location=4) uniform vec2 jitterUV;
         in vec2 uv;
         layout(location=0) out float depth;
         layout(location=1) out vec2 motion;
@@ -171,10 +170,9 @@ struct Pass {
         void main(){
             color=texelFetch(sceneColor,ivec2(gl_FragCoord.xy),0);
             depth=texture(depthMap,uv).r;
-            vec2 sampleUV=uv+jitterUV;
-            vec4 world=worldFromClip*vec4(sampleUV*2.-1.,depth*2.-1.,1.);
-            vec4 prev=previousClipFromWorld*world;
-            motion=prev.w>1e-6 ? clamp((prev.xy/prev.w*.5+.5)-sampleUV,vec2(-1.),vec2(1.)) : vec2(0.);
+            vec2 ndc=(uv+jitterUV)*2.-1.;
+            vec4 prev=previousFromCurrent*vec4(ndc,depth*2.-1.,1.);
+            motion=prev.w>1e-6 ? clamp((prev.xy/prev.w-ndc)*.5,vec2(-1.),vec2(1.)) : vec2(0.);
         })";
         auto vs=shader(GL_VERTEX_SHADER,vertex),fs=shader(GL_FRAGMENT_SHADER,fragment);
         program=g.createProgram();g.attachShader(program,vs);g.attachShader(program,fs);g.link(program);
@@ -391,27 +389,33 @@ void FSR_CALLBACK renderEvent(int event,void *data){
                    frame.index,frame.generation,active->bridge.upscaler().name().c_str(),timing::elapsed(init));
         }
         stage="inputs";
+        const auto now=timing::Clock::now();
+        const float ms=std::chrono::duration<float,std::milli>(now-lastFrame).count();
+        sample.gap=haveHistory?ms:0;
+        std::optional<Matrix> transform;
+        if(!haveHistory)sample.reset="first";
+        else if(previous.scene!=frame.scene)sample.reset="scene";
+        else if(previous.camera!=frame.camera)sample.reset="camera";
+        else if(frame.index!=previous.index+1)sample.reset="frame-gap";
+        else if(ms>200)sample.reset="time-gap";
+        else {
+            double change=0;
+            for(unsigned i=0;i<16;++i)change=std::max(change,std::abs(frame.clipFromWorld[i]-previous.clipFromWorld[i]));
+            if(change<=3)transform=motion::previousFromCurrent(previous.clipFromWorld,frame.clipFromWorld);
+            if(!transform)sample.reset="matrix";
+        }
         {
             DrawState state;
             g.bindFramebuffer(GL_DRAW_FRAMEBUFFER,active->fb);g.bindArray(active->vao);g.use(active->program);
             glViewport(0,0,w,h);g.bindUnit(14,frame.sceneDepth);g.bindSampler(14,active->sampler);
             g.bindUnit(15,frame.sceneColor);g.bindSampler(15,active->sampler);
-            g.matrix(active->program,0,1,GL_FALSE,frame.worldFromClip.data());
-            bool continuous=haveHistory && previous.scene==frame.scene && previous.camera==frame.camera && frame.index==previous.index+1;
-            g.matrix(active->program,4,1,GL_FALSE,continuous?previous.clipFromWorld.data():frame.clipFromWorld.data());
-            g.offset(active->program,8,frame.jitterX/w,frame.jitterY/h);
+            g.matrix(active->program,0,1,GL_FALSE,transform?transform->data():motion::identity.data());
+            g.offset(active->program,4,frame.jitterX/w,frame.jitterY/h);
             glDrawArrays(GL_TRIANGLES,0,3);
         }
         if(auto error=glGetError())throw std::runtime_error("FSR input preparation GL error "+std::to_string(error));
-        auto now=std::chrono::steady_clock::now();
-        float ms=std::chrono::duration<float,std::milli>(now-lastFrame).count();
-        float matrixChange=0;
-        for(unsigned i=0;i<16;++i)matrixChange=std::max(matrixChange,std::abs(frame.clipFromWorld[i]-previous.clipFromWorld[i]));
-        sample.inputs=timing::elapsed(start,now)-sample.setup;
-        sample.gap=haveHistory?ms:0;
-        sample.reset=!haveHistory?"first":previous.scene!=frame.scene?"scene":previous.camera!=frame.camera?"camera":
-                     frame.index!=previous.index+1?"frame-gap":ms>200?"time-gap":matrixChange>3?"matrix":"none";
-        const bool reset=std::strcmp(sample.reset,"none")!=0;
+        sample.inputs=timing::elapsed(start)-sample.setup;
+        const bool reset=!transform;
         stage="dispatch";
         active->bridge.dispatch(frame.jitterX,frame.jitterY,reset?8.f:ms,frame.nearClip,frame.farClip,frame.verticalFov,frame.sharpness,reset,sample);
         stage="output";

@@ -249,12 +249,6 @@ int setting(const char *key,int fallback,int limit) {
     char *end=nullptr;long n=std::strtol(value,&end,10);
     return !*end && n>=0 && n<=limit ? int(n) : fallback;
 }
-Matrix multiply(const Matrix& a, const Matrix& b) {
-    Matrix out{};
-    for(unsigned col=0; col<4; ++col) for(unsigned row=0; row<4; ++row)
-        for(unsigned k=0; k<4; ++k) out[4*col+row] += a[4*k+row]*b[4*col+k];
-    return out;
-}
 float halton(unsigned index,unsigned base) {
     float value=0, scale=1;
     for(; index; index/=base) {scale/=base;value+=(index%base)*scale;}
@@ -378,7 +372,6 @@ void prepare(Object cam) {
     static const auto setProjection=icall<void(*)(Object,const float*)>("UnityEngine.Camera::set_projectionMatrix_Injected");
     static const auto view=icall<void(*)(Object,float*)>("UnityEngine.Camera::get_worldToCameraMatrix_Injected");
     static const auto gpuProjection=icall<void(*)(const float*,bool,float*)>("UnityEngine.GL::GetGPUProjectionMatrix_Injected");
-    static const auto inverse=icall<void(*)(const float*,float*)>("UnityEngine.Matrix4x4::Inverse_Injected");
     static const auto nearClip=icall<float(*)(Object)>("UnityEngine.Camera::get_nearClipPlane");
     static const auto farClip=icall<float(*)(Object)>("UnityEngine.Camera::get_farClipPlane");
     static const auto fov=icall<float(*)(Object)>("UnityEngine.Camera::get_fieldOfView");
@@ -415,8 +408,7 @@ void prepare(Object cam) {
     proj(cam,originalProjection.data());
     Matrix worldToView,clipFromView;
     view(cam,worldToView.data());gpuProjection(originalProjection.data(),true,clipFromView.data());
-    frame.clipFromWorld=multiply(clipFromView,worldToView);
-    inverse(frame.clipFromWorld.data(),frame.worldFromClip.data());
+    frame.clipFromWorld=motion::camera(clipFromView,worldToView);
     unsigned phase=frame.index%std::max(1u,unsigned(8.f*width/float(frame.renderWidth)*width/float(frame.renderWidth)))+1;
     // Do not jitter menus until the render thread has seen a compatible
     // color/depth pair. Some transition screens have no 3D pass at all.

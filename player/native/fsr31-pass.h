@@ -4,13 +4,12 @@
 #else
 #define FSR_CALLBACK
 #endif
-#include <array>
+#include "fsr31-motion.h"
 #include <chrono>
 #include <cstdint>
 #include <string>
 
 namespace fsr31 {
-using Matrix = std::array<float,16>;
 struct SceneFrame {
     uint32_t index, width, height, renderWidth, renderHeight;
     uintptr_t camera;
@@ -19,7 +18,7 @@ struct SceneFrame {
     bool copyOutput=true;
     int scene;
     float nearClip, farClip, verticalFov, jitterX, jitterY, sharpness;
-    Matrix clipFromWorld, worldFromClip;
+    motion::Camera clipFromWorld;
     bool reversed;
     // Display's choice for this frame (fsr31-live.h): which upscaler, and the
     // count of choices so far, so a new one is tried afresh after a failure.
