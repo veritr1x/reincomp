@@ -89,20 +89,20 @@ grep -q 'restart_scene\.cpp' "$here/../CMakeLists.txt" && grep -q 'foreach(entry
 if [ -n "${REINCOMP_TEST_IL2CPP:-}" ]; then
     REINCOMP_TEST_BUNKER=$1 python3 "$here/test_bunker_library_patches.py"
 fi
-# The desktop scheduler, arena, scene, camera and HUD have changes on top
-# of Bunker 2.8.1. Flag upstream drift in those files too, so a new pin
-# cannot silently drop a mobile fix when desktop headers are refreshed.
+# Compare the desktop variants against the flattened Bunker 2.14.0 headers.
+# Mobile now shares assist switches, combos and the warning and dodge cues.
+# Desktop retains its own hit timing, stagger feedback and input buffering.
 if [ -f "$core/real_time_battle.h" ]; then
     for header in "$here"/../../../host/real_time_*.h; do
         upstream="$core/${header##*/}"
         if cmp -s "$header" "$upstream"; then continue; fi
         case "${header##*/}" in
             real_time_arena.h)  base=8be3e1feb40f012ffa574a83e292789afcaa1bb879fe75284ed53e7b4f26b6c7 ;;
-            real_time_battle.h) base=4f3b756994440af5ceaf3979f9d7739a6233a5211819de4c1b8f8d14af33ee12 ;;
+            real_time_battle.h) base=296c2a5d3544764f433d1ff82161b78c73291db3161e23f20ebf57f723f0f4b3 ;;
             real_time_camera.h) base=35b2d431c45b33418482b1a5f3660d7c709b56921ed7a50e2f76bc090671d12b ;;
             real_time_controls.h) base=efe11252395e3d55ab1cda477ad8df19c1393752d11083febdecf987fec8c0bb ;;
             real_time_scene.h)  base=4466af7287d846fa8c818eeae47155d66fdc4d5d7d09c95abbca836b682a0edf ;;
-            real_time_view.h)   base=9cb6a8f6543ec7889deff44abadfb66b10cc875bcc801a4bfc8b92b238b52eb4 ;;
+            real_time_view.h)   base=ffe8ede529aa5c47f6f5a6c7bad9fb33fa344498aa6791dfe0351ef7db9ecae7 ;;
             *) cmp "$header" "$upstream"; continue ;;
         esac
         printf '%s  %s\n' "$base" "$upstream" | sha256sum -c -
@@ -114,7 +114,9 @@ g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native/tests/real-time-battle.cpp"
 # Display's frame rate overlay (Bunker's frame_stats.c): what it is told, and that the player feeds it.
 g++ -std=c++17 -Wall -Wextra "$here/../../native/tests/frame-picture.cpp" -o "$out/frame_picture"
 "$out/frame_picture"
-grep -q 'frameStats(current.frameStats)' "$here/../display_settings.cpp" && grep -q 'frame_stats_rules\.c' "$here/../CMakeLists.txt" ||
+grep -q 'shown=current.frameStats' "$here/../display_settings.cpp" &&
+    grep -q 'frameStats(shown)' "$here/../display_settings.cpp" &&
+    grep -q 'frame_stats_rules\.c' "$here/../CMakeLists.txt" ||
     { echo "FAIL the player does not build in or feed the frame rate overlay"; exit 1; }
 # The native controller every player shares, its game side, and the phones' bridge against Bunker's core.
 g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native/tests/pad-native.cpp" -o "$out/pad_native"
