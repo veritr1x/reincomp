@@ -248,61 +248,6 @@ static long wait_word(void *word, int op, int value, const int64_t *timeout) {
   return rc == KERNELRESULT(TimedOut) ? -110 : -11;
 }
 
-/* The runtime reserves a span, then commits pages at fixed addresses inside
- * it. libnx supplies physical pages on allocation. Restrict fixed commits to
- * a known reservation, including the sparse page summary tables. */
-typedef struct { uintptr_t start; size_t size; } Span;
-static Span spans[2048];
-static Mutex span_lock;
-static size_t allocated;
-
-static long mapping(long addr, long length, int flags, int fd, long offset, int release) {
-  if (length <= 0 || length > (1L << 30)) return -12;
-  size_t bytes = ALIGN_MEM((size_t)length, 4096ul);
-  if (!release && !(flags & 0x20)) return nxgo_map_file(fd, bytes, offset, flags & 1);
-  uintptr_t p = (uintptr_t)addr;
-  long result = -12;
-  mutexLock(&span_lock);
-  if (release || (flags & 0x10)) {
-    for (size_t i = 0; i < sizeof spans / sizeof spans[0]; ++i) {
-      Span *s = &spans[i];
-      if (!s->start || p < s->start || bytes > s->size || p - s->start > s->size - bytes) continue;
-      if (release) {
-        if (s->start == p && s->size == bytes) {
-          free((void *)p);
-          allocated -= bytes;
-          *s = (Span){0};
-        }
-        result = 0;
-      } else result = addr;
-      break;
-    }
-  } else if (!p) {
-    /* Reject hints outside our allocator. Go retries with its normal
-     * aligned allocation path. An aligned base also avoids prefix splits. */
-    for (size_t i = 0; i < sizeof spans / sizeof spans[0]; ++i) {
-      if (spans[i].start) continue;
-      size_t alignment = bytes >= (4u << 20) ? 4u << 20 : 4096;
-      void *block = memalign(alignment, bytes);
-      if (!block) break;
-      memset(block, 0, bytes);
-      spans[i] = (Span){(uintptr_t)block, bytes};
-      allocated += bytes;
-      result = (long)block;
-      break;
-    }
-  }
-  mutexUnlock(&span_lock);
-  if (release && result < 0) return nxgo_unmap_file((void *)addr, bytes);
-  if (result < 0 && (!addr || flags & 16))
-    nxgo_log("cannot allocate %zu KiB, flags=%x, mapped=%zu MiB", bytes >> 10, flags, allocated >> 20);
-#ifdef NXGO_TRACE
-  if ((!addr && bytes >= 4194304) || (result < 0 && (!addr || flags & 16)))
-    nxgo_log("allocation %zu KiB flags=%x total=%zu MiB result=%ld", bytes >> 10, flags, allocated >> 20, result);
-#endif
-  return result;
-}
-
 long nxgo_call(long a, long b, long c, long d, long e, long f, int number, NxGoThread *thread) {
   atomic_store_explicit(&last_call[thread - slots], number, memory_order_relaxed);
   if (number == 0x4e58) return nier_view_exchange(a, b, (void *)c, d);
@@ -376,11 +321,11 @@ long nxgo_call(long a, long b, long c, long d, long e, long f, int number, NxGoT
     case 172: return 100;
     case 173: case 174: case 175: case 176: case 177: return 1;
     case 178: return thread->tid;
-    case 215: return mapping(a, b, 0, 0, 0, 1);
+    case 215: return nxgo_mapping(a, b, 0, 0, 0, 1);
     case 220: /* clone: Go saves m, g, fn on the supplied child stack. */
       if (!(a & 0x10000) || !b) return -38;
       return start_thread(thread->resume, (void *)b);
-    case 222: return mapping(a, b, d, e, f, 0);
+    case 222: return nxgo_mapping(a, b, d, e, f, 0);
     case 233: /* madvise: Go expects DONTNEED to zero pages. */
       if (c == 4 && b > 0) memset((void *)a, 0, b);
       return 0;

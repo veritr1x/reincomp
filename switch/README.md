@@ -148,6 +148,15 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_program_index.c -
 ./test_program_index.exe switch/tools/shaders/global.idx.z switch/tools/shaders/jp.idx.z
 ```
 
+On Linux, test the Switch server's memory mappings and save file handling from the repository root. The mapping test repeats SQLite's 64 KiB alignment sequence 10,000 times and checks that all memory is released.
+
+```sh
+for name in nxgo_memory save_files; do
+    gcc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iswitch/tools/tests/nx_host "switch/tools/tests/test_$name.c" -o "/tmp/test_$name" || exit 1
+    "/tmp/test_$name" || exit 1
+done
+```
+
 Use the emulator build with `debug_log=1`. A `[present]` line summarizes 120 intervals between successful EGL swaps, including waits. A `[cadence]` line reports input and render timing. Check for a prepared `[field]` scene, the expected `[gfx]` lines and visible characters before starting the test. Measure idle and movement separately after scene entry. Keep captures and menu transitions outside those samples.
 
 ```powershell

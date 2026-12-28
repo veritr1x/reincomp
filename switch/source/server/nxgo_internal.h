@@ -20,6 +20,7 @@ long nxgo_call(long a, long b, long c, long d, long e, long f, int number, NxGoT
 long nxgo_files(int number, long a, long b, long c, long d, long e, long f);
 long nxgo_network(int number, long a, long b, long c, long d, long e, long f);
 int nxgo_file_init(const char *root, const char *assets);
+long nxgo_mapping(long addr, long length, int flags, int fd, long offset, int release);
 long nxgo_map_file(int fd, size_t length, long offset, int shared);
 long nxgo_unmap_file(void *addr, size_t length);
 int nxgo_virtual_fd(int fd);
