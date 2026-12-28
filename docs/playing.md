@@ -97,6 +97,44 @@ Mama Points still have their own exchange.
 See [what Everything open includes](builder-content.md) for details about
 summons, exchanges and rewards.
 
+## Filtering and sorting
+
+Open **Filter** in Subquests, Summons, Premium Shop or Exchange. Search by
+name or ID, choose a category or check **Results** for the matching tabs.
+On a local server you can also search the contents of a tab and open **More**.
+
+| Screen | What you can narrow down |
+| --- | --- |
+| Subquests | Quest type, campaign, uncleared stages, unfinished missions, difficulty, rewards, stamina cost and recommended force |
+| Premium Summons | Cost, campaign, character, costume series, weapon, affordable draws, remaining draws, missing featured costumes, guaranteed four-star draws and pity |
+| Premium Shop | Shop type, refresh schedule, pack contents, price in yen, free or discounted offers, stock and limited-time offers |
+| Exchange | Exchange type, refresh schedule, currency owned, affordability, stock, rewards and missing weapons or costumes |
+
+Select several rewards or ranges to accept any of them. Choices across
+groups must match the same offer or stage. For example, **Affordable** and
+**In stock** together find exchanges with an item you can buy now. The
+filter narrows the list of tabs. Opening a tab still shows its full contents.
+
+In **Results**, check an entry to pin it above the rest. **Favorites only**
+shows just your pins. Choose **OK** to save the choices for this screen or
+**Cancel** to discard edits. **Reset → OK** clears the filters and sort order.
+Uncheck a favorite in **Results** to remove the pin.
+
+Choose **Sort → Date Added**, then **Oldest First** or **Newest First**.
+Under **Date source**, **Original release** uses the earliest known release
+in your region. Choose **This run** to use the opening date of the specific
+edition you're looking at. The choice also controls the year and month filters
+and the UTC dates in **Results**.
+
+**Rerun** marks entries linked to an earlier release. Without that link, both
+choices use the same opening date. Restocking a shop doesn't change its date.
+Entries with unknown dates sort last.
+
+In **Everything open** and **Original calendar**, filters work on the entries
+currently available in the game. During a calendar replay, use **Ending Soon**
+to sort by the next deadline or **Ends in 7 days** to find entries closing
+within a week of your in-game date.
+
 ## Hidden Stories
 
 Complete a story's missions to unlock it in the Library. To read all Hidden

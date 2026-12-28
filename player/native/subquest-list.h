@@ -212,7 +212,10 @@ static void update(P scroll) {
     list.rows.resize(rows);
     for (int i = 0; i < rows; ++i) {
         P row = child(content, i);
-        if (list.rows[i] != row) changed = true;
+        // Sorting Subquests moves the existing buttons. Their artwork is
+        // tracked by object, so keep offscreen rows dormant and let the
+        // viewport pass below restore just the ones that came into view.
+        if (!list.eventPicker && list.rows[i] != row) changed = true;
         list.rows[i] = row;
     }
     if (changed && !list.buildingDormantRows) {

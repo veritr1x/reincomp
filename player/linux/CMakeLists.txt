@@ -10,6 +10,9 @@ if(NOT BUNKER)
 endif()
 # Its native files side by side, as the patches and sources below name them.
 set(bunker_core "${CMAKE_CURRENT_BINARY_DIR}/bunker-native")
+# Refresh the flattened headers when a local Bunker filter changes.
+file(GLOB filter_headers CONFIGURE_DEPENDS "${BUNKER}/native/ui/filter_*.h" "${BUNKER}/native/ui/in_game_filter.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filter_headers})
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${BUNKER}/scripts/flat_native.py" "${bunker_core}" RESULT_VARIABLE flat_native)
 if(flat_native)
   message(FATAL_ERROR "Could not copy Bunker's native folder.")
@@ -36,8 +39,10 @@ add_custom_command(OUTPUT ${mod_driver_sources}
             "${bunker_core}/free_cam_ui.c" "${bunker_core}/free_cam_pose.c" "${bunker_core}/free_cam_pose.h" "${bunker_core}/free_cam.h"
             "${bunker_core}/battle_mods_ui.c" VERBATIM)
 add_custom_command(OUTPUT "${header_source}"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/in_game_filter.h" "${CMAKE_CURRENT_BINARY_DIR}/filter_unity.h"
     COMMAND "${Python3_EXECUTABLE}" "${header_builder}" "${bunker_core}" "${header_source}"
-    DEPENDS "${header_builder}" "${bunker_core}/bunker_button.c" "${bunker_core}/controller_actions.h" VERBATIM)
+    DEPENDS "${header_builder}" "${bunker_core}/bunker_button.c" "${bunker_core}/controller_actions.h"
+            "${bunker_core}/in_game_filter.h" "${bunker_core}/filter_unity.h" VERBATIM)
 set(bunker_sources
     "${header_source}" "${bunker_core}/bunker_button_layout.c" "${bunker_core}/arena_season.c" "${bunker_core}/big_hunt_season.c"
     "${bunker_core}/controller_rules.c" ${mod_driver_sources} "${bunker_core}/battle_mods_settings.c"
