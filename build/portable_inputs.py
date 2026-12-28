@@ -38,6 +38,13 @@ def download(folder, item, base_url=RELEASE):
     if kept and kept.is_file() and digest(kept) == expected:
         shutil.copyfile(kept, path)
         return path
+    # A local Bunker build can prepare the pinned pack before its release is published.
+    if item == NOTICES:
+        checkout = Path(os.environ.get('BUNKER_CHECKOUT') or ROOT.parent/'bunker')
+        prepared = checkout/'inputs/bunker-notices.zip'
+        if prepared.is_file() and digest(prepared) == expected:
+            shutil.copyfile(prepared, path)
+            return path
     pending = path.with_suffix('.partial')
     req = urllib.request.Request(base_url+name, headers={'User-Agent':'reincomp-source-build'})
     print(f'Fetching {name}', flush=True)

@@ -926,6 +926,7 @@ var noticeDigest string
 var oldNotices = map[int64]string{
 	149423609: "306a4695f28bf30b0dba2bdd3516d23051f18474ddfd52bd994d328730ef278d",
 	163732193: "3da8ab34420dd1f01bb8b98db62f74a465ef69ca8f6d9891f6e4f6b27e098a17",
+	163732256: "385bd5dd4c099be8e060f7ea9c91a65889f58688f39e9d80ff1e7bc27428dc3c",
 }
 
 func installBundledNotices(root, assets string) error {

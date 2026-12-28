@@ -69,7 +69,8 @@ def check_calendar_medals(master, region, base):
     original = windows(dict(tables(master)), "EntityMConsumableItemTerm", "ConsumableItemTermId")
     for offset in (0, 280 * calendar.WEEK):
         output = base / ("calendar.bin.e" if offset else "calendar-view.bin.e")
-        calendar.build_master(master, output, offset, view=offset == 0)
+        timeline = calendar.JAPAN if region == "jp" else calendar.GLOBAL
+        calendar.build_master(master, output, offset, view=offset == 0, timeline=timeline)
         data = dict(tables(output))
         shops = windows(data, "EntityMShop", "ShopId")
         terms = windows(data, "EntityMConsumableItemTerm", "ConsumableItemTermId")
@@ -90,12 +91,28 @@ def check_everything(data, region, tickets):
         return {row[field] for row in data["EntityM" + table] if row["StartDatetime"] <= at < row["EndDatetime"]}
 
     chapters = active("EventQuestChapter", "EventQuestChapterId")
+    rows = {r["EventQuestChapterId"]: r for r in data["EntityMEventQuestChapter"] if r["EventQuestChapterId"] in chapters}
+    records = {key for key, row in rows.items() if row["EventQuestType"] == 1}
+    variations = {key for key, row in rows.items() if row["EventQuestType"] == 2}
+    require(len(records) == (53 if region == "jp" else 52) and len(variations) == 32
+            and max(records | variations) < 10_000_000, f"{region} duplicated or missing event chapters")
+    links = {r["EventQuestLinkId"]: r for r in data["EntityMEventQuestLink"]}
+    for chapter, banner, target, item in ((510, 559, 6064, 149), (300, 329, 329001, 6055),
+                                          (301, 331, 331001, 6061), (317, 324, 324001, 6042)):
+        row = rows[chapter]
+        link = links[row["EventQuestLinkId"]]
+        require((row["BannerAssetId"], link["DestinationDomainId"], link["PossessionId"]) == (banner, target, item),
+                f"{region} wrong final edition of chapter {chapter}")
     require({400030, 400031, 400032, 400048, 400049, 400050} <= chapters, "missing crossover quests")
     require((400001 in chapters) == (region == "jp"), "wrong regional bonus quests")
-    require({500, 512, 522, 542, 549, 556, 572, 573, 584, 585, 587} <= chapters, "missing Record editions")
+    require({510, 512, 522, 542, 549, 556, 572, 573, 584, 585, 587} <= chapters, "missing Record editions")
     shops = active("Shop", "ShopId")
+    require((500 in chapters) == (6001 in shops) == (region == "jp"), "wrong regional Cage edition")
     require({6055, 6062, 6077, 6081, 6105} <= shops, "missing standalone medal shops")
-    require(not shops.intersection({3001, 4001, 6002, 10001}), "duplicate medal shops")
+    # Earlier main inventories and Valley of Light's first exchange are restored.
+    # City of Discontent's first shop was 6002 in Japan and 6017 on Global.
+    require({3001, 4001, 10001, 6017} <= shops and (6002 in shops) == (region == "jp"),
+            "wrong regional exchanges")
     valid = active("ConsumableItemTerm", "ConsumableItemTermId")
     terms = {row["ConsumableItemId"]: row["ConsumableItemTermId"] for row in data["EntityMConsumableItem"]}
     require(all(terms.get(i) in valid for i in tickets), "expired summon ticket")
@@ -124,6 +141,7 @@ def verify(args, work):
     if args.packages:
         sys.path.insert(0, str(args.packages.resolve()))
     sys.path[:0] = [str(app), str(native_release.ROOT / "recompiler/web"), str(app / "patcher")]
+    import android_calendar as calendar
     import android_content as content
     import android_patcher as patcher
     from game_regions import PROFILES
@@ -132,7 +150,10 @@ def verify(args, work):
     from lunar_base.web import config
 
     events = read(source / "internal/masterdata/summon_events.json")["events"]
+    # The server templates omit the five tickets restored from historical Variation routes.
     tickets = {ticket for event in events for ticket in event["tickets"]} | {6064, 6069, 6072}
+    for jp in (False, True):
+        tickets.update(box.ticket for group in calendar.variation_schedule(jp).values() for box in group)
     profiles = {}
 
     def tests(master, action, *other, **settings):
@@ -152,6 +173,8 @@ def verify(args, work):
                 sys.stderr.write(event["Output"])
         result.check_returncode()
         require(passed.intersection(required), f"No summon {action} test passed")
+        if action == "Everything":
+            require({"TestOpenEventTickets", "TestOpenVariationBoxes"} <= passed, "Missing latest-run service checks")
 
     rules = read(app / "japanese_campaigns.json")
     expected = {r.get("home") or content.SUMMON_KEY + r["id"]: r["id"] for r in rules}
@@ -214,7 +237,8 @@ def verify(args, work):
         overview = base / "overview"
         (overview / "patcher").mkdir(parents=True)
         shutil.copyfile(path, overview / "patcher/config.json")
-        tests(everything, "Everything", REINCOMP_TEST_OVERVIEW=str(overview))
+        tests(everything, "Everything", "TestOpenEventTickets", "TestOpenVariationBoxes",
+              REINCOMP_TEST_OVERVIEW=str(overview), BUNKER_TEST_OPEN_MASTER=str(built))
         require((overview / "summon-list.json").is_file(), f"{region} missing Overview catalogue")
         subprocess.run([args.go, "test", "-overlay=" + str(overlay), "-count=1", "-run", "^TestBuilderOverview$",
                         "./mobile/overview"], cwd=source, check=True,
@@ -279,7 +303,7 @@ def verify(args, work):
         require({r["destination"]: r["record"] for r in rows if "record" in r}
                 == (linked if region == "global" else {}), "wrong regional Record pairings")
         require(all(r["name"].startswith("JP only · ") for r in rows if r.get("japanese")), "JP only labels")
-        require(len(rows) == (585 if region == "global" else 587), "unexpected picker size")
+        require(len(rows) == (585 if region == "global" else 590), "unexpected picker size")
         return cfg, [r["id"] for r in rows]
 
     def patch(name, master, arguments):
@@ -341,7 +365,8 @@ def verify(args, work):
                   if row["StartDatetime"] <= at < row["EndDatetime"]}
         require(set(records.values()) & active == (set() if shops else set(records.values())),
                 "Record shop switch did not control the two rerun exchanges")
-        require(not active.intersection({10001, 6002}), "opened an obsolete event exchange")
+        require(not active.intersection({10001, 6017, 6002}),
+                "an unselected earlier Record exchange opened")
         chapters = {row["EventQuestChapterId"] for row in snapshot["EntityMEventQuestChapter"]
                     if row["StartDatetime"] <= at < row["EndDatetime"]}
         require(records.keys() <= chapters, "Record chapter closed with its shop")

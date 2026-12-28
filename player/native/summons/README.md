@@ -48,13 +48,19 @@ The runner checks the real first-run picker list, each selection, the ordinary h
 
 ### Fresh builds and Everything open
 
-The shared patcher embeds the approved regional presets. With Everything open, the patched Global catalog has 546 summons and 132 events. The patched JP catalog has 574 summons and 146 events. Both exclude optional entries. The All in One mod has its own switch.
+The shared patcher uses the same regional preset for fresh builds and Everything open. The Global catalog has 546 summons and 131 events. The JP catalog has 577 summons and 146 events. Both exclude optional entries. The All in One mod has its own switch.
+
+Each Record and Variation chapter opens on its latest regional run. Global has 52 Record chapters, including Cage 510 with shop 6064. Cage 500 and shop 6001 are opt-in on Global and included among the 53 Record chapters on JP. Older exchanges remain available for saved medals. Both regions have 32 Variation chapters with 66 summon tiers and 417 levels. Calendar replay retains the earlier runs. Reapplying Everything open to a matching fresh build should leave the master and snapshot history unchanged.
+
+In Custom, Record and Variation runs have separate checkboxes. Each Record opens its own exchange when the shop switch is on. Each Variation opens all its ticket tiers. The Archive timeline includes 117 historical runs on Global and 124 on JP, including closed runs. The JP-only Cage has a Global detail page but no Global timeline entry.
 
 Run the command above with both original masters to verify the preset order, table digests, first Overview card and calendar replay. If the preset changes in Bunker, rebuild the supported masters with the kit's Pyodide and update [regions.json](../../../game/regions.json) and [build-objects.mjs](../../../recompiler/web/build-objects.mjs) together.
 
 ## English in-game notices
 
-Use the matching desktop server, original Global revision, Pod name tables and a Global `summon-details.json` with all 26 entries. The notice builder uses the reviewed artwork folder, Pillow, UnityPy and the data extraction tools. Start with Bunker's notice pack 8 as its releases synced it (`bunker-notices-306a4695f28b.zip`) and choose a new output path. Bunker publishes the result as notice pack 9 (`notices-9`), and its 2.4.0 release synced it as the `bunker-notices-3da8ab34420d.zip` that `build/portable_inputs.py` pins.
+For current builds, run `python scripts/notices.py` in the Bunker checkout. This syncs notice pack 9 with the summon rules and includes the approved JP Record posters for 518, 529 and 533. The desktop builder verifies `inputs/bunker-notices.zip` against `launcher/notices.sha256` in a sibling checkout or the directory set by `BUNKER_CHECKOUT`.
+
+To reproduce the original notice pack 9, use the matching desktop server, original Global revision, Pod name tables and a Global `summon-details.json` with all 26 entries. The notice builder uses the reviewed artwork folder, Pillow, UnityPy and the data extraction tools. Start with Bunker's notice pack 8 as its releases synced it (`bunker-notices-306a4695f28b.zip`) and choose a new output path.
 
 ```sh
 python -B player/native/summons/pack_notices.py \

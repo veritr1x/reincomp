@@ -17,6 +17,24 @@ SHA = 'a' * 64
 
 
 class CandidateSource(unittest.TestCase):
+    def test_local_notice_pack_must_match_the_launcher_digest(self):
+        import portable_inputs as inputs
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pack = root / 'inputs/bunker-notices.zip'
+            pack.parent.mkdir()
+            pack.write_bytes(b'local pack')
+            expected = ('bunker-notices-test.zip', inputs.digest(pack))
+            with patch.dict('os.environ', {'BUNKER_CHECKOUT': folder, 'REINCOMP_DOWNLOADS': ''}), \
+                    patch.object(inputs, 'NOTICES', expected), \
+                    patch.object(inputs.urllib.request, 'urlopen', side_effect=OSError('offline')):
+                result = inputs.download(root, expected)
+                self.assertEqual(result.read_bytes(), pack.read_bytes())
+                result.unlink()
+                pack.write_bytes(b'wrong version')
+                with self.assertRaisesRegex(OSError, 'offline'):
+                    inputs.download(root, expected)
+
     def test_notice_pack_must_match_the_mobile_update(self):
         from portable_inputs import NOTICES
         pack = dict(name=NOTICES[0], sha256=NOTICES[1])

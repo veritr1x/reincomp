@@ -12,8 +12,8 @@
     "il2cppSHA256": "ff5c66ad2fdaa957fa005f1957988b3277331abefcdedcdb0c82e59ba2e80522",
     "unitySHA256": "3bc0bb2434171854839f9e4da00504f4ff413e0237ecea80b8a1cbbf6c8d3c9f",
     "metadataSHA256": "7ae75b594082b3a603a82f68d497d6c3aea30881b94496b2c11d8de71f8321d2",
-    "patchedMasterSHA256": "cbcb598c784bda2ef3f22d1f02f19d29738547bf38622db9fae39162ea358cbd",
-    "masterTablesSHA256": "41fb80116754356b53871f3b9ccb6485d2dd10d2d601935d3b898fb83d358e01"
+    "patchedMasterSHA256": "fb2de704d8cc6bb635ebb9f17bc9d1d2298b27109aa2eee547a88a605d6956ba",
+    "masterTablesSHA256": "1ab6a7373aa55931bd12c4abdfc99fbe253b74ae26e048a31ce6fd08e70fb10b"
   },
   "jp": {
     "label": "Japanese",
@@ -28,7 +28,7 @@
     "il2cppSHA256": "37a0335eb3eef53610c0cfab41ee4e210d5f1eb363d3ddd417845996e2643cda",
     "unitySHA256": "34470d5afd6b8ea78bbae2bd2c41c3d571b8fe74372fa75d57eeef97ce1360a6",
     "metadataSHA256": "6004b4008cbe633b4391f8c86327564e337995a1336e4f35c98e1cc849acc048",
-    "patchedMasterSHA256": "9ad56f6d19217c0d8ea2fc3213429aa6b0dc20b06eaf292c42118b7448d81e44",
-    "masterTablesSHA256": "b73b6647d850624c3d27d6b48380b5965222aca6679f990815f4d6f43d8a4090"
+    "patchedMasterSHA256": "1500b9179377166df40426513fbd9c21a95c13c033428d6d8ee5839c00097ea0",
+    "masterTablesSHA256": "7f8bcf0b71c840f43a624bb573a974e98f2852673cc4daaf4862a9560303a15d"
   }
 }

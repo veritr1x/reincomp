@@ -102,9 +102,13 @@ func TestCalendarEventRewards(t *testing.T) {
 	chapters := map[int32]bool{}
 	// Independent expectations for the regional exchanges and the
 	// Variation ticket quest that inherited Town of Deceit's weapon group.
-	currency := map[int32]int32{503: 35, 10_000_512: 93015, 307: 6007, 300: 1007, 301: 6001}
-	if os.Getenv("REINCOMP_CALENDAR_REGION") == "jp" {
-		currency[503], currency[10_000_512] = 11, 28
+	currency := map[int32]int32{503: 35, 512: 28, 10_000_512: 93015, 307: 6007, 300: 1007, 301: 6001}
+	japan := os.Getenv("REINCOMP_CALENDAR_REGION") == "jp"
+	if japan {
+		// JP Garden went straight from shop 6009 to the two medals of
+		// shop 6037. Shop 98013 was an additional Global-only run.
+		currency[503], currency[10_000_503] = 11, 35
+		delete(currency, 10_000_512)
 	}
 	var quests, battles, skips int
 	for id, spans := range skipLookupsOf(h).eventChapters {
@@ -130,6 +134,16 @@ func TestCalendarEventRewards(t *testing.T) {
 				}
 				if item := currency[ch.id]; item != 0 && (len(want) != 1 || want[item] <= 0) {
 					t.Fatalf("chapter %d quest %d pays %v, expected item %d", ch.id, id, want, item)
+				}
+				if japan && ch.id == 10_000_512 {
+					if want[83]+want[84] == 0 {
+						t.Fatalf("JP Garden quest %d missing medals: %v", id, want)
+					}
+					for item := range want {
+						if item != 83 && item != 84 {
+							t.Fatalf("JP Garden quest %d pays unexpected item %d", id, item)
+						}
+					}
 				}
 				u.Weapons["w1"] = store.WeaponState{UserWeaponUuid: "w1", WeaponId: weapon, LimitBreakCount: lb}
 				u.Status.StaminaMilliValue = 2_000_000
