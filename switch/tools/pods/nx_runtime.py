@@ -305,6 +305,18 @@ async def serve(native):
         # Reuse Bunker's normal startup read-ahead for templates, language
         # packs and content while the game is still at the splash screen.
         import bunker_warm
+        from read_ahead import warm_archive
+
+        running = asyncio.get_running_loop()
+
+        def archive_home():
+            # Use the existing ASGI app and loop, without routing a request from
+            # the Switch to its own BSD socket. This callback runs in bunker-warm.
+            if not native.bridge.stopping():
+                job = warm_archive(native.root / "archive/archive.db", index, other, token)
+                asyncio.run_coroutine_threadsafe(job, running).result(timeout=45)
+
+        bunker_warm.also(archive_home)
         bunker_warm.start(native.config)
         # Prepare the read-only DB during boot. On a first installation Go
         # may still be creating the save. The first editor retries if needed.

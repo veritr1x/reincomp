@@ -158,9 +158,8 @@ def compile_package(bunker: Path, output: Path) -> None:
         (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
     for name in ("resource-setup.html", "resource-setup.css"):
         shutil.copyfile(native / name, output / name)
-    for name in ("launcher.py", "nx_runtime.py"):
-        if (HERE / name).is_file():
-            add(name, (HERE / name).read_bytes())
+    for name in ("launcher.py", "nx_runtime.py", "read_ahead.py"):
+        add(name, (HERE / name).read_bytes())
     # Ryujinx does not implement the browser applet. Its authenticated
     # Chromium bridge can fetch this immutable tree in one loopback trip,
     # instead of one Switch BSD connection per stylesheet, font and script.

@@ -1,12 +1,15 @@
 """Exercise the same resource paths as the ROM application packer."""
 
+import asyncio
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pods.pack import package_app
+from pods.read_ahead import warm_archive
 
 
 class PackageTests(unittest.TestCase):
@@ -39,3 +42,34 @@ class PackageTests(unittest.TestCase):
             tree = rom / "app"
             files = {p.relative_to(tree).as_posix(): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
             self.assertEqual(files, resources)
+
+
+class ArchiveWarmTests(unittest.IsolatedAsyncioTestCase):
+    async def test_no_database_skips_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = AsyncMock()
+            self.assertIsNone(await warm_archive(Path(directory) / "archive.db", app, 1234, "token"))
+            app.assert_not_called()
+
+    async def test_only_authenticated_home_and_no_redirects(self):
+        requests = []
+
+        async def app(scope, receive, send):
+            headers = dict(scope["headers"])
+            self.assertEqual((scope["method"], headers[b"host"]), ("GET", b"127.0.0.1:1234"))
+            requests.append((scope["path"], headers[b"cookie"]))
+            self.assertEqual((await receive())["type"], "http.request")
+            if len(requests) == 1:
+                await send({"type": "http.response.start", "status": 307, "headers": [(b"location", b"/setup")]})
+            else:
+                await send({"type": "http.response.start", "status": 200})
+                await send({"type": "http.response.body", "body": b"x" * 65537, "more_body": True})
+            await send({"type": "http.response.body", "body": b""})
+            self.assertEqual((await asyncio.wait_for(receive(), 1))["type"], "http.disconnect")
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "archive.db"
+            database.touch()
+            self.assertEqual(await warm_archive(database, app, 1234, "stale"), 307)
+            self.assertEqual(await warm_archive(database, app, 1234, "ready"), 200)
+        self.assertEqual(requests, [("/", b"lunar_archive=stale"), ("/", b"lunar_archive=ready")])
