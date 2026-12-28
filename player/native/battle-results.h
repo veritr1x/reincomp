@@ -1,8 +1,7 @@
 #pragma once
 #include "../../game/guest.h"
 
-// Global 3.7.1 only. Keep all progress, date, unlock and save decisions
-// in the original game.
+// Keep all progress, date, unlock and save decisions in the original game.
 namespace battle_results {
 using field_metadata::read;
 extern "C" Memory *GAME_SUB(83564ec8)(State &, addr_t, Memory *);
@@ -91,8 +90,8 @@ static Memory *createRow(State &s, addr_t pc, Memory *memory) {
     return GAME_SUB(8468a7ec)(s, GAME_PC(8468a7ec), memory);
 }
 
-// EventStoryHierarchy uses three equality predicates, 82c83364, 83078870
-// and 830788a8, on the group and sequence lists. Give Where/ToList a
+// EventStoryHierarchy uses three equality predicates on the group
+// and sequence lists. Give Where/ToList a
 // smaller input. Never change the hierarchy's list or retain it across calls.
 static Memory *chapterGroups(State &s, addr_t pc, Memory *memory) {
     auto original = [&] { return GAME_SUB(83106a78)(s, pc, memory); };

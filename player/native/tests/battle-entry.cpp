@@ -1,3 +1,5 @@
+#include "../../../game/guest.h"
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -41,7 +43,7 @@ template<class T> T read(addr_t address) {
     T value;
     if (auto slot = slots.find(address); slot != slots.end())
         address = reinterpret_cast<addr_t>(&slot->second);
-    else if (address >= 0x87200000 && address < 0x87500000)
+    else if (address >= 0x87100000 && address < 0x87500000)
         return {}; // optional VM slots not populated in this fixture
     std::memcpy(&value, reinterpret_cast<void *>(address), sizeof value);
     return value;
@@ -63,7 +65,7 @@ struct TestModules {
 static TestModules symbols, *modules = &symbols;
 struct TestThreads {
     addr_t container = 0, actors = 0;
-    std::vector<addr_t> preparedActors, requests;
+    std::vector<addr_t> preparedActors, requests, metadata;
     std::map<unsigned, addr_t> roots;
     unsigned nextRoot = 0;
     addr_t formatter = 0;
@@ -75,7 +77,7 @@ struct TestThreads {
             return nextRoot;
         }
         if (pc == 2) return roots.at(unsigned(*args.begin()));
-        if (pc == 0x84180dbc) return reinterpret_cast<addr_t>(options);
+        if (pc == GAME_PC(84180dbc)) return reinterpret_cast<addr_t>(options);
         if (pc == 4) {
             assert(!resolved && args.size() == 4 && !args.begin()[1]);
             assert(*reinterpret_cast<addr_t *>(args.begin()[2]) == options[2]);
@@ -87,25 +89,29 @@ struct TestThreads {
             assert(roots.erase(unsigned(*args.begin())) == 1);
             return 0;
         }
-        if (pc == 0x8327fd68) return container;
-        if (pc == 0x82c96f58) return actors;
-        if (pc == 0x825c6f04) return 0;
-        if (pc == 0x825c6fb0) {
+        if (pc == GAME_PC(8327fd68)) return container;
+        if (pc == GAME_PC(82c96f58)) return actors;
+        if (pc == GAME_PC(825c6f04)) {
+            assert(args.size() == 1);
+            metadata.push_back(*args.begin());
+            return 0;
+        }
+        if (pc == GAME_PC(825c6fb0)) {
             assert(args.size() == 1 && !formatter);
             formatter = *args.begin();
             return 0;
         }
-        if (pc == 0x82eeceec) {
+        if (pc == GAME_PC(82eeceec)) {
             const auto method = args.begin()[1];
             reinterpret_cast<addr_t *>(list[2])[4 + list[3]++] = method + 100;
             return method + 100;
         }
-        if (pc == 0x833cd744) {
+        if (pc == GAME_PC(833cd744)) {
             ++reinterpret_cast<addr_t *>(args.begin()[0])[0x58 / 8];
             requests.push_back(args.begin()[1]);
             return 0;
         }
-        assert(pc == 0x82c04ff8);
+        assert(pc == GAME_PC(82c04ff8));
         preparedActors.push_back(args.begin()[1]);
         return 0;
     }
@@ -114,7 +120,6 @@ static TestThreads vm, *threads = &vm;
 #include "../battle-entry.h"
 
 namespace battle_entry {
-#ifndef REINCOMP_JP
 static unsigned starts, timelines;
 extern "C" Memory *GAME_SUB(833cd744)(State &s, addr_t, Memory *m) {
     ++reinterpret_cast<addr_t *>(s.gpr.x0.qword)[0x58 / 8];
@@ -134,7 +139,6 @@ extern "C" Memory *GAME_SUB(82c04ff8)(State &s, addr_t, Memory *m) {
 }
 extern "C" Memory *GAME_SUB(83249080)(State &s, addr_t, Memory *m) { s.gpr.pc = s.gpr.x30; return m; }
 extern "C" Memory *GAME_SUB(82eeceec)(State &s, addr_t, Memory *m) { s.gpr.pc = s.gpr.x30; return m; }
-#endif
 static unsigned count, updates, lateUpdates;
 static addr_t successor;
 static std::vector<unsigned> enabled;
@@ -192,6 +196,17 @@ int main() {
     using namespace battle_cleanup;
     using namespace battle_entry;
     using field_metadata::prepared;
+    // Values from each 3.7.1 player. Keep the expectations independent of
+    // MetadataIndex::index so selecting the wrong column fails the test.
+#ifdef REINCOMP_JP
+    constexpr unsigned component = 102239, snapshotFirst = 97002, snapshotLast = 100102;
+    constexpr unsigned resultFirst = 91973, resultLast = 74025;
+    constexpr unsigned resolver = 0x04029, finishQuest = 0x119a4, registration = 0x04a8c;
+#else
+    constexpr unsigned component = 102618, snapshotFirst = 97378, snapshotLast = 100478;
+    constexpr unsigned resultFirst = 92349, resultLast = 74387;
+    constexpr unsigned resolver = 0x040c7, finishQuest = 0x11ead, registration = 0x04b2d;
+#endif
     phase = EntryPhase::Loading;
     prepareNext(); // VM registration unavailable
     field_metadata::table = 1;
@@ -205,21 +220,21 @@ int main() {
     prepareNext();
     phase = EntryPhase::Playing;
     prepareNext();
-#ifndef REINCOMP_JP
-    assert(prepared.size() == 4 && prepared.count(102618));
+    assert(prepared.size() == 4 && prepared.count(component));
+    assert(std::count(vm.metadata.begin(), vm.metadata.end(), resolver) == 1);
     phase = EntryPhase::Loading;
-    field_metadata::slots[0x873d94c8] = 0;
+    field_metadata::slots[GAME_PC(873d94c8)] = 0;
     prepareFormatters();
     addr_t formatterClass[3] = {0, 0, reinterpret_cast<addr_t>("Unrelated")};
     auto ref = reinterpret_cast<addr_t>(formatterClass);
-    field_metadata::slots[0x873d94c8] = reinterpret_cast<addr_t>(&ref);
-    field_metadata::slots[0x8729a240] = reinterpret_cast<addr_t>(&ref);
+    field_metadata::slots[GAME_PC(873d94c8)] = reinterpret_cast<addr_t>(&ref);
+    field_metadata::slots[GAME_PC(8729a240)] = reinterpret_cast<addr_t>(&ref);
     prepareFormatters();
-    prepareSnapshotField(0x8729a240);
+    prepareSnapshotField(GAME_PC(8729a240));
     assert(!threads->formatter && !threads->resolved);
     addr_t method[3] = {0, 0, reinterpret_cast<addr_t>("GetFormatterWithVerify")};
     auto methodRef = reinterpret_cast<addr_t>(method);
-    field_metadata::slots[0x8729a240] = reinterpret_cast<addr_t>(&methodRef);
+    field_metadata::slots[GAME_PC(8729a240)] = reinterpret_cast<addr_t>(&methodRef);
     formatterClass[2] = reinterpret_cast<addr_t>("BattleProgressBinaryResolverGetFormatterHelper");
     // A short load gave us only 16 updates in total. One has already run.
     for (int i = 1; i < 16; ++i) prepareNext();
@@ -231,20 +246,18 @@ int main() {
     assert(completedSnapshots == 1);
     phase = EntryPhase::Playing;
     for (int i = 0; i < 120; ++i) prepareNext();
-    assert(prepared.count(97378) && prepared.count(100478) && !prepared.count(92349));
+    assert(prepared.count(snapshotFirst) && prepared.count(snapshotLast) && !prepared.count(resultFirst));
     savingWave();
     current = 2;
     prepareNext();
     current = owner;
     const auto before = prepared.size();
     prepareNext();
-    assert(prepared.count(92349) && prepared.size() == before + 1);
+    assert(prepared.count(resultFirst) && prepared.size() == before + 1);
+    assert(vm.metadata.back() == finishQuest);
     for (int i = 0; i < 100; ++i) prepareNext();
-    assert(prepared.count(74387));
+    assert(prepared.count(resultLast));
     waveSaved = false;
-#else
-    assert(prepared.empty() && !threads->formatter && !completedSnapshots);
-#endif
 
     Node from, to;
     State s{};
@@ -362,16 +375,12 @@ int main() {
     phase = EntryPhase::Playing;
     setup(sequences[2]);
     call(activate, GAME_PC(83a0f100));
-#ifdef REINCOMP_JP
-    assert(!pending.state && enabled.size() == count);
-#else
     assert(pending.state && enabled.size() == 4);
     call(lateUpdate, GAME_PC(83a0f86c));
     call(lateUpdate, GAME_PC(83a0f86c));
     assert(!pending.state && enabled.size() == count);
     for (unsigned i = 0; i < count; ++i) assert(enabled[i] == i);
     assert(machine[0xd0 / 8] == 2);
-#endif
     setup(sequences[2]);
     from.name("OtherBattleState", 4);
     call(activate, GAME_PC(83a0f100));
@@ -408,7 +417,6 @@ int main() {
     call(lateUpdate, GAME_PC(83a0f86c));
     assert(lateUpdates == 1 && enabled.size() == 1 && !pending.state && !postponeAsset());
 
-#ifndef REINCOMP_JP
     auto address = [](auto *p) { return reinterpret_cast<addr_t>(p); };
     addr_t conductor[12]{}, container[64]{}, initializer[1]{}, klass[3]{};
     addr_t list[4]{}, items[64]{};
@@ -424,7 +432,7 @@ int main() {
     active.list = address(list);
     arg.gpr.x0.qword = conductor[10] = 35;
     arg.gpr.x19.qword = items[5] = address(conductor);
-    arg.gpr.x30.qword = 0x82de985c;
+    arg.gpr.x30.qword = GAME_PC(82de985c);
     beginSound(arg, 0, &memory);
     assert(!starts && active.source == 35);
     arg.gpr.x0.qword = address(conductor);
@@ -443,7 +451,7 @@ int main() {
     assert(!prepareActors() && vm.preparedActors == std::vector<addr_t>({1, 2, 3}));
     arg.gpr.x0.qword = address(initializer);
     arg.gpr.x21.qword = address(list);
-    arg.gpr.x30.qword = 0x833c5fac;
+    arg.gpr.x30.qword = GAME_PC(833c5fac);
     for (unsigned i = 0; i < 5; ++i) {
         arg.gpr.x23.qword = i;
         arg.gpr.x1.qword = items[4+i];
@@ -466,8 +474,9 @@ int main() {
         field_metadata::slots[registrationSlots[i]] = address(&methods[i]);
     }
     arg.gpr.x0.qword = address(calculator);
-    arg.gpr.x30.qword = 0x83a0643c;
+    arg.gpr.x30.qword = GAME_PC(83a0643c);
     registerComponents(arg, 0, &memory);
+    assert(vm.metadata.back() == registration);
     assert(active.completed == 16 && active.repeat);
     for (unsigned end : {30, 38, 39}) {
         active.repeat = false;
@@ -475,7 +484,7 @@ int main() {
         assert(active.completed == end && active.repeat && list[3] == end+1);
     }
     for (unsigned i = 0; i < 39; ++i) {
-        arg.gpr.x30.qword = 0x832490e0;
+        arg.gpr.x30.qword = GAME_PC(832490e0);
         arg.gpr.x0.qword = address(calculator);
         arg.gpr.x1.qword = methods[i];
         registerOne(arg, 0, &memory);
@@ -491,7 +500,7 @@ int main() {
         arg.gpr.x1.qword = i;
         arg.gpr.x2.qword = 100;
         arg.gpr.x3.qword = 200;
-        arg.gpr.x30.qword = 0x833cd650;
+        arg.gpr.x30.qword = GAME_PC(833cd650);
         requestMover(arg, 0, &memory);
     };
     for (unsigned i = 1; i <= 5; ++i) request(i);
@@ -512,5 +521,4 @@ int main() {
     defaultLoader = 0;
     prepareNext();
     assert(vm.roots.empty() && !movers.size && vm.requests.size() == 6);
-#endif
 }

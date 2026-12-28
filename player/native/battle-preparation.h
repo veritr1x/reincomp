@@ -1,5 +1,4 @@
-// Included inside battle_entry. These method slots and virtual calls have
-// only been verified against the Global 3.7.1 IL2CPP image.
+// Included inside battle_entry. The method slots and calls use the selected 3.7.1 image.
 extern "C" Memory *GAME_SUB(830ccdc0)(State &, addr_t, Memory *);
 extern "C" Memory *GAME_SUB(82c04ff8)(State &, addr_t, Memory *);
 extern "C" Memory *GAME_SUB(82eeceec)(State &, addr_t, Memory *);
@@ -15,11 +14,11 @@ static addr_t itemAt(addr_t list, unsigned index) {
     return field(array, 0x20 + 8 * index);
 }
 
-// GetFormatter (0x833d094c) uses this class's static 95-entry dispatch
+// GetFormatter uses this class's static 95-entry dispatch
 // table. Let IL2CPP build it once under the loading screen. Its initializer
 // only indexes formatter types and does not need a live battle snapshot.
 static void prepareFormatters() {
-    const auto klass = field(field(0x873d94c8, 0), 0);
+    const auto klass = field(field(GAME_PC(873d94c8), 0), 0);
     if (!klass) return;
     const auto name = read<const char *>(klass + 0x10);
     if (name && std::string_view(name) == "BattleProgressBinaryResolverGetFormatterHelper")
@@ -48,11 +47,14 @@ static void prepareSnapshotFields() {
     // Closed GetFormatterWithVerify<T> method slots used by Serialize in
     // TurnBattleSnapshot, ActorSnapshot, BattleSnapshot and the two skills.
     static constexpr addr_t slots[] = {
-        0x8729a240, 0x873c7a58, 0x8734ceb0, 0x872e9590,
-        0x8729f208, 0x87246620, 0x872c6660, 0x8726dd00, 0x873d52a8, 0x8730c250,
-        0x872f8e68, 0x872f77f0, 0x872cf878, 0x8740aae8, 0x87244960, 0x872e34a0,
-        0x87309ee0, 0x872f3f30, 0x87388930, 0x8735b760, 0x87378848, 0x872dbaa8,
-        0x873256b0, 0x87409c40, 0x873bbb50, 0x8737a940,
+        GAME_PC(8729a240), GAME_PC(873c7a58), GAME_PC(8734ceb0), GAME_PC(872e9590),
+        GAME_PC(8729f208), GAME_PC(87246620), GAME_PC(872c6660), GAME_PC(8726dd00),
+        GAME_PC(873d52a8), GAME_PC(8730c250),
+        GAME_PC(872f8e68), GAME_PC(872f77f0), GAME_PC(872cf878), GAME_PC(8740aae8),
+        GAME_PC(87244960), GAME_PC(872e34a0),
+        GAME_PC(87309ee0), GAME_PC(872f3f30), GAME_PC(87388930), GAME_PC(8735b760),
+        GAME_PC(87378848), GAME_PC(872dbaa8),
+        GAME_PC(873256b0), GAME_PC(87409c40), GAME_PC(873bbb50), GAME_PC(8737a940),
     };
     static size_t next;
     for (unsigned i = 0; i < 2 && next < std::size(slots); ++i) {
@@ -212,7 +214,8 @@ static Memory *registerComponents(State &s, addr_t pc, Memory *memory) {
     const auto calculator = s.gpr.x0.qword;
     const auto list = kernelComponents(calculator);
     if (!list || calculator != containerField(0x1b0)) return GAME_SUB(83249080)(s, pc, memory);
-    threads->Run(GAME_PC(825c6f04), {0x4b2d}); // same method metadata as the guest prologue
+    constexpr MetadataIndex registration{0x04b2d, 0x04a8c}; // same list as the guest prologue
+    threads->Run(GAME_PC(825c6f04), {registration.index()});
     for (unsigned i = 0; i < std::size(registrationSlots); ++i)
         if (!methodAt(i)) return GAME_SUB(83249080)(s, pc, memory);
     active.source = calculator;

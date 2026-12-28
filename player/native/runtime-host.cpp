@@ -236,9 +236,7 @@ static const bool earlyGcSlot=[]{(void)native_gc::current.get();return true;}();
 #include "field-load-queue.h"
 #include "story-work.h"
 #include "master-table-queries.h"
-#ifndef REINCOMP_JP
 #include "battle-results.h"
-#endif
 #include "liveness-walk.h"
 // A deferred asset scan no longer signals the adapter's post-walk policy.
 // Check once on the Unity thread before PlayOutAsync starts the fade. A
@@ -365,14 +363,12 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     recomp::AddGuestDirectEntry(GAME_PC(83a0523c),battle_entry::activateConductor);
     recomp::AddGuestDirectEntry(GAME_PC(83a04b64),battle_entry::update);
     recomp::AddGuestDirectEntry(GAME_PC(83a04d3c),battle_entry::lateUpdate);
-#ifndef REINCOMP_JP
     battle_results::install();
     recomp::AddGuestDirectEntry(GAME_PC(830ccdc0),battle_entry::beginSound);
     recomp::AddGuestDirectEntry(GAME_PC(82c04ff8),battle_entry::setupTimelines);
     recomp::AddGuestDirectEntry(GAME_PC(82eeceec),battle_entry::registerOne);
     recomp::AddGuestDirectEntry(GAME_PC(83249080),battle_entry::registerComponents);
     recomp::AddGuestDirectEntry(GAME_PC(833cd744),battle_entry::requestMover);
-#endif
     real_time_battle::install();
     recomp::AddGuestDirectEntry(GAME_PC(84d7fd7c),summonCameraEulerAngles);
     if(std::getenv("REINCOMP_TRACE_GAME_PAGES")){

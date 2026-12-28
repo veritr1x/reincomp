@@ -1,4 +1,4 @@
-// Compile with MinGW: g++ -std=c++17 borderless-window.cpp -o borderless-window.exe
+// Compile with MinGW: g++ -std=c++17 borderless-window.cpp -lgdi32 -o borderless-window.exe
 #include "../window-size.h"
 #include <cassert>
 

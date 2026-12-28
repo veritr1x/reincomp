@@ -57,38 +57,38 @@ using namespace battle_results;
 
 static unsigned lookups, calls;
 static addr_t received;
-extern "C" Memory *sub_83106a78(State &s, addr_t, Memory *m) {
+extern "C" Memory *GAME_SUB(83106a78)(State &s, addr_t, Memory *m) {
     received = s.gpr.x0.qword;
     return m;
 }
-extern "C" Memory *sub_8468a7ec(State &s, addr_t pc, Memory *m) {
-    assert(pc == 0x8468a7ec && s.gpr.x0.qword == 12 && s.gpr.x1.qword == 0x214);
+extern "C" Memory *GAME_SUB(8468a7ec)(State &s, addr_t pc, Memory *m) {
+    assert(pc == GAME_PC(8468a7ec) && s.gpr.x0.qword == 12 && s.gpr.x1.qword == 0x214);
     assert(s.gpr.x2.qword == 13 && !s.gpr.x4.qword && s.gpr.x5.qword == 14);
     ++calls;
     s.gpr.x0.qword = read<addr_t>(s.gpr.x3.qword + 0x20);
     s.gpr.pc = s.gpr.x30;
     return m;
 }
-extern "C" Memory *sub_8462deb0(State &s, addr_t, Memory *m) {
+extern "C" Memory *GAME_SUB(8462deb0)(State &s, addr_t, Memory *m) {
     ++lookups;
     const auto caller = s.gpr.x30;
     s.gpr.x3 = s.gpr.x1;
     s.gpr.x0 = {12}; s.gpr.x1 = {0x214}; s.gpr.x2 = {13}; s.gpr.x5 = {14};
-    s.gpr.x30 = {0x8458b89c};
-    auto result = battle_results::invoke(s, 0x8468a7ec, m);
+    s.gpr.x30 = {GAME_PC(8458b89c)};
+    auto result = battle_results::invoke(s, GAME_PC(8468a7ec), m);
     s.gpr.pc = caller;
     return result;
 }
-extern "C" Memory *sub_83564ec8(State &, addr_t, Memory *m) {
+extern "C" Memory *GAME_SUB(83564ec8)(State &, addr_t, Memory *m) {
     addr_t rows[] = {70, 70, 71, 70};
     for (int i = 0; i < 4; ++i) {
         State s{};
         addr_t args[] = {0, 0, 0, 1, address(&rows[i])};
         s.gpr.x0 = {i == 3 ? 10u : 11u};
         s.gpr.x1 = {address(args)};
-        s.gpr.x30 = {0x835651a8};
-        createRow(s, 0x8462deb0, m);
-        assert(s.gpr.pc.qword == 0x835651a8 && s.gpr.x0.qword == address(&rows[i]));
+        s.gpr.x30 = {GAME_PC(835651a8)};
+        createRow(s, GAME_PC(8462deb0), m);
+        assert(s.gpr.pc.qword == GAME_PC(835651a8) && s.gpr.x0.qword == address(&rows[i]));
     }
     return m;
 }
@@ -101,7 +101,7 @@ int main() {
         battle_cleanup::waveSaved = mode != 0;
         vm.fail = mode == 2 ? vm.next + 2 : 0;
         calls = lookups = 0;
-        checkRows(s, 0x83564ec8, nullptr);
+        checkRows(s, GAME_PC(83564ec8), nullptr);
         assert(calls == 4 && lookups == (mode == 3 ? 3u : 4u));
         assert(!selection && vm.roots.empty());
     }
@@ -125,18 +125,18 @@ int main() {
     auto run = [&](addr_t caller) {
         s.gpr.x30 = {caller};
         s.gpr.x0 = {address(list)};
-        chapterGroups(s, 0x83106a78, nullptr);
+        chapterGroups(s, GAME_PC(83106a78), nullptr);
         return received;
     };
-    for (addr_t pc : {0x82c82954, 0x82c82e40, 0x82c82f10}) {
+    for (addr_t pc : {GAME_PC(82c82954), GAME_PC(82c82e40), GAME_PC(82c82f10)}) {
         assert(run(pc) == address(subset));
         assert(subset[3] == 2 && subset[4] == address(rows[5]) && subset[5] == address(rows[17]));
         assert(list[2] == address(items) && list[3] == 24);
     }
     assert(run(1) == address(list));
     poll = true;
-    assert(run(0x82c82954) == address(list));
+    assert(run(GAME_PC(82c82954)) == address(list));
     poll = false;
     items[7] = 0;
-    assert(run(0x82c82954) == address(list));
+    assert(run(GAME_PC(82c82954)) == address(list));
 }
