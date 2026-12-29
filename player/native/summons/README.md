@@ -48,11 +48,11 @@ The runner checks the real first-run picker list, each selection, the ordinary h
 
 ### Fresh builds and Everything open
 
-The shared patcher uses the same regional preset for fresh builds and Everything open. The Global catalog has 546 summons and 131 events. The JP catalog has 577 summons and 146 events. Both exclude optional entries. The All in One mod has its own switch.
+The web builder and Everything open use the same regional preset. Global opens 402 summons and 113 events. JP opens 429 summons and 124 events. Both exclude optional entries. The All in One mod has its own switch.
 
-Each Record and Variation chapter opens on its latest regional run. Global has 52 Record chapters, including Cage 510 with shop 6064. Cage 500 and shop 6001 are opt-in on Global and included among the 53 Record chapters on JP. Older exchanges remain available for saved medals. Both regions have 32 Variation chapters with 66 summon tiers and 417 levels. Calendar replay retains the earlier runs. Reapplying Everything open to a matching fresh build should leave the master and snapshot history unchanged.
+Records, summons, bonus quests and Variations open on their latest regional run, even when a Record changes chapter IDs. Both regions open 45 Records, including Cage 510 with shop 6064. Cage 500 is selectable manually. JP keeps shop 6001 available for saved medals. Both regions open 32 Variations with 66 summon tiers and 417 levels. Global opens 36 bonus quests and JP opens 47. Calendar replay retains the earlier runs. Reapplying Everything open to a matching fresh build should leave the master and snapshot history unchanged.
 
-In Custom, Record and Variation runs have separate checkboxes. Each Record opens its own exchange when the shop switch is on. Each Variation opens all its ticket tiers. The Archive timeline includes 117 historical runs on Global and 124 on JP, including closed runs. The JP-only Cage has a Global detail page but no Global timeline entry.
+In Custom banners, earlier runs in all four categories have separate checkboxes. Each Record opens its own exchange when the shop switch is on. Each Variation opens all its ticket tiers. The Archive timeline includes 117 historical runs on Global and 124 on JP, including closed runs. The JP-only Cage has a Global detail page but no Global timeline entry.
 
 Run the command above with both original masters to verify the preset order, table digests, first Overview card and calendar replay. If the preset changes in Bunker, rebuild the supported masters with the kit's Pyodide and update [regions.json](../../../game/regions.json) and [build-objects.mjs](../../../recompiler/web/build-objects.mjs) together.
 

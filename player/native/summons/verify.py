@@ -94,7 +94,8 @@ def check_everything(data, region, tickets):
     rows = {r["EventQuestChapterId"]: r for r in data["EntityMEventQuestChapter"] if r["EventQuestChapterId"] in chapters}
     records = {key for key, row in rows.items() if row["EventQuestType"] == 1}
     variations = {key for key, row in rows.items() if row["EventQuestType"] == 2}
-    require(len(records) == (53 if region == "jp" else 52) and len(variations) == 32
+    bonus = {key for key, row in rows.items() if row["EventQuestType"] == 9 and key >= 400000}
+    require(len(records) == 45 and len(variations) == 32 and len(bonus) == (47 if region == "jp" else 36)
             and max(records | variations) < 10_000_000, f"{region} duplicated or missing event chapters")
     links = {r["EventQuestLinkId"]: r for r in data["EntityMEventQuestLink"]}
     for chapter, banner, target, item in ((510, 559, 6064, 149), (300, 329, 329001, 6055),
@@ -103,11 +104,12 @@ def check_everything(data, region, tickets):
         link = links[row["EventQuestLinkId"]]
         require((row["BannerAssetId"], link["DestinationDomainId"], link["PossessionId"]) == (banner, target, item),
                 f"{region} wrong final edition of chapter {chapter}")
-    require({400030, 400031, 400032, 400048, 400049, 400050} <= chapters, "missing crossover quests")
+    require({400032, 400050} <= bonus and not {400030, 400031, 400048, 400049} & bonus, "wrong crossover runs")
     require((400001 in chapters) == (region == "jp"), "wrong regional bonus quests")
-    require({510, 512, 522, 542, 549, 556, 572, 573, 584, 585, 587} <= chapters, "missing Record editions")
+    require({510, 584, 585, 587} <= records and not {500, 512, 522, 542, 549, 556, 572, 573} & records,
+            "wrong default Record editions")
     shops = active("Shop", "ShopId")
-    require((500 in chapters) == (6001 in shops) == (region == "jp"), "wrong regional Cage edition")
+    require((6001 in shops) == (region == "jp"), "wrong regional Cage exchange")
     require({6055, 6062, 6077, 6081, 6105} <= shops, "missing standalone medal shops")
     # Earlier main inventories and Valley of Light's first exchange are restored.
     # City of Discontent's first shop was 6002 in Japan and 6017 on Global.
@@ -237,6 +239,9 @@ def verify(args, work):
         overview = base / "overview"
         (overview / "patcher").mkdir(parents=True)
         shutil.copyfile(path, overview / "patcher/config.json")
+        # A registered installation supplies the server defaults as well as the patched master.
+        selection = BUILDER_SELECTIONS[PROFILES[region]["masterTablesSHA256"]]
+        (overview / "content.json").write_text(json.dumps(selection["server"]), encoding="utf-8")
         tests(everything, "Everything", "TestOpenEventTickets", "TestOpenVariationBoxes",
               REINCOMP_TEST_OVERVIEW=str(overview), BUNKER_TEST_OPEN_MASTER=str(built))
         require((overview / "summon-list.json").is_file(), f"{region} missing Overview catalogue")
@@ -249,7 +254,10 @@ def verify(args, work):
                                          "server": content.server_choice(content.everything(), cfg)}
         # Table visibility on the patched master includes restored reruns.
         shutil.copyfile(overview / "summon-list.json", base / "state/summon-list.json")
-        require(profiles[region]["summons"] == content.counts(content.everything(), cfg)["summons"][0],
+        counts = content.counts(content.everything(), cfg)
+        require(counts["summons"] == ((402, 585) if region == "global" else (429, 590)), f"{region} wrong default summons")
+        require(profiles[region]["events"] == sum(counts[k][0] for k in content.EVENTS), f"{region} wrong event count")
+        require(profiles[region]["summons"] == counts["summons"][0],
                 f"{region} Overview counts unselected summons")
         require(profiles[region]["selection"] == BUILDER_SELECTIONS[PROFILES[region]["masterTablesSHA256"]],
                 f"{region} stale builder selection")
@@ -316,7 +324,6 @@ def verify(args, work):
     cfg, ids = picker("global", args.master)
     require(not homes.intersection(parse_id_list(content.all_home_ids(cfg))), "optional home in Everything")
     require("japanese" not in content.server_choice(content.everything(), cfg)["summons"], "implicit consent")
-    require(content.counts(content.everything(), cfg)["summons"] == (546, 585), "wrong default count")
 
     def choice(selection, shops=True, all_events=False):
         c = content.everything() if all_events else content.story_only()
@@ -333,7 +340,9 @@ def verify(args, work):
 
     stock = dict(tables(patch_choices("stock", content.everything())))
     check_mama_medals(stock, "global")
-    opened = dict(tables(patch_choices("all", choice(ids, all_events=True))))
+    # Adding only the JP offers must preserve the regular latest-run selection.
+    latest_and_jp = sorted(set(ids) - content.earlier_ids("summons"))
+    opened = dict(tables(patch_choices("latest-and-jp", choice(latest_and_jp, all_events=True))))
     for key in ("EntityMShop", "EntityMGachaMedal", "EntityMEventQuestChapter", "EntityMEventQuestLink"):
         require(stock[key] == opened[key], "unexpected change in " + key)
     def standard(data):

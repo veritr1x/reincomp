@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import test from "node:test";
+import {profiles} from "../build-objects.mjs";
 import {compileWindows} from "../compiler.mjs";
+
+test("the browser and native builders verify the same regional masters", async () => {
+  const regions = JSON.parse(await readFile(new URL("../../../game/regions.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(profiles).sort(), Object.keys(regions).sort());
+  for (const [region, profile] of Object.entries(profiles)) {
+    for (const key of ["masterSHA256", "patchedMasterSHA256", "masterTablesSHA256"]) {
+      assert.equal(profile[key], regions[region][key], region + " " + key);
+    }
+  }
+});
 
 test("a damaged prepared runtime never switches to a first-launch build", async t => {
   const requested = [];

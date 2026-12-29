@@ -9,6 +9,11 @@ language changes and mobile updates can then keep your selection. Existing
 saves, calendar loops, custom selections and imported masters keep their
 own state.
 
+For Records, summons, bonus quests and Variations, the web builder and
+**Everything open** select the latest run of each title in your region.
+Use **Custom banners** to open an earlier run on its own or alongside
+the latest run.
+
 To refresh an older installation, open **Bunker → Pod Programs → Content**,
 choose **Everything open** and confirm **Apply everything**. This replaces
 the active content selection. If you use **Original calendar**, keep it on
@@ -24,36 +29,34 @@ shop order and selection as **Everything open**.
 - All 18 [monthly Mama Medal exchanges](playing.md#spending-monthly-mama-medals)
   stay open. Six Record shop rewards give their original monthly medals again.
   The Mama Point exchange remains separate.
-- Both Crossover Commemoration event summons return with the six once-per-day
-  quests that supply their tickets. Event box tickets and all three Mama's
+- Both Crossover Commemoration event summons return with the latest runs
+  of their daily ticket quests. Event box tickets and all three Mama's
   Dream tickets stay valid. The Cage of Rebirth shop gives its original
   Mama's Dream ticket again.
 - Nine independent exchanges return, including Recalling Light, Summer[in]carnation,
   the FFXIV character choice and the Afterparty medal exchange.
 - The Medals shop still offers Countdown Resurrected Event Medals and Mama
   Points. The five companion substitutions in the Countdown shop remain.
-- Record events use one run and its matching exchange. Older duplicate shops,
-  redundant premium packs, obsolete recovery items and tickets without a
-  matching summon stay filtered. The 26 optional Japanese summons on Global
-  remain opt-in.
+- Record events use one run and its matching exchange. Older exchanges can
+  stay available for saved medals. Optional Japanese summons remain opt-in.
 
 ## Catalogue by edition
 
-These counts use the original 3.7.1 masters with Bunker 2.1.0, no mods and
-default settings. The game can group banners or require quest progress.
+These counts use the original 3.7.1 masters with the latest-run preset and
+no mods. The game can group banners or require quest progress.
 
 | Content | Global | Japanese |
 | --- | ---: | ---: |
-| Summons shown on Overview | 512 | 497 |
-| Events shown on Overview | 124 | 138 |
+| Summons shown on Overview | 402 | 429 |
+| Events shown on Overview | 113 | 124 |
 | Monthly Mama Medal exchanges | 18 | 18 |
-| Exchanges including monthly medals | 379 | 372 |
+| Exchanges including monthly medals | 421 | 421 |
 | Record events | 45 | 45 |
 | Variation events | 32 | 32 |
-| Bonus quests in Content | 47 | 61 |
+| Bonus quests in Content | 36 | 47 |
 
-On Global, **Choose** lists 538 summons. The 26 Japanese extras only open
-when selected. The default Overview count excludes all 26.
+**Custom banners** lists 585 summons on Global and 590 on JP, including
+earlier runs and optional offers.
 
 The original master stays available for calendar replay, custom selections
 and rebuilding after updates. Calendar replay follows the regional schedule,
