@@ -51,6 +51,15 @@ int main() {
     auto first=[&](){state.gpr.x0.qword=0;state.gpr.x1.qword=reinterpret_cast<addr_t>(&contact);get(state);return contact;};
     using namespace bunker::desktop_touch;
     assert(touches()==0);
+    // The filter reads the complete frame's text once. D is not a stick
+    // gesture while typing, and leaving the game stops text delivery.
+    static int reads;
+    reg("UnityEngine.Input::get_inputString",[]()->void *{++reads;return nullptr;});
+    input.filterKeyboard.input=[](desktop_pad::FilterKeyboard::ReadText text){if (text) text();return 1;};
+    ++number; right=true; assert(touches()==0 && touches(true)==0 && reads==1);
+    ++number; focused=false; assert(touches(true)==0 && reads==1);
+    input.filterKeyboard.input=nullptr;
+    ++number; focused=true; right=false; assert(touches()==0 && !input.filterKeyboard.active);
     ++number; press=mouse=true; assert(touches()==1 && first().phase==Began && contact.id==0 && contact.position.x==320);
     ++number; press=false; assert(touches()==1 && first().phase==Stationary);
     ++number; mouse=false; release=true; assert(touches()==1 && first().phase==Ended);

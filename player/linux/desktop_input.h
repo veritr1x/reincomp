@@ -126,7 +126,8 @@ class LinuxDesktopInput {
         if (!freeCam.toggle || !freeCam.active || !freeCam.input) return false;
         const auto pressed=[&](int code){
             const int physical=cb_key(&play.bindings,CB_CAMERA,code);
-            return game && !backgroundInput && physical>=0 && (key(physical) || (physical==304 && key(303)));
+            return game && !backgroundInput && physical>=0 && !filterKeyboard.consumes(physical) &&
+                   (key(physical) || (physical==304 && key(303)));
         };
         auto cameraPad=pad;
         play_controller::remap(cameraPad,play.bindings,CB_CAMERA);
@@ -242,6 +243,7 @@ class LinuxDesktopInput {
             storyCovered=onStory(keys);
         }
         const bool inactive=(!focused && !backgroundPad) || covered || storyCovered;
+        filterKeyboard.sample(focused && !inactive && !page,key,keyDown);
         // Ctrl and the wheel pinch where the game zooms with two fingers (the character and costume
         // viewers, pictures). Free flight keeps Ctrl to sink.
         {
@@ -277,13 +279,14 @@ class LinuxDesktopInput {
         f.battleButtons=battleMouse.sample(battle && focused && !f.covered && !flying && !mirroredMouse,
                                            pointer,at,w,h,down(1),held(1),battle?&play.combat->state.bar:nullptr);
         f.key=[this,flying](int code){
-            return !flying && (key(code) || (keyDown && keyDown(code)) || (automated && automation_pointer::keyRead(code,0)));
+            return !flying && !filterKeyboard.consumes(code) &&
+                   (key(code) || (keyDown && keyDown(code)) || (automated && automation_pointer::keyRead(code,0)));
         };
         f.pageEscape=view && view->takeEscape();
         f.touching=physical>0;
         f.moveKeys=focused && !flying && [&]{
             for (int arrow:{273,274,275,276}) if (key(arrow)) return true;
-            for (int letter:{'w','a','s','d'}) { const int code=play.keyCode(letter); if (code>=0 && key(code)) return true; }
+            for (int letter:{'w','a','s','d'}) { const int code=play.keyCode(letter); if (code>=0 && !filterKeyboard.consumes(code) && key(code)) return true; }
             return false;
         }();
         const auto out=play.frame(f,pad);
@@ -300,7 +303,7 @@ class LinuxDesktopInput {
         bunker::windows::keyboard_touch::Stick stick;
         const auto walk=[&](int letter,int arrow){
             const int code=play.keyCode(letter);
-            return focused && !flying && (key(arrow) || (code>=0 && !(code=='b' && (key(305)||key(306))) &&
+            return focused && !flying && (key(arrow) || (code>=0 && !filterKeyboard.consumes(code) && !(code=='b' && (key(305)||key(306))) &&
                 !(code==13 && (key(307)||key(308))) && play.latch.key(code,key(code) || (code==304 && key(303)))));
         };
         stick.Set('W',walk('w',273) || out.up); stick.Set('S',walk('s',274) || out.down);
@@ -363,6 +366,7 @@ class LinuxDesktopInput {
         };
     }
 public:
+    desktop_pad::FilterKeyboard filterKeyboard;
     std::function<void()> onBunkerOpen;
     std::function<void()> onFrame;  // After the window has been polled, once a frame.
     // Once a frame after the input: the core's frame (controller_actions.c), told whether play is covered.
@@ -402,6 +406,8 @@ public:
         else if (name=="UnityEngine.Input::GetMouseButton") { held=reinterpret_cast<decltype(held)>(fn); return button(held); }
         else if (name=="UnityEngine.Input::GetMouseButtonDown") { down=reinterpret_cast<decltype(down)>(fn); return button(down); }
         else if (name=="UnityEngine.Input::GetMouseButtonUp") { up=reinterpret_cast<decltype(up)>(fn); return button(up); }
+        else if (name=="UnityEngine.Input::get_inputString") filterKeyboard.text=reinterpret_cast<desktop_pad::FilterKeyboard::ReadText>(fn);
+        else if (name=="UnityEngine.GUIUtility::get_systemCopyBuffer") filterKeyboard.clipboard=reinterpret_cast<desktop_pad::FilterKeyboard::ReadText>(fn);
         else if (name=="UnityEngine.Input::GetKeyInt") { key=reinterpret_cast<decltype(key)>(fn); return escape(key,0); }
         else if (name=="UnityEngine.Input::GetKeyDownInt") { keyDown=reinterpret_cast<decltype(keyDown)>(fn); return escape(keyDown,1); }
         else if (name=="UnityEngine.Input::GetKeyUpInt") { keyUp=reinterpret_cast<decltype(keyUp)>(fn); return escape(keyUp,2); }

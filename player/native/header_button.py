@@ -33,10 +33,11 @@ def filter_beside_rates(mobile, folder):
         '    float height=quests || tablet ? 28 : 26;\n': '    float height=28;\n',
         '    filter_caption(c,"Filter",0,width,quests ? 13 : tablet ? 15 : 14.5f,0,0);\n':
             '    filter_caption(c,"Filter",0,width,quests ? 13 : 16,0,0);\n',
+        'if (n) d->query[n-1]=0;': 'desktop_filter_erase(d->query);',
     }
     for old, new in changes.items():
         if source.count(old) != 1:
-            raise ValueError('The pinned Bunker filter_unity.h changed where the Filter button is placed')
+            raise ValueError(f'The pinned Bunker filter_unity.h changed near {old.strip()}')
         source = source.replace(old, new)
     (folder/'filter_unity.h').write_text(source, encoding='utf-8', newline='\n')
     (folder/'in_game_filter.h').write_text((mobile/'in_game_filter.h').read_text(encoding='utf-8'),
@@ -80,7 +81,10 @@ def header_source(mobile):
         '    bunker_pad_prepare(resolve);\n': '',
         '    bunker_pad_install();\n': '',
         'free(type);': 'il2cpp_free(type);',
-        '#include "in_game_filter.h"': '#define FILTER_TAP_ADDRESS desktop_bunker_tap_address()\n#include "in_game_filter.h"',
+        '#include "in_game_filter.h"': (
+            '#define FILTER_TAP_ADDRESS desktop_bunker_tap_address()\n'
+            'static void desktop_filter_erase(char *query);\n#include "in_game_filter.h"\n'
+            + Path(__file__).with_name('filter-keyboard.h').read_text(encoding='utf-8')),
         'FIELD(action, f_method_ptr, void *) = (void *)tap;':
             'FIELD(action, f_method_ptr, void *) = desktop_bunker_tap_address();',
         'start_original(self, method);': '(void)method;',
@@ -103,7 +107,7 @@ def header_source(mobile):
        'extern int desktop_header_buttons_shown(void *row);\n'
        'extern void *desktop_header_counters(void *scope, void *type);\n',
        '\nvoid desktop_header_start(void *self){start_hook(self,m_start);}\n'
-       'void desktop_header_update(void *self){update_hook(self,m_update);}\n'
+       'void desktop_header_update(void *self){desktop_filter_refresh();update_hook(self,m_update);}\n'
        'void desktop_header_tap(void *self){tap(self,NULL);}\n')
 
 

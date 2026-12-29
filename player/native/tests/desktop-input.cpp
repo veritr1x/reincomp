@@ -250,6 +250,28 @@ static void multipleControllers(){
     assert(selector.choose(pads)==0);
 }
 
+namespace filter_test {
+enum { LIST=7 };
+static struct {
+    int dialog,keyboard,page,offset;
+    struct { char query[41]; } draft;
+} panel;
+static std::u16string typed;
+static int reads,renders;
+static std::vector<uint16_t> units;
+static void *text(){++reads;units.assign(typed.begin(),typed.end());return &units;}
+static int pastes;
+static void *clipboard(){++pastes;units={0x96ea};return &units;}
+static void *filter_object(int handle){return handle ? &panel : nullptr;}
+static bool filter_active(void *dialog){return dialog!=nullptr;}
+static void filter_render(){++renders;}
+static struct {
+    int string_length(void *s){assert(s==&units);return int(units.size());}
+    const uint16_t *string_chars(void *s){assert(s==&units);return units.data();}
+} il2cpp;
+#include "../filter-keyboard.h"
+}
+
 int main(){
     multipleControllers();
     _wputenv_s(L"REINCOMP_WINDOW_PARENT",L"2");
@@ -295,6 +317,36 @@ int main(){
     windowsKey=0;next();pressed[VK_SPACE]=true;next();assert(!skipRequested);
     pressed[VK_SPACE]=false;windowsKey=VK_SPACE;next();assert(skipRequested);
     skipRequested=false;windowsKey=0;next();
+    // Text comes from Unity once per frame, even when several consumers poll
+    // touches. Neither the movement stick nor the skip shortcut may fire.
+    {
+        using namespace filter_test;
+        filterKeyboard.input=DesktopFilterInput;
+        bind("UnityEngine.Input::get_inputString",reinterpret_cast<void *>(text));
+        bind("UnityEngine.GUIUtility::get_systemCopyBuffer",reinterpret_cast<void *>(clipboard));
+        typed=u"ignored";next();assert(reads==0);
+        panel.dialog=1;panel.page=LIST;panel.offset=6;
+        keys['w']=true;windowsKey=VK_SPACE;typed=u"W #4\t\r\n";
+        assert(next()==0 && number(0)==0 && reads==1 && !skipRequested);
+        assert(!std::strcmp(panel.draft.query,"W #4") && panel.offset==0);
+        desktop_filter_refresh();desktop_filter_refresh();assert(renders==1);
+        keys['w']=false;windowsKey=0;
+        keys[306]=pressed['v']=true;
+        keyboardFocus=HWND(3);next();assert(reads==1 && pastes==0);
+        keyboardFocus=HWND(1);next();pressed['v']=false;next();
+        assert(reads==1 && pastes==1 && !std::strcmp(panel.draft.query,"W #4\xe9\x9b\xaa"));
+        keys[306]=false;typed=u"\b\b\u96ea\U0001f642";next();
+        assert(!std::strcmp(panel.draft.query,"W #\xe9\x9b\xaa\xf0\x9f\x99\x82"));
+        desktop_filter_erase(panel.draft.query);
+        typed=u"\b";next();assert(!std::strcmp(panel.draft.query,"W #"));
+        typed=std::u16string(36,u'x')+u"\u96eay";next();
+        assert(std::strlen(panel.draft.query)==40 && panel.draft.query[39]=='y');
+        typed=std::u16string(50,u'\b');next();assert(!*panel.draft.query);
+        panel.dialog=0;desktop_filter_refresh();assert(renders==1);
+        keys[305]=pressed['v']=true;next();assert(pastes==1);
+        keys[305]=pressed['v']=false;
+        next();assert(!filterKeyboard.active);
+    }
     // Movement shortcuts affect only the floating field stick (never a UGUI finger).
     auto settledRadius=[&]{
         for(int i=0;i<14;++i)next();

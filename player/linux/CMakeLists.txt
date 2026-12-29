@@ -41,7 +41,7 @@ add_custom_command(OUTPUT ${mod_driver_sources}
 add_custom_command(OUTPUT "${header_source}"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/in_game_filter.h" "${CMAKE_CURRENT_BINARY_DIR}/filter_unity.h"
     COMMAND "${Python3_EXECUTABLE}" "${header_builder}" "${bunker_core}" "${header_source}"
-    DEPENDS "${header_builder}" "${bunker_core}/bunker_button.c" "${bunker_core}/controller_actions.h"
+    DEPENDS "${header_builder}" "${mod_src}/filter-keyboard.h" "${bunker_core}/bunker_button.c" "${bunker_core}/controller_actions.h"
             "${bunker_core}/in_game_filter.h" "${bunker_core}/filter_unity.h" VERBATIM)
 set(bunker_sources
     "${header_source}" "${bunker_core}/bunker_button_layout.c" "${bunker_core}/arena_season.c" "${bunker_core}/big_hunt_season.c"

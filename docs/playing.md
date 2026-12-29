@@ -99,8 +99,11 @@ summons, exchanges and rewards.
 
 ## Filtering and sorting
 
-Open **Filter** in Subquests, Summons, Premium Shop or Exchange. Search by
-name or ID, choose a category or check **Results** for the matching tabs.
+Open **Filter** in Subquests, Summons, Premium Shop or Exchange. On Windows
+and Linux, type a name or ID on any filter tab or paste it with **Ctrl+V**.
+**Backspace** erases the last character. You can also select the search field
+to use the on-screen keyboard. Choose a category or check **Results** for
+matching tabs.
 On a local server you can also search the contents of a tab and open **More**.
 
 | Screen | What you can narrow down |

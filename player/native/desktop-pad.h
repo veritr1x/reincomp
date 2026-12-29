@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string_view>
 // What the input side (EngineCalls.dll) and the game side (GameAssembly.dll) agree on for the
 // controller's direct buttons. The numbers are Bunker's controller_rules.h, checked where
@@ -12,6 +13,26 @@ enum { HostBack=0x40 };
 // DesktopPadScreen's answer: the screen in the low byte, then these.
 enum { RingPlace=0x100, CanConfirm=0x200, Popover=0x400 };
 enum Screen { Field, Battle, Menus };
+// The filter owns printable keys while its dialog is up. Return, Escape,
+// controller buttons and the platform's own shortcuts keep working.
+struct FilterKeyboard {
+    using ReadText=void *(*)();
+    using KeyState=uint8_t (*)(int);
+    ReadText text=nullptr, clipboard=nullptr;
+    int (*input)(ReadText)=nullptr;
+    bool active=false;
+    void sample(bool focused,KeyState held,KeyState down) {
+        ReadText read=focused ? text : nullptr;
+        // Unity can lose characters outside the keyboard's code page.
+        // Ctrl+V delivers the original Unicode text. Leave AltGr for typing.
+        if (focused && active && (held(305) || held(306)) && !held(307))
+            read=down && down('v') ? clipboard : nullptr;
+        active=input && input(read);
+    }
+    bool consumes(int code) const {
+        return active && ((code>=32 && code<127) || (code>=256 && code<=270) || code==272 || code==8);
+    }
+};
 // tools/controller.conf as Pod Programs' Controller page writes it.
 struct Tuning {
     float cursor=1, dead=1;

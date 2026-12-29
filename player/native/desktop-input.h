@@ -19,6 +19,7 @@ static const pad_native::Game &nativeGame(){
 }
 static ControlBindings bindings{};
 static ControlLatch latch;
+static desktop_pad::FilterKeyboard filterKeyboard;
 // A complete tap can fall between two Win32 polls. Keep only initial down
 // messages from the game window, and consume them once on the same clock as
 // held shortcuts. Unity's key-down event can arrive a frame later.
@@ -54,11 +55,11 @@ static int unityKey(int vk){
     return vk;
 }
 static bool allowedKey(int code){
-    return code>=0 && !(code==13 && GetAsyncKeyState(VK_MENU)<0) &&
+    return code>=0 && !filterKeyboard.consumes(code) && !(code==13 && GetAsyncKeyState(VK_MENU)<0) &&
            !(code=='b' && GetAsyncKeyState(VK_CONTROL)<0);
 }
 static bool boundKey(int scope,int vk){
-    if(!bindings.active)return physicalKey(vk);
+    if(!bindings.active)return !filterKeyboard.consumes(unityKey(vk)) && physicalKey(vk);
     const int code=cb_key(&bindings,scope,unityKey(vk));
     const bool held=allowedKey(code) && physicalKey(nativeKey(code));
     return scope==CB_CAMERA ? held : latch.key(code,held);
@@ -141,6 +142,7 @@ struct PadLink {
         if(resolved)return;
         resolved=true;
         const auto dll=GetModuleHandleW(L"GameAssembly.dll");
+        filterKeyboard.input=reinterpret_cast<decltype(filterKeyboard.input)>(GetProcAddress(dll,"DesktopFilterInput"));
         window=reinterpret_cast<HWND(*)()>(GetProcAddress(dll,"DesktopPadWindow"));
         request=reinterpret_cast<void(*)(int)>(GetProcAddress(dll,"DesktopPadRequest"));
         screen=reinterpret_cast<int(*)(float *)>(GetProcAddress(dll,"DesktopPadScreen"));
@@ -808,6 +810,7 @@ static void advance(){
         storyCovered=story(&keys);
         if(storyCovered){pad={};padConnected=false;swipe={};touchpadClick=false;}
     }
+    filterKeyboard.sample(gameKeys && !storyCovered,keyHeld,keyDown);
     bool button=mouseHeld(0)!=0;
     float wheel[2]{};
     if(focused && mouseScroll)mouseScroll(wheel);
@@ -1331,6 +1334,8 @@ static Call bind(const char *keyName,void *fn){
     else if(keyNameView=="UnityEngine.Input::get_touchCount"){physicalCount=reinterpret_cast<decltype(physicalCount)>(fn);return count;}
     else if(keyNameView=="UnityEngine.Input::GetTouch_Injected"){physicalTouch=reinterpret_cast<decltype(physicalTouch)>(fn);return touch;}
     else if(keyNameView=="UnityEngine.Input::get_touchSupported")return [](State &s,void *){s.gpr.x0.qword=1;};
+    else if(keyNameView=="UnityEngine.Input::get_inputString")filterKeyboard.text=reinterpret_cast<desktop_pad::FilterKeyboard::ReadText>(fn);
+    else if(keyNameView=="UnityEngine.GUIUtility::get_systemCopyBuffer")filterKeyboard.clipboard=reinterpret_cast<desktop_pad::FilterKeyboard::ReadText>(fn);
     else if(keyNameView=="UnityEngine.Input::GetKeyInt"){keyHeld=reinterpret_cast<decltype(keyHeld)>(fn);return key<0>;}
     else if(keyNameView=="UnityEngine.Input::GetKeyDownInt"){keyDown=reinterpret_cast<decltype(keyDown)>(fn);return key<1>;}
     else if(keyNameView=="UnityEngine.Input::GetKeyUpInt")return key<2>;

@@ -80,6 +80,7 @@ void installLinuxOctoDownloads(const unsigned &portOffset);
 void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);
 void deliverLinuxGamePages();
 bool linuxGamePageCovers(int w,int h);
+extern "C" int DesktopFilterInput(desktop_pad::FilterKeyboard::ReadText);
 play_controller::Core linuxPadCore();
 void linuxPadFrame(bool covered);
 bool linuxStoryInput(const reincomp::stories::Input &);
@@ -346,6 +347,7 @@ public:
         __bunker_set_fpsr_unobserved(true);
         runtime.AddTraces(linux_game_traces, linux_game_trace_count);
         input.attach(&bunkerView);
+        input.filterKeyboard.input=DesktopFilterInput;
         input.onBunkerOpen=releaseBunkerPointer;
         input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); linux_header::prepare(); };
         // The controller's buttons and keys on battles, menus and dialogs: Bunker's controller code (play_core.cpp).
