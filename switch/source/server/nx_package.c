@@ -22,6 +22,9 @@
 /* This is the server's internal name for the active region's database. */
 #define MASTER RELEASE "/20240404193219.bin.e"
 #define RECEIPT RD_GAME_HOME "/.installed"
+#define DATA_DIR RD_GAME_HOME "/data"
+#define PATCHER DATA_DIR "/patcher"
+#define ORIGINAL PATCHER "/origin.bin.e"
 #define APK RD_GAME_HOME "/" RD_BASE_APK_NAME
 #ifdef NIER_EMU
 #define BUILD_PROFILE "emu"
@@ -33,9 +36,13 @@
 static const char version[] = "BUNKER_NX_RUNTIME/1/" RD_GAME_REGION "/" BUILD_PROFILE;
 #ifdef NIER_JP
 #define APK_SIZE 270384690
+#define ORIGINAL_SIZE 7584512
+#define ORIGINAL_SHA "13730fb40bafaeace7a4eedb3dc9029200bac3ccdc334035bb6d2aebc2209b69"
 #define APK_SHA "e2d3416993458c4d9bccb64ff914928646cf01d50056108806385f387c5efa65"
 #else
 #define APK_SIZE 279828053
+#define ORIGINAL_SIZE 7801104
+#define ORIGINAL_SHA "60555788242de9a0580b0d86f6d109d67bd9cabd16d7bcda9b9a99745f270778"
 #define APK_SHA "807825fb2c82a2f386cfd8102dac3d83308067d541cabf8352e187f06a5ef90b"
 #endif
 
@@ -219,11 +226,30 @@ static void install(void) {
   make_dir(GAME_DIR);
   make_dir(GAME_DIR "/assets");
   make_dir(RELEASE);
-  if (fresh || !exists(MASTER, master)) {
+  /* Content always builds from the original regional file. Seed missing
+   * originals on upgrades too, without overwriting an imported original. */
+  if (!exists(ORIGINAL, 0)) {
+    make_dir(DATA_DIR);
+    make_dir(PATCHER);
+    progress("Preparing the original master data for Content...");
+    FILE *src = fopen("romfs:/original-master.bin.e", "rb");
+    int ok = exists("romfs:/original-master.bin.e", ORIGINAL_SIZE) &&
+             install_file(src, 0, ORIGINAL_SIZE, ORIGINAL, ORIGINAL_SHA);
+    if (src) fclose(src);
+    if (!ok) fail("Check the original master data for this edition and rebuild the NRO.");
+  }
+  /* A custom selection or calendar can change the live file's size.
+   * Replacing the NRO or restarting must not reset that selection. */
+  int managed = exists(MASTER, 0) && (exists(PATCHER "/active.json", 0) ||
+                exists(DATA_DIR "/content.json", 0) || exists(DATA_DIR "/calendar.json", 0));
+  int install_master = !managed && (fresh || !exists(MASTER, master));
+  if (install_master) {
     FILE *src = fopen("romfs:/master.bin", "rb");
     int ok = install_file(src, 0, master, MASTER, NULL);
     if (src) fclose(src);
     if (!ok) fail("Could not install master data. Check SD space.");
+  }
+  if (fresh || install_master) {
     receipt = fopen(RECEIPT, "wb");
     if (!receipt || fputs(stamp, receipt) < 0 || fclose(receipt))
       fail("Could not save install information.");

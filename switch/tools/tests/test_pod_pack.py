@@ -1,6 +1,8 @@
 """Exercise the same resource paths as the ROM application packer."""
 
 import asyncio
+import json
+import re
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,18 @@ from pods.read_ahead import wait_for_services, warm_archive
 
 
 class PackageTests(unittest.TestCase):
+    def test_original_master_pins_match_the_builders(self):
+        root = Path(__file__).resolve().parents[3]
+        profiles = json.loads((root / "game/regions.json").read_text(encoding="utf-8"))
+        install = (root / "switch/source/server/nx_package.c").read_text(encoding="utf-8")
+        jp, rest = install.split("#ifdef NIER_JP", 1)[1].split("#else", 1)
+        for region, section in (("jp", jp), ("global", rest.split("#endif", 1)[0])):
+            with self.subTest(region=region):
+                size = int(re.search(r"#define ORIGINAL_SIZE (\d+)", section)[1])
+                sha = re.search(r'#define ORIGINAL_SHA "([0-9a-f]{64})"', section)[1]
+                self.assertEqual(size, profiles[region]["masterSize"])
+                self.assertEqual(sha, profiles[region]["masterSHA256"])
+
     def test_library_switch_in_the_rom_and_settings_handler(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "input"

@@ -79,7 +79,24 @@ cd /py
 P=/py/Python-3.11.18;N=$DEVKITPRO/libnx;LIB=$DEVKITPRO/portlibs/switch; C="aarch64-none-elf-gcc -I/py/build -I$P/Include -I/py/sqlite-amalgamation-3500400 -I$N/include -I$LIB/include -D__SWITCH__ -fPIE -O2 -ffunction-sections -fdata-sections -march=armv8-a+crc+crypto -mtune=cortex-a57 -ftls-model=local-exec"
 $C -c /py/sqlite-amalgamation-3500400/sqlite3.c -DSQLITE_THREADSAFE=1 -DSQLITE_OS_UNIX=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_TEMP_STORE=3 -DSQLITE_DISABLE_DIRSYNC -DSQLITE_ENABLE_FTS5 -DSQLITE_OMIT_POPEN -DSQLITE_DQS=3 -o sqlite3.o >/py/ccsql.log 2>&1 || { grep 'error:' ccsql.log |head -18; exit 1; }
 
-$C -c /py/lz4-4.3.2/lz4/block/_block.c -o block.o
+# The high-compression state exceeds the stack of libnx Python workers.
+# The compiler reserves the larger branch even on ordinary block compression.
+# Keep dictionary support and use liblz4's matching create/free functions.
+python3 - <<'PY'
+from pathlib import Path
+
+source = Path("lz4-4.3.2/lz4/block/_block.c").read_text()
+for kind, suffix in (("HC", "_HC"), ("", "_fast")):
+    start = source.index(f"LZ4_stream{kind}_t lz4_state;")
+    end = source.index(";", source.index(f"return LZ4_compress{suffix}_continue", start)) + 1
+    body = source[start:end].replace("&lz4_state", "lz4_state")
+    body = body.replace(" lz4_state;", f" *lz4_state = LZ4_createStream{kind}();\n      if (!lz4_state) return 0;")
+    body = body.replace("return LZ4_compress", "int written = LZ4_compress")
+    body += f"\n      LZ4_freeStream{kind}(lz4_state);\n      return written;"
+    source = source[:start] + body + source[end:]
+Path("block-nx.c").write_text(source)
+PY
+$C -Werror=frame-larger-than=16384 -c /py/block-nx.c -o block.o
 mkdir -p rom;python3 - <<'PY'
 import zipfile,pathlib,marshal,importlib.util
 dir=pathlib.Path('/py/Python-3.11.18/Lib')

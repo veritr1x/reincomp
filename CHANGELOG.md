@@ -14,6 +14,10 @@ This release includes [Bunker 2.17.0](https://github.com/veritr1x/bunker/release
 - Tap the heart in Summons to pin favorites without losing your place. On a local server, Exchange remembers Premium Summons and Subquests filters after restart and keeps matching tabs visible after purchases.
 - On Windows and Linux, type or paste with **Ctrl+V** on any filter tab. **Backspace** removes one character at a time, including Japanese text.
 
+### Switch updates
+
+- Rebuild the NRO to use **Content → Campaigns**. Your NRO now includes both copies of your master data. The player installs the original when missing and keeps your saved Content settings on restart. Close the game, back up its folder and replace only the NRO. Keep your NRO private.
+
 ### Display and performance
 
 - Windows, Linux, Android, iOS and Switch now offer **45 FPS**. You can also hide limited-time sale countdowns in **Mods → Interface**.

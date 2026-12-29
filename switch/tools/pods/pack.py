@@ -178,7 +178,7 @@ def compile_package(bunker: Path, output: Path) -> None:
         (output / name).write_text(src.read_text(encoding="utf-8").splitlines()[0], encoding="utf-8")
     # Input slots for Bunker's buildSwitchNro. A filled NRO cannot be reused
     # as a template or published to the builder.
-    for name in ("base.apk", "master.bin", "region.txt"):
+    for name in ("base.apk", "master.bin", "original-master.bin.e", "region.txt"):
         (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
     for name in ("resource-setup.html", "resource-setup.css"):
         shutil.copyfile(native / name, output / name)
