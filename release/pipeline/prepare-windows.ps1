@@ -37,7 +37,27 @@ if(!(Test-Path -LiteralPath $rev)){New-Item -ItemType Junction -Path $rev -Targe
 if((Get-Item -LiteralPath $rev).Target -ne $lib){throw 'Check resource mount'}
 if(Test-Path "$data/server/game.db"){throw 'Expected an empty profile'}
 Copy-Item -LiteralPath '@DRIVE@/deps/menu-checkpoint.db' -Destination "$data/server/game.db"
-$port=if($jp){39290}else{38690}
+# The private launcher needs three related loopback ports. A local service
+# can own any one of them, even when the asset port itself is free.
+function Get-AvailableQaAssetPort([int]$Preferred) {
+    foreach ($candidate in @($Preferred, ($Preferred - 8000), ($Preferred - 14000), ($Preferred + 5000))) {
+        try {
+            foreach ($offset in 0,77,5080) {
+                $probe = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
+                try {
+                    $probe.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, $candidate - $offset))
+                } finally {
+                    $probe.Dispose()
+                }
+            }
+            return $candidate
+        } catch [Net.Sockets.SocketException] {
+            if ($_.Exception.SocketErrorCode -notin 'AddressAlreadyInUse','AccessDenied') { throw }
+        }
+    }
+    throw "No free loopback ports for the isolated Windows launcher near $Preferred"
+}
+$port = Get-AvailableQaAssetPort $(if ($jp) { 39290 } else { 38690 })
 [IO.File]::WriteAllText("$data/launcher.json",(@{updates=$false;autoInstall=$false;newDesign=$true;theme='dark';assetPort=$port}|ConvertTo-Json))
 python -B "$PSScriptRoot/restore-win.py" $Region $slot
 if($LASTEXITCODE){throw "Could not restore isolated checkpoint"}
