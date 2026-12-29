@@ -31,7 +31,7 @@ typedef struct {
 } File;
 static File files[FS_MAX];
 static Mutex fs_lock;
-static char home[PATH_CAP], bundles[PATH_CAP];
+static char home[PATH_CAP], bundles[PATH_CAP], pod_names[PATH_CAP];
 
 int nxgo_errno(int e) {
   switch (e) {
@@ -67,6 +67,7 @@ int nxgo_file_init(const char *root, const char *assets) {
   if (!root || !*root || !assets || !*assets) return 0;
   if (path_copy(home, root, "") || path_copy(bundles, assets, "")) return 0;
   char path[PATH_CAP];
+  if (path_copy(pod_names, root, "/data/names")) return 0;
   if (path_copy(path, root, "/data")) return 0;
   if (mkdir(path, 0777) && errno != EEXIST) return 0;
   if (path_copy(path, root, "/data/tmp")) return 0;
@@ -100,10 +101,15 @@ static int resolve(char *out, int dir, const char *path, int writing) {
       under(path, "/dev") || under(path, "/usr")) return -2;
   if (under(path, asset_prefix))
     return writing ? -30 : path_copy(out, bundles, path + strlen(asset_prefix));
+  /* The server looks for the desktop Pod Programs catalogs beside its
+   * data folder. Switch extracts the same tables inside that folder. */
+  static const char name_prefix[] = "/pods/names";
+  if (under(path, name_prefix))
+    return writing ? -30 : path_copy(out, pod_names, path + strlen(name_prefix));
   if (*path == '/') return path_copy(out, home, path);
   File *base = file_at(dir);
   if (dir != CWD && (!base || !base->directory)) return -9;
-  if (base && writing && under(base->path, bundles)) return -30;
+  if (base && writing && (under(base->path, bundles) || under(base->path, pod_names))) return -30;
   char prefix[PATH_CAP];
   if (path_copy(prefix, base ? base->path : home, "/")) return -36;
   return path_copy(out, prefix, path);

@@ -35,10 +35,34 @@ static void check_connections(const char *path) {
   assert(io(35, CWD, (long)path, 0, 0) == 0);
 }
 
+static void check_pod_names(void) {
+  /* A new game has the extracted names before the optional Archive exists. */
+  const char *source = "/data/names/gacha_titles.json";
+  const char *catalog = "/pods/names/gacha_titles.json";
+  assert(io(34, CWD, (long)"/data/names", 0777, 0) == 0);
+  int fd = io(56, CWD, (long)source, 0xa8042, 0);
+  assert(fd >= 3 && io(64, fd, (long)"{}", 2, 0) == 2);
+  assert(io(57, fd, 0, 0, 0) == 0);
+  fd = io(56, CWD, (long)catalog, 0xa8000, 0);
+  char buf[2];
+  assert(fd >= 3 && io(63, fd, (long)buf, 2, 0) == 2 && !memcmp(buf, "{}", 2));
+  assert(io(57, fd, 0, 0, 0) == 0);
+  assert(io(56, CWD, (long)catalog, 0xa8042, 0) == -30);
+  int dir = io(56, CWD, (long)"/pods/names", 0xb8000, 0);
+  assert(dir >= 3);
+  assert(io(56, dir, (long)"gacha_titles.json", 0xa8042, 0) == -30);
+  assert(io(57, dir, 0, 0, 0) == 0);
+  assert(io(56, CWD, (long)"/pods/names/../game.db", 0xa8000, 0) == -13);
+  assert(io(56, CWD, (long)"/pods/namesake/gacha_titles.json", 0xa8000, 0) == -2);
+  assert(io(35, CWD, (long)source, 0, 0) == 0);
+  assert(io(35, CWD, (long)"/data/names", 0x200, 0) == 0);
+}
+
 int main(void) {
   char root[] = "/tmp/nx-save-XXXXXX";
   assert(mkdtemp(root));
   assert(nxgo_file_init(root, "/assets"));
+  check_pod_names();
   check_connections("/data/game.db");
   check_connections("/data/game.db-wal");
   check_connections("/data/game.db-shm");
