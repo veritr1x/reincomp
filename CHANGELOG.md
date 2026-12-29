@@ -3,6 +3,22 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.16.0 (2026-12-29)
+
+This release includes [Bunker 2.17.0](https://github.com/veritr1x/bunker/releases/tag/v2.17.0). Build Global or JP with the [five-platform web builder](https://veritr1x.github.io/bunker/).
+
+### Stories and events
+
+- In **Bunker → Pod Programs → Mods → World**, enable **Unlock All Stories**, save and restart. Once the Library is available, you can read stories in your edition without clearing quests. Your progress, rewards and collection stay unchanged. [Library guide](https://github.com/veritr1x/reincomp/blob/v1.16.0/docs/playing.md#unlock-all-stories)
+- Fresh builds and **Everything open** start with the latest run of each title in your region. Select earlier runs in **Custom banners**. Under **Content → Campaigns**, you can set quest and enhancement bonuses, start **Welcome Back** and enable **Mama’s Dream** tickets.
+- Tap the heart in Summons to pin favorites without losing your place. On a local server, Exchange remembers Premium Summons and Subquests filters after restart and keeps matching tabs visible after purchases.
+- On Windows and Linux, type or paste with **Ctrl+V** on any filter tab. **Backspace** removes one character at a time, including Japanese text.
+
+### Display and performance
+
+- Windows, Linux, Android, iOS and Switch now offer **45 FPS**. You can also hide limited-time sale countdowns in **Mods → Interface**.
+- On Windows with AMD Radeon graphics, shader preparation now prioritizes battle effects and covers five more Chapter 1 variants to reduce stalls during fights.
+
 ## 1.15.0 (2026-12-28)
 
 This release includes [Bunker 2.16.0](https://github.com/veritr1x/bunker/releases/tag/v2.16.0). Build your edition with the [five-platform web builder](https://veritr1x.github.io/bunker/).
