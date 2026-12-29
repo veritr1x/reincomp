@@ -38,6 +38,16 @@ def stage_mobile_archive(bunker):
     return False
 
 
+def stage_mobile_favorites(bunker):
+    """Use the same Unity button on both phones and Android's existing per-tab pins."""
+    ui = bunker / "native/ui"
+    if not (ui / "summon_favorite.h").is_file():
+        controller_patch(ui, "summon-favorite.patch")
+    java = bunker / "android/app/src/main/java/org/veritr1x/bunker"
+    if "static int favorite(" not in (java / "GameFilter.java").read_text(encoding="utf-8"):
+        controller_patch(java, "summon-favorite-android.patch")
+
+
 def stage_mobile_notifications(bunker):
     """Backport the switch to the pinned phone sources before Bunker generates the pages."""
     controller = bunker / "native/input/controller_actions.c"
@@ -62,6 +72,7 @@ def prepare(bunker):
     require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
                    "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
     refresh = stage_mobile_notifications(bunker)
+    stage_mobile_favorites(bunker)
     if stage_mobile_archive(bunker) or refresh:
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)
     stage_mobile_movement(bunker)

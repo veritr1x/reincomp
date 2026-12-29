@@ -125,6 +125,11 @@ tab back, use **Reset → OK** on the screen where you filtered it out.
 After a restart, Exchange automatically uses both saved filters, even if
 you open Exchange first.
 
+In **Summons**, tap the **heart** at the bottom right of the title panel.
+The summon moves to the top with your other favorites, and the list stays
+at your current scroll position. Tap a filled heart to remove that favorite.
+To see just your picks, choose **Filter → Results → Favorites only → OK**.
+
 In **Results**, check an entry to pin it above the rest. **Favorites only**
 shows just your pins. Choose **OK** to save the choices for this screen or
 **Cancel** to discard edits. **Reset → OK** clears the filters and sort order.

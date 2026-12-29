@@ -11,13 +11,20 @@ endif()
 # Its native files side by side, as the patches and sources below name them.
 set(bunker_core "${CMAKE_CURRENT_BINARY_DIR}/bunker-native")
 # Refresh the flattened headers when a local Bunker filter changes.
-file(GLOB filter_headers CONFIGURE_DEPENDS "${BUNKER}/native/ui/filter_*.h" "${BUNKER}/native/ui/in_game_filter.h")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filter_headers})
+file(GLOB filter_headers CONFIGURE_DEPENDS "${BUNKER}/native/ui/filter_*.h" "${BUNKER}/native/ui/in_game_filter.h"
+     "${BUNKER}/native/ui/summon_favorite.h")
+set(header_builder "${root}/player/native/header_button.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filter_headers}
+             "${header_builder}" "${root}/player/native/summon-favorite.patch")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${BUNKER}/scripts/flat_native.py" "${bunker_core}" RESULT_VARIABLE flat_native)
 if(flat_native)
   message(FATAL_ERROR "Could not copy Bunker's native folder.")
 endif()
-set(header_builder "${root}/player/native/header_button.py")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${header_builder}" --stage-favorites "${bunker_core}"
+                RESULT_VARIABLE stage_favorites)
+if(stage_favorites)
+  message(FATAL_ERROR "Could not stage the Summons favorite button.")
+endif()
 set(header_source "${CMAKE_CURRENT_BINARY_DIR}/bunker_button.c")
 set(startup_builder "${root}/player/native/startup_backport.py")
 set(controller_source "${CMAKE_CURRENT_BINARY_DIR}/controller_actions.c")

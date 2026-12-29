@@ -1,0 +1,408 @@
+--- a/bunker_button.c
++++ b/bunker_button.c
+@@ -177,9 +177,10 @@
+ static int unity_filter_tap(void *target);
+ #endif
+ static int select_tap(void *target);
++static int favorite_tap(void *target);
+ 
+ static void tap(void *self, Method *method) {
+-    if (select_tap(self)) return;
++    if (select_tap(self) || favorite_tap(self)) return;
+ #ifndef __ANDROID__
+     if (unity_filter_tap(self)) return;
+ #endif
+--- a/filter_saved.h
++++ b/filter_saved.h
+@@ -4,6 +4,7 @@
+     int count;
+     unsigned int pins[FILTER_MAX];
+     char path[4160];
++    FilterChoice choice;
+ } filter_saved;
+ 
+ static unsigned int filter_pin_id(const FilterRow *r) {
+@@ -15,6 +16,9 @@
+ 
+ static void filter_preferences(int restore) {
+     filter_saved.count=0;
++    filter_saved.path[0]=0;
++    filter_saved.choice=(FilterChoice){0};
++    for (int i=0;i<panel.total;i++) panel.rows[i].favorite=0;
+     if (!*filter_io.dir) return;
+     snprintf(filter_saved.path,sizeof filter_saved.path,"%s/filter-choice-%d.txt",filter_io.dir,panel.tab);
+     FILE *f=fopen(filter_saved.path,"rb");
+@@ -30,6 +34,7 @@
+         fgets(line,sizeof line,f)) {
+         line[strcspn(line,"\r\n")]=0;
+         snprintf(c.query,sizeof c.query,"%.40s",line);
++        filter_saved.choice=c;
+         if (restore) panel.draft=c;
+         while (filter_saved.count<FILTER_MAX && fscanf(f,"%u",&filter_saved.pins[filter_saved.count])==1)
+             ++filter_saved.count;
+@@ -54,16 +59,46 @@
+     }
+ }
+ 
+-static void filter_save_preferences(void) {
+-    if (!filter_saved.path[0]) return;
++static int filter_write_preferences(const FilterChoice *c) {
++    if (!filter_saved.path[0]) return 0;
+     FILE *f=fopen(filter_saved.path,"wb");
+-    if (!f) return;
+-    FilterChoice *c=&panel.applied;
++    if (!f) return 0;
+     fprintf(f,"v1 %d %d %d %d %d %d %u %d %d %d %d %d\n%.*s\n",
+             c->tags,c->weapon,c->hero,c->series,c->sort,c->reverse,c->extra,
+             c->year,c->month,c->pinned,c->soon,c->this_run,(int)strcspn(c->query,"\r\n"),c->query);
+     for (int j=0;j<filter_saved.count;j++) fprintf(f,"%u\n",filter_saved.pins[j]);
+-    fclose(f);
++    int ok=!ferror(f);
++    return !fclose(f) && ok;
++}
++
++static void filter_save_preferences(void) {
++    if (filter_write_preferences(&panel.applied)) filter_saved.choice=panel.applied;
++}
++
++// Keep the saved search, including criteria unavailable in this calendar.
++static int filter_banner_favorite(int tab, int id, int toggle) {
++    if (tab!=panel.tab || !panel.rows || id<=0) return -1;
++    for (int i=0;i<panel.total;i++) {
++        FilterRow *row=panel.rows+i;
++        if (row->id!=id) continue;
++        if (toggle) {
++            filter_pin(row);
++            // Multiple draw steps can share one favorite ID.
++            for (int j=i+1;j<panel.total;j++)
++                if (panel.rows[j].id==id) panel.rows[j].favorite=row->favorite;
++            FilterChoice saved=filter_saved.choice;
++            // Unity needs a nonempty list. Exit Favorites when its last
++            // visible match is removed, preserving all other criteria.
++            int clear=panel.applied.pinned && !row->favorite;
++            for (int j=0;clear && j<panel.total;j++)
++                if (filter_matches(&panel.applied,tab,panel.rows+j)) clear=0;
++            if (clear) saved.pinned=0;
++            if (!filter_write_preferences(&saved)) filter_preferences(0);
++            else if (clear) panel.applied.pinned=filter_saved.choice.pinned=0;
++        }
++        return row->favorite;
++    }
++    return -1;
+ }
+ 
+ static void filter_free_rows(void) {
+--- a/filter_unity.h
++++ b/filter_unity.h
+@@ -2,9 +2,6 @@
+ // and message dialog, including its touch handler, focus and close animation.
+ #define BUNKER_FILTER_UNITY
+ #include "filter_options.h"
+-#ifndef FILTER_TAP_ADDRESS
+-#define FILTER_TAP_ADDRESS ((void *)tap)
+-#endif
+ 
+ static char filter_index_path[4096], filter_date_path[4096], filter_faces[4096];
+ 
+@@ -79,18 +76,6 @@
+     filter_invoke(panel.size,tr,(void *[]){size});
+     filter_invoke(panel.pos,tr,(void *[]){at});
+     filter_invoke(panel.scale,tr,(void *[]){zoom});
+-}
+-
+-// A tap on the button reaches tap() with the copy as its target.
+-static int filter_bind(void *go, void *button) {
+-    void *action = button ? il2cpp.object_new(k_action) : NULL;
+-    void *callback=FILTER_TAP_ADDRESS;
+-    if (!action || !callback) return 0;
+-    FIELD(action,f_method_ptr,void *) = callback;
+-    search_ui.assign(action,&FIELD(action,f_target,void *),go);
+-    FIELD(action,f_method,void *) = m_on_tap_help;
+-    filter_invoke(m_register_tap,button,(void *[]){action});
+-    return 1;
+ }
+ 
+ static void *filter_copy(void *original, void *parent, const char *name) {
+@@ -1031,6 +1016,8 @@
+             filter_save_preferences();
+             return -2;
+         }
++        // Cancel discards the dialog's draft pins before a banner can be tapped.
++        if (shown==FILTER_SUMMONS) filter_preferences(0);
+     } else if (panel.open && shown) {
+         panel.open=0;
+         return -1;
+--- a/in_game_filter.h
++++ b/in_game_filter.h
+@@ -25,12 +25,12 @@
+     int applied, order[2048];
+     int64_t finish_quest, check_title;
+     int quest_index, quest_matches;
+-    Method *refresh, *rebuild;
+-#ifdef __ANDROID__
+-    jmethodID poll, results, selection;
++    Method *refresh, *rebuild, *normalized_position, *recycle_scroll;
++#ifdef __ANDROID__
++    jmethodID poll, results, selection, favorite;
+ #endif
+     uintptr_t identity;
+-    int generation, last_kind;
++    int generation, last_kind, reorder;
+     int64_t next;
+     int ready;
+ } search_ui;
+@@ -179,6 +179,8 @@
+     if (!search_ui.results) { (*env)->ExceptionClear(env); return; }
+     search_ui.selection = (*env)->GetStaticMethodID(env, cls, "selection", "(I)[I");
+     if (!search_ui.selection) { (*env)->ExceptionClear(env); return; }
++    search_ui.favorite = (*env)->GetStaticMethodID(env, cls, "favorite", "(IIIZ)I");
++    if (!search_ui.favorite) (*env)->ExceptionClear(env);
+ #else
+ static void filter_setup(void) {
+     search_ui.ready = -1;
+@@ -195,6 +197,8 @@
+     void *rect = find_class("Dark.View.UserInterface.ScrollView", "DarkScrollRect");
+     void *tab = find_class("Dark.View.UserInterface.Outgame", "VerticalTab");
+     search_ui.snap = find_method(rect, "ForceSnapFocus", 2, NULL);
++    search_ui.normalized_position = find_method(rect, "get_normalizedPosition", 0, NULL);
++    search_ui.recycle_scroll = find_method(find_class("Dark.View.UserInterface.Parts", "RecycleList"), "OnScroll", 1, NULL);
+     search_ui.select = find_method(search_ui.summons, "ChangeSelectedGacha", 1, NULL);
+     search_ui.scroll = find_method(tab, "ForceScroll", 1, NULL);
+     void *dark_tab = find_class("Dark.View.UserInterface.Parts", "DarkTab");
+@@ -250,10 +254,14 @@
+     return tags;
+ }
+ 
++static int filter_summon_id(void *row) {
++    int id = filter_number(row, "<GachaId>k__BackingField");
++    return id > 1000000000 ? (id - 1000000000) / 10 : id;
++}
++
+ static void *filter_row_data(int kind, void *row, int *id, int *type) {
+     if (kind == FILTER_SUMMONS) {
+-        *id = filter_number(row, "<GachaId>k__BackingField");
+-        if (*id > 1000000000) *id = (*id - 1000000000) / 10;
++        *id = filter_summon_id(row);
+         *type = filter_offer(row);
+         void *name = filter_ref(row, "<BannerAssetName>k__BackingField");
+         return name ? name : filter_ref(row, "<GachaAssetName>k__BackingField");
+@@ -353,10 +361,13 @@
+     if (!search_ui.full) search_ui.full = search_ui.hold(source, 0);
+     if (!search_ui.full) return 0;
+     void *old = *shown;
+-    // Rebuild from the first row on both Apply and Reset. Snapping a freshly
+-    // expanded list to a nonzero offset can leave the recycled cells showing
+-    // a different banner than the selected detail and draw controls.
++    // Keep the same scroll position when a heart moves a summon. Removing
++    // the last row in Favorites only falls back to the preceding row.
++    // Expanded lists must rebuild at zero to keep recycled tiles in sync.
+     int previous = *selected, focus = 0;
++    if (search_ui.reorder && previous > 0 && len > 0 && (size_t)len <= array_length(old)) {
++        focus = previous < len ? previous : len - 1;
++    }
+     *selected = focus;
+     search_ui.assign(page, shown, subset);
+     int ok = filter_run(search_ui.refresh, page, NULL);
+@@ -368,6 +379,13 @@
+     }
+     uint8_t skip = 1;
+     filter_invoke(search_ui.snap, list, (void *[]){&focus, &skip});
++    // An unchanged offset emits no scroll event. Refill the recycled tiles
++    // above the selected row as well as those below it.
++    if (focus > 0) {
++        void *tiles = filter_ref(page, "_gachaButtonRecycleList");
++        void *pos = filter_invoke(search_ui.normalized_position, list, NULL);
++        if (tiles && pos) filter_invoke(search_ui.recycle_scroll, tiles, (void *[]){&FIELD(pos,16,float)});
++    }
+     filter_invoke(search_ui.select, page, (void *[]){&focus});
+     return 1;
+ }
+@@ -377,6 +395,18 @@
+ #include "subquest_rows.h"
+ #include "quest_pace.h"
+ #include "ui_lists.h"
++
++// Both the summon heart and the filter controls send taps to the copied button.
++static int filter_bind(void *go, void *button) {
++    void *action = button ? il2cpp.object_new(k_action) : NULL;
++    void *callback = SELECT_TAP_ADDRESS;
++    if (!action || !callback) return 0;
++    FIELD(action,f_method_ptr,void *) = callback;
++    search_ui.assign(action,&FIELD(action,f_target,void *),go);
++    FIELD(action,f_method,void *) = m_on_tap_help;
++    filter_invoke(m_register_tap,button,(void *[]){action});
++    return 1;
++}
+ 
+ // VerticalTab registers each click against the original chapter or shop index.
+ // Change only visibility and sibling order, preserving the original callbacks.
+@@ -453,6 +483,7 @@
+ #ifndef __ANDROID__
+ #include "filter_unity.h"
+ #endif
++#include "summon_favorite.h"
+ 
+ static void filter_apply(
+ #ifdef __ANDROID__
+@@ -494,6 +525,7 @@
+     if (reset) filter_release();
+     else search_ui.applied = 1;
+     if (kind == FILTER_SUMMONS) {
++        favorite_reset();
+         int n = 0;
+         void *active = filter_array(filter_ref(page,GACHA_LIST), &n);
+         search_ui.identity = filter_identity(page,active,n);
+@@ -590,6 +622,7 @@
+     if (!kind && !search_ui.last_kind) return;
+     uintptr_t identity = filter_identity(page,items,count);
+     if (identity != search_ui.identity || kind != search_ui.last_kind) {
++        if (search_ui.last_kind == FILTER_SUMMONS) favorite_reset();
+         if (cached && cached != page && search_ui.applied) filter_restore_page(cached);
+         filter_release();
+         if (search_ui.page) search_ui.release(search_ui.page);
+@@ -597,6 +630,7 @@
+             ? search_ui.hold(page, 0) : 0;
+         search_ui.identity = identity;
+         search_ui.generation++;
++        search_ui.reorder=0;
+         search_ui.last_kind = kind;
+         filter_io_reset(kind,ms);
+         search_ui.quest_index = -1;
+@@ -624,7 +658,11 @@
+     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return; }
+ #else
+     int request = unity_filter_poll(header, shown);
+-#endif
++    // Reuse the applied filters and the original rows after the tap returns.
++    if (shown==FILTER_SUMMONS && !request && search_ui.reorder) request=-2;
++#endif
++    if (request==-1) search_ui.reorder=0;
++    if (kind == FILTER_SUMMONS) favorite_tick(page, shown && !request);
+     if (kind >= FILTER_QUESTS && search_ui.applied && !search_ui.finish_quest)
+         quest_check_title(list, quest_selected(list, page), ms);
+     if (kind >= FILTER_QUESTS && search_ui.finish_quest) {
+@@ -656,6 +694,7 @@
+ #endif
+     } else if (request == -2) {
+         filter_apply(FILTER_ENV kind,page,list,source,items,count);
++        search_ui.reorder=0;
+     }
+ }
+ #undef FILTER_ENV
+--- /dev/null
++++ b/summon_favorite.h
+@@ -0,0 +1,114 @@
++// Mirror Info at the bottom right of the summon title.
++static struct {
++    uint32_t info, button;
++    int tab, id, on;
++} heart;
++
++static void favorite_reset(void) {
++    void *go=select_target(heart.button);
++    if (go) filter_invoke(m_set_active,go,(void *[]){&(uint8_t){0}});
++    if (heart.info) search_ui.release(heart.info);
++    if (heart.button) search_ui.release(heart.button);
++    memset(&heart,0,sizeof heart);
++}
++
++static void *favorite_make(void *info) {
++    void *from=filter_invoke(m_component_tr,info,NULL);
++    void *parent=from ? filter_invoke(m_parent,from,NULL) : NULL;
++    if (!parent || !select_setup()) return NULL;
++    // The game alternates between two headers when turning the page.
++    void *existing=child_named(parent,"bunker_favorite");
++    if (existing) return filter_invoke(m_component_go,existing,NULL);
++    void *at=filter_invoke(select_box.position,from,NULL);
++    if (!at) return NULL;
++    float right[]={FIELD(at,16,float)+398,FIELD(at,20,float)};
++    void *source=filter_invoke(m_component_go,info,NULL);
++    void *go=source ? filter_invoke(m_instantiate,NULL,(void *[]){source}) : NULL;
++    void *tr=go ? filter_invoke(m_go_tr,go,NULL) : NULL;
++    if (!tr) return NULL;
++    uint8_t no=0, yes=1;
++    filter_invoke(m_set_active,go,(void *[]){&no});
++    filter_invoke(m_set_parent,tr,(void *[]){parent,&no});
++    void *button=filter_invoke(m_get_component,go,(void *[]){type_of(k_button)});
++    void *contents=filter_ref(button,"_targetScaleRectTransform");
++    void *icon=contents ? child_named(contents,"dark_image_standard") : NULL;
++    void *texts=components(go,k_text);
++    void *label=array_length(texts) ? array_item(texts,0) : NULL;
++    if (!icon || !label || !filter_bind(go,button)) {
++        filter_invoke(find_method(k_object,"Destroy",1,NULL),NULL,(void *[]){go});
++        return NULL;
++    }
++    filter_invoke(m_set_name,go,(void *[]){il2cpp.string_new("bunker_favorite")});
++    filter_invoke(select_box.set_position,tr,(void *[]){right});
++    // The right-anchored date strip normally extends to the frame. Reserve
++    // the same 50 units as Info, keeping the full date between both buttons.
++    void *term=child_named(parent,"term");
++    void *pos=term ? filter_invoke(select_box.position,term,NULL) : NULL;
++    if (pos) {
++        float inset[]={FIELD(pos,16,float)-50,FIELD(pos,20,float)};
++        float scale[]={340.f/390,340.f/390,1};
++        filter_invoke(find_method(k_transform,"set_localScale",1,NULL),term,(void *[]){scale});
++        filter_invoke(select_box.set_position,term,(void *[]){inset});
++    }
++    filter_invoke(m_set_active,filter_invoke(m_component_go,icon,NULL),(void *[]){&no});
++    filter_invoke(m_set_active,filter_invoke(m_component_go,label,NULL),(void *[]){&yes});
++    filter_invoke(m_set_is_enable,button,(void *[]){&yes});
++    return go;
++}
++
++static int favorite_value(int tab, int id, int toggle) {
++#ifdef __ANDROID__
++    jclass cls=NULL;
++    JNIEnv *env=bunker_filter_env(&cls);
++    if (!env || !cls || !search_ui.favorite) return -1;
++    int value=(*env)->CallStaticIntMethod(env,cls,search_ui.favorite,search_ui.generation,tab,id,(jboolean)toggle);
++    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return -1; }
++    return value;
++#else
++    return filter_banner_favorite(tab,id,toggle);
++#endif
++}
++
++static void favorite_show(void *go, int tab, int id, int toggle) {
++    int on=favorite_value(tab,id,toggle);
++    uint8_t show=on>=0;
++    if (show) {
++        if (toggle && on!=heart.on) search_ui.reorder=1;
++        heart.on=on;
++        void *texts=components(go,k_text);
++        if (array_length(texts)) filter_invoke(m_set_text,array_item(texts,0),(void *[]){
++            il2cpp.string_new(on ? "<size=26><color=#ffafa0>♥</color></size>" : "<size=26>♡</size>")});
++    }
++    filter_invoke(m_set_active,go,(void *[]){&show});
++    heart.tab=tab;
++    heart.id=show ? id : 0;
++}
++
++// Use the selected DataGacha, never the unfiltered position or the artwork.
++// A tap during a snap must not change the next summon's favorite.
++static void favorite_tick(void *page, int shown) {
++    void *row=shown && !filter_io.request && !filter_io.restore ? filter_ref(page,"_selectedGacha") : NULL;
++    int id=filter_summon_id(row);
++    void *info=id>0 ? filter_ref(filter_ref(page,"_currentGachaAppealContent"),"_gachaDetailButton") : NULL;
++    if (!info) { if (heart.button) favorite_reset(); return; }
++    void *go=select_target(heart.button);
++    if (!go || info!=select_target(heart.info)) {
++        favorite_reset();
++        go=favorite_make(info);
++        if (!go) return;
++        heart.info=search_ui.hold(info,0);
++        heart.button=search_ui.hold(go,0);
++    }
++    int tab=filter_number(row,"<GachaLabelType>k__BackingField");
++    if (id!=heart.id || tab!=heart.tab) favorite_show(go,tab,id,0);
++}
++
++static int favorite_tap(void *target) {
++    if (!target || target!=select_target(heart.button)) return 0;
++    void *page=select_target(search_ui.page);
++    if (!heart.id || !filter_active(page) || filter_io.request) return 1;
++    void *row=filter_ref(page,"_selectedGacha");
++    if (filter_summon_id(row)==heart.id && filter_number(row,"<GachaLabelType>k__BackingField")==heart.tab)
++        favorite_show(target,heart.tab,heart.id,1);
++    return 1;
++}
