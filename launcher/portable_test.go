@@ -482,6 +482,48 @@ func TestPortableInstallClearsAbandonedStaging(t *testing.T) {
 	}
 }
 
+func TestBareReleaseLauncherPointsToRecompLauncherArchive(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows release launcher")
+	}
+	previous := managedInstall
+	t.Cleanup(func() { managedInstall = previous })
+	for _, tc := range []struct {
+		exe     string
+		managed bool
+	}{
+		{"reincomp-" + version + ".exe", false},
+		{"reincomp-" + version + ".exe", true},
+		{"reincomp-launcher-devel-" + version + ".exe", false},
+		{"launcher.exe", true},
+	} {
+		managedInstall = tc.managed
+		root := t.TempDir()
+		exe := filepath.Join(root, tc.exe)
+		write(t, exe, "MZ", 0600)
+		_, err := playerInstallation(exe, nil)
+		if err == nil || !strings.Contains(err.Error(), root) || strings.Contains(err.Error(), ".pak") ||
+			!strings.Contains(err.Error(), "reincomp-"+version+"-windows-x64.zip") || !strings.Contains(err.Error(), "recomplauncher.json") {
+			t.Fatalf("%s without its game folder: %v", tc.exe, err)
+		}
+		if err := os.Mkdir(filepath.Join(root, "game"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := playerInstallation(exe, nil)
+		if err != nil || inst.root != root {
+			t.Fatalf("%s with its game folder: %v, %v", tc.exe, inst.root, err)
+		}
+		inst.close()
+	}
+	// A user can also start their own two-file web build from RecompLauncher.
+	managedInstall = true
+	web := filepath.Join(t.TempDir(), "NierReincarnation.exe")
+	write(t, web, "MZ", 0600)
+	if _, err := playerInstallation(web, nil); err == nil || !strings.Contains(err.Error(), "NierReincarnation.pak is missing") {
+		t.Fatalf("missing web build PAK: %v", err)
+	}
+}
+
 // A two-file build is the one-file build cut where the executable ends.
 func TestPortableDataFileBesideTheExecutable(t *testing.T) {
 	previous := lockPlayerPackage

@@ -100,17 +100,39 @@ select them there. An existing Global installation keeps its files, settings
 and saves. Setting up the Japanese edition copies the files it shares with Global
 into the installation's `jp` folder: about 600 MB on Windows and 900 MB on Linux.
 
-To install by hand, extract `reincomp-<version>-windows-x64.zip` or
-`reincomp-<version>-linux-x64.tar.gz` from the
-[release](https://github.com/veritr1x/reincomp/releases/latest) into a writable folder.
-Enable developer tools under **Settings → Developers**, choose **Add a build** and
-select the folder containing `recomplauncher.json`. A
-[Japanese-only archive](japanese-desktop.md#offline-builder-and-recomplauncher) is
-published too.
-
 Setup runs locally. RecompLauncher can back up and restore the Bunker save.
 Its game settings include frame rate and sound on Windows and window mode on Linux.
 On Linux, choose **On launch → Open Bunker** to use the graphical setup window.
+
+### RecompLauncher says a PAK is missing on Windows
+
+If the message names `reincomp-<version>.pak`, RecompLauncher downloaded
+only the launcher. There is no separate PAK for that EXE.
+
+1. Close the game and exit RecompLauncher. Back up the folder shown in the
+   error message, including any saves.
+2. From the [matching release](https://github.com/veritr1x/reincomp/releases),
+   download `reincomp-<version>-windows-x64.zip`. For example, for
+   `reincomp-1.16.0.pak`, use [the 1.16.0 Windows ZIP](https://github.com/veritr1x/reincomp/releases/download/v1.16.0/reincomp-1.16.0-windows-x64.zip).
+3. Extract the entire ZIP directly into the folder from the error message.
+   You should see `recomplauncher.json`, `launcher.exe` and the `game` folder
+   together there, without an extra folder in between.
+4. Restart RecompLauncher, open your edition and run **Easy Setup**. If it
+   doesn't appear, turn on **Manage → Easy Setup**.
+
+If the missing file is `NierReincarnation.pak` or `NierReincarnationJP.pak`
+from the [Windows web builder](windows-web-builder.md), put it beside the
+EXE from the same build.
+
+### Add a local build
+
+If **Settings → Developers** is available, you can also install by hand.
+Extract `reincomp-<version>-windows-x64.zip` or `reincomp-<version>-linux-x64.tar.gz`
+from the [release](https://github.com/veritr1x/reincomp/releases/latest) into
+a new, writable folder. Enable developer tools, choose **Add a build** and
+select the folder containing `recomplauncher.json`. A
+[Japanese-only archive](japanese-desktop.md#offline-builder-and-recomplauncher) is
+also available. RecompLauncher does not update local builds.
 
 ## Restoring Bunker on Windows
 

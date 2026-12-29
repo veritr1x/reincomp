@@ -50,12 +50,19 @@ the player's device.
 Record the same runtime manifest SHA-256 in `portable.runtimeManifestSHA256`
 in reincomp's `release.lock.json` before tagging. The release workflow packages
 the Windows player and native Linux runtime for RecompLauncher once the matching
-Pages build and native runtime are public. If either is published later, run
-**RecompLauncher packages** with the release tag. Each archive includes its
+Pages build and native runtime are public. If either is published later,
+use **Re-run failed jobs** on the tag's **Release** run. This also resumes
+publication of the standalone launcher. Each archive includes its
 platform's `recomplauncher.json`. With a JP pin, the x64 archive, the one RecompLauncher
 installs, holds both editions. Global is as before. What differs for the Japanese
 edition is in `jp`, and `jp/setup/shared.json` lists the files that setup copies from Global. The packager takes its dependencies from
 the pinned public releases and accepts local copies for testing.
+
+Publish `reincomp-launcher-devel-<version>.exe` only after the Windows x64
+ZIP is available. Some RecompLauncher catalogs match `reincomp-*.exe`.
+The `devel` word marks this file as a development tool, so the launcher
+selects the game archive. Removing every matching file can make it skip the
+release entirely ([#60](https://github.com/veritr1x/reincomp/issues/60)).
 
 ## Checking a kit before publishing
 

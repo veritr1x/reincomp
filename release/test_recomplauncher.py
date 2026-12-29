@@ -84,8 +84,8 @@ class EasySetup(unittest.TestCase):
                         self.assertNotIn("Add a build", message)
 
     def test_recomplauncher_installs_the_global_archive(self):
-        # Issue 36: the launcher's list names reincomp-*-<platform>-x64.*, and without a usable name
-        # it takes the file with the most system and processor words, the last of equals.
+        # Issue 36: the combined archive must win both the platform pattern and
+        # selection by system and processor when the catalog names a development tool.
         for platform, ending in (("windows", "-windows-x64.zip"), ("linux", "-linux-x64.tar.gz")):
             with self.subTest(platform=platform):
                 name, jp = package.archive_name(platform, "global"), package.archive_name(platform, "jp")
@@ -94,6 +94,19 @@ class EasySetup(unittest.TestCase):
                 words = re.split("[^a-z0-9]+", jp.replace("x86_64", "x64"))
                 self.assertIn(platform, words)
                 self.assertFalse({"x64", "amd64", "win64", "64bit"}.intersection(words))
+
+    def test_bare_launcher_cannot_win_the_windows_catalog_pattern(self):
+        # Issue 60: if the catalog names only a development file, RecompLauncher
+        # scores the archives. If nothing matches at all it skips this version.
+        workflow = (package.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        initial, publish = workflow.split("\n  publish-launcher:\n")
+        self.assertNotIn(".exe", next(line for line in initial.splitlines() if "gh release create" in line))
+        self.assertIn("needs: recomplauncher", publish)
+        names = re.findall(r'"(reincomp-[^"]+\.exe)"', publish)
+        launcher, = [name.replace("$version", package.VERSION) for name in names]
+        self.assertTrue(fnmatchcase(launcher, "reincomp-*.exe"))
+        self.assertIn("devel", re.split("[^a-z0-9]+", launcher.lower()))
+        self.assertIn(package.archive_name("windows", "both"), publish.replace("$version", package.VERSION))
 
     def test_wrong_region_rejected_before_import_or_reusing_ready_state(self):
         with tempfile.TemporaryDirectory() as tmp:

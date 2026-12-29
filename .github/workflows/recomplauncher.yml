@@ -43,7 +43,7 @@ jobs:
             fi
             sleep 60
           done
-          echo "Run RecompLauncher packages again once Pages and the Linux runtime are published." >&2
+          echo "Re-run failed jobs once Pages and the Linux runtime are published." >&2
           exit 1
       - name: Build the two platform archives
         run: |

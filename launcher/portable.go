@@ -220,6 +220,18 @@ func installPlayer(exe string, open installWindow, mode string) (installation, e
 			if _, e := os.Stat(filepath.Join(outer, "game")); e == nil || runtime.GOOS != "windows" {
 				return installation{outer, func() {}, false}, nil
 			}
+			// The bare release launcher has no matching PAK. RecompLauncher
+			// can pick it instead of the complete folder installation (#60).
+			base := filepath.Base(exe)
+			if (managedInstall && strings.EqualFold(base, "launcher.exe")) ||
+				strings.EqualFold(base, "reincomp-launcher-devel-"+version+".exe") ||
+				strings.EqualFold(base, "reincomp-"+version+".exe") {
+				return installation{}, fmt.Errorf("%s is missing its game folder.\n\n"+
+					"Exit RecompLauncher and back up this folder:\n%s\n\n"+
+					"Extract reincomp-%s-windows-x64.zip from the GitHub release into that folder. "+
+					"Look for recomplauncher.json beside launcher.exe, then reopen RecompLauncher and run Easy Setup.\n\n"+
+					"To play without RecompLauncher, build the player at https://veritr1x.github.io/bunker/", base, outer, version)
+			}
 			return installation{}, fmt.Errorf("%s is missing.\n\nThis build is two files. Put %s in the same folder as %s:\n%s",
 				filepath.Base(name), filepath.Base(name), filepath.Base(exe), outer)
 		}

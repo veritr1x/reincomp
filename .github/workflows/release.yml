@@ -93,13 +93,12 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir dist
           (cd parts/toolchain && zip -q -r "../../dist/reincomp-toolchain-$version-windows-x86_64.zip" .)
-          cp parts/launcher/reincomp.exe "dist/reincomp-$version.exe"
           cp parts/dlss-bridge/DlssBridge.dll "dist/DlssBridge-$version.dll"
           python3 release/desktop.py notes "$version" > dist/notes.md
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/*.dll --title "re[in]comp ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.dll --title "re[in]comp ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md --verify-tag
 
   recomplauncher:
     needs: release
@@ -108,3 +107,27 @@ jobs:
     uses: ./.github/workflows/recomplauncher.yml
     with:
       tag: ${{ github.ref_name }}
+
+  publish-launcher:
+    # Some RecompLauncher catalogs request reincomp-*.exe. An unmatched
+    # pattern skips the release. A devel match selects the best game archive
+    # instead, so expose it only once the Windows x64 ZIP is available (#60).
+    needs: recomplauncher
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher
+      - name: Attach the developer launcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release view "$GITHUB_REF_NAME" --json assets | jq -e --arg zip "reincomp-$version-windows-x64.zip" \
+            'any(.assets[]; .name == $zip and .state == "uploaded" and .size > 0)'
+          name="reincomp-launcher-devel-$version.exe"
+          mv reincomp.exe "$name"
+          gh release upload "$GITHUB_REF_NAME" "$name"
