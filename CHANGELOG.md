@@ -7,6 +7,19 @@ above the dated sections it holds.
 
 This release includes [Bunker 2.17.1](https://github.com/veritr1x/bunker/releases/tag/v2.17.1) for Global and JP.
 
+### Windows
+
+- RecompLauncher now gets the complete Windows ZIP. If an older install reports a missing `reincomp-<version>.pak`, back up the installation and follow the [Windows recovery steps](https://github.com/veritr1x/reincomp/blob/v1.16.1/docs/setup.md#recomplauncher-says-a-pak-is-missing-on-windows). Builds made with the web builder still need their matching EXE and PAK together.
+
+### Story recovery
+
+- Closing the game on a main-story victory screen no longer sends you back into a battle you already won. If your save is stuck in that loop, sign in again after updating to continue from the next field.
+
+### Mama’s News
+
+- Mama’s News now finishes the first anniversary countdown on Global. The announcement ends after its third caption, so you can continue to the login bonus. JP keeps all four pages.
+- If a picture or movie is missing in Global or JP, the game can show a still image with the original caption. If no usable image is available, Bunker leaves the announcement out until its files are restored and keeps it marked as unread.
+
 ### Summons
 
 - Chapter and Dark Memory Summons now offer batches that fit the box. If 56 prizes remain and you have enough tickets, you can draw 50 followed by the last six. **Summon Again** stops when there are too few prizes to repeat the previous draw.
