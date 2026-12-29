@@ -20,6 +20,7 @@ static inline NierDisplay nier_read_display(FILE *in, int high_frame_rate) {
     int on = !strcmp(choice, "on"), off = !strcmp(choice, "off");
     if (!strcmp(field, "fps")) {
       if (!strcmp(choice, "30")) value.fps = 0;
+      else if (!strcmp(choice, "45")) value.fps = 45;
       else if (!strcmp(choice, "60")) value.fps = 60;
       else if (!strcmp(choice, "1000")) value.fps = NIER_FPS_UNLIMITED;
     } else if (!strcmp(field, "resolution")) {

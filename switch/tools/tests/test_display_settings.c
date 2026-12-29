@@ -18,6 +18,7 @@ int main(void) {
   assert(d.fps == 60 && d.size == 0 && !d.effects_off);
   d = parse("fps = 30\nresolution=1080\nshadows=off\nreflections=off\nbloom=off\nshadows=on\n");
   assert(!d.fps && d.size == 6 && d.effects_off == 6);
+  assert(parse("fps=45\n").fps == 45);
   d = parse("fps=60\nresolution=640\nframe_stats=bottom_left\n");
   assert(d.fps == 60 && d.size == 4 && !d.effects_off);
   d = parse("fps=1000\nresolution=1080\nshadows=on\nreflections=on\nbloom=on\n");
@@ -33,6 +34,9 @@ int main(void) {
   assert(rd_present_active(RD_PACE_UNLIMITED, recent, recent + 1));
   assert(!rd_present_active(RD_PACE_UNLIMITED, recent, recent - 3 * RD_FRAME_NS));
   assert(rd_present_active(RD_PACE_60, recent, recent));
+  assert(rd_present_period(RD_PACE_45) == 22222222);
+  assert(rd_present_period(RD_PACE_60) == RD_FRAME_NS);
+  assert(!rd_present_period(RD_PACE_NATIVE) && !rd_present_period(RD_PACE_UNLIMITED));
   assert(rd_swap_interval(RD_PACE_UNLIMITED, 1) == 0);
   assert(rd_swap_interval(RD_PACE_UNLIMITED, 2) == 0);
   assert(rd_swap_interval(RD_PACE_60, 1) == 1);

@@ -75,7 +75,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	}
 	if fps == "" {
 		switch value := settings["fps"]; value {
-		case "30", "60", "90", "120", "144", "165", unlimitedFPS:
+		case "30", "45", "60", "90", "120", "144", "165", unlimitedFPS:
 			fps = value
 		case "max":
 			if hz > 1 {

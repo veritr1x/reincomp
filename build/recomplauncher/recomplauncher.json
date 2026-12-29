@@ -25,6 +25,7 @@
      "defaults": {"assetPort": "38080"}},
     {"id": "framerate", "label": "Frame rate", "in": "args", "choices": [
       {"label": "Bunker setting", "args": []}, {"label": "30 FPS", "args": ["-fps=30"]},
+      {"label": "45 FPS", "args": ["-fps=45"]},
       {"label": "60 FPS", "args": ["-fps=60"]}, {"label": "120 FPS", "args": ["-fps=120"]}
     ]},
     {"id": "sound", "label": "Sound", "in": "args", "choices": [

@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from native_release import (NATIVE, PAGES, add_mod_pages, controller_patch, prepare_archive_3d, prepare_content,
-                            prepare_native_movement, require_shared, verify_bunker)
+                            prepare_display, prepare_native_movement, require_shared, verify_bunker)
 
 
 def stage_mobile_movement(bunker):
@@ -72,6 +72,8 @@ def prepare(bunker):
     require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
                    "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
     refresh = stage_mobile_notifications(bunker)
+    prepare_display(app, bunker / "translations/bunker/en.json")
+    refresh = refresh or "pods.display.option.fps_45" not in (app / "bunker_en.json").read_text(encoding="utf-8")
     stage_mobile_favorites(bunker)
     if stage_mobile_archive(bunker) or refresh:
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)

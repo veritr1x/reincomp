@@ -210,11 +210,34 @@ def prepare_archive_3d(app):
     require_shared(app, 'archive/draws.json', 'archive/static/studio.js', 'archive/static/weapons.js')
 
 
+def display_rates(source):
+    """Backport the shared and Switch choices to Bunker 2.16.0."""
+    for prefix in (b'_choices("fps", ', b'"fps": ('):
+        source = source.replace(prefix + b'"30", "60"', prefix + b'"30", "45", "60"')
+    return source
+
+
+def display_labels(source):
+    key = b'"pods.display.option.fps_60"'
+    if b'"pods.display.option.fps_45"' not in source:
+        source = source.replace(key, b'"pods.display.option.fps_45": "45 fps",\n  ' + key)
+    return source
+
+
+def prepare_display(app, catalogue=None):
+    for path, update in ((app/'android_display.py', display_rates), (catalogue or app/'bunker_en.json', display_labels)):
+        source = path.read_bytes()
+        updated = update(source)
+        if updated != source:
+            path.write_bytes(updated)
+
+
 def prepare_desktop_app(app):
     require_shared(app, 'input_bindings.py', 'bunker_http/static.py', 'external_mods/bundles.py',
                    'external_mods/game.py', 'external_mods/tables.py', 'archive/static/programme.js',
                    f'{PAGES}/static/js/run-timeline.js', f'{PAGES}/static/css/run-timeline.css')
     prepare_desktop_cursor(app)
+    prepare_display(app)
     prepare_archive_3d(app)
     prepare_story_challenges(app)
     prepare_content(app)

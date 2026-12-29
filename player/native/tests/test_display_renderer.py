@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 from urllib.parse import unquote_plus as unquote
 import tempfile
@@ -11,8 +12,9 @@ import types
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[3]/"build"), str(Path(__file__).resolve().parents[1])]
 import desktop_display  # noqa: E402
+from native_release import prepare_display  # noqa: E402
 
 try:
     from fastapi import FastAPI
@@ -47,7 +49,10 @@ class OfferSoftware(unittest.TestCase):
 
 def bunker_display(folder):
     """Bunker's own android_display, with stand-ins for the three modules it takes its text, folder and pages from."""
-    words = json.loads((Path(CHECKOUT)/"translations/bunker/en.json").read_text(encoding="utf-8"))
+    shutil.copyfile(Path(CHECKOUT)/"app/android_display.py", folder/"android_display.py")
+    shutil.copyfile(Path(CHECKOUT)/"translations/bunker/en.json", folder/"bunker_en.json")
+    prepare_display(folder)
+    words = json.loads((folder/"bunker_en.json").read_bytes())
     text = types.ModuleType("bunker_text")
     text.t = lambda key, default=None, **values: words.get(key, default or key).format(**values)
     templates = folder/"templates"
@@ -60,7 +65,7 @@ def bunker_display(folder):
     web = types.ModuleType("lunar_base.web")
     web.config = types.SimpleNamespace(DATA_DIR=folder/"pods")
     modules = {"bunker_text": text, "pod_template_cache": pages, "lunar_base": types.ModuleType("lunar_base"), "lunar_base.web": web}
-    spec = importlib.util.spec_from_file_location("android_display", Path(CHECKOUT)/"app/android_display.py")
+    spec = importlib.util.spec_from_file_location("android_display", folder/"android_display.py")
     display = importlib.util.module_from_spec(spec)
     with mock.patch.dict(sys.modules, {**modules, "android_display": display}):
         spec.loader.exec_module(display)
@@ -173,6 +178,16 @@ class RendererPage(unittest.TestCase):
                                             follow_redirects=False).headers["location"])
         client.post("/display", data=self.form(texture_compression="on"))
         self.assertNotIn("texture_compression", self.conf.read_text())
+
+    def test_45_fps_limit(self):
+        for platform in ("win32", "linux"):
+            with self.subTest(platform), mock.patch.object(sys, "platform", platform):
+                client = self.page()
+                html = client.get("/display").text
+                self.assertEqual(html.count('<option value="45">45 fps</option>'), 1)
+                client.post("/display", data=self.form(fps="45"))
+                self.assertIn("fps=45\n", self.conf.read_text())
+                self.assertIn('<option value="45" selected>45 fps</option>', client.get("/display").text)
 
     def test_unlimited_frame_rate(self):
         html = self.page("fps=144\n").get("/display").text

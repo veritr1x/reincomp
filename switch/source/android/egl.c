@@ -250,12 +250,13 @@ EGLBoolean egl_SwapBuffers_log(EGLDisplay d, EGLSurface s) {
     nier_dump_frame(d, s, __atomic_load_n(&nx_stat_presents, __ATOMIC_RELAXED) + 1);
   /* Anchor to the previous deadline so scheduling jitter doesn't
    * accumulate. Rebase after a full missed frame or a loading pause. */
-  if (nx_present_clock == RD_PACE_60) {
+  const uint64_t period = rd_present_period(nx_present_clock);
+  if (period) {
     static uint64_t deadline;
     uint64_t now = rd_now_ns();
-    deadline += RD_FRAME_NS;
+    deadline += period;
     if (now < deadline) svcSleepThread(deadline - now);
-    else if (now - deadline >= RD_FRAME_NS) deadline = now;
+    else if (now - deadline >= period) deadline = now;
   }
 #endif
   const uint64_t t0 = rd_now_ns();

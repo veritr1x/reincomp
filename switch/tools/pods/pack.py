@@ -24,6 +24,8 @@ PACKAGES = (
 )
 SKIP = {"__pycache__", ".git", ".pytest_cache", "tests", "test"}
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "build"))
+from native_release import display_labels, display_rates
 
 # Archive reads its schedules relative to the Python modules and discovers
 # regional artwork by extension. Keep both outside the compiled module cache.
@@ -97,11 +99,15 @@ def package_app(app: Path, output: Path, add) -> None:
         if SKIP.intersection(rel.parts) or not file.is_file():
             continue
         if file.suffix == ".py":
-            add(rel.as_posix(), file.read_bytes())
+            source = file.read_bytes()
+            add(rel.as_posix(), display_rates(source) if rel == Path("android_display.py") else source)
         elif file.name == "LICENSE" or file.suffix.lower() in RESOURCES:
             dst = output / "app" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(file, dst)
+            if rel == Path("bunker_en.json"):
+                dst.write_bytes(display_labels(file.read_bytes()))
+            else:
+                shutil.copyfile(file, dst)
 
 
 def switch_restore_hook(src: bytes) -> bytes:

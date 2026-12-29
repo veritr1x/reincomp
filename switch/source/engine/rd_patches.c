@@ -228,7 +228,7 @@ static int install_portal_jobs(uintptr_t ub) {
 
 
 /* The player normally sleeps and then spins until its Android deadline.
- * For 60 FPS and Unlimited the emulator lets EGL own pacing. Remove
+ * Above 30 FPS the emulator lets EGL own pacing. Remove
  * only the verified wait routine. Keep game time, sleeps and input intact. */
 static int install_present_clock(uintptr_t ub) {
   rd_image image;

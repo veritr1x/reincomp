@@ -34,6 +34,9 @@ int main() {
   check(!ownLimit(0, 60, true), "the game's own rate has no limit here");
 
   double now = 5000;
+  Limit halfRefresh;
+  const double elapsed = played(halfRefresh, 46, ownLimit(45, 90, true), 0, now);
+  check(std::fabs(elapsed - 1000) < 0.01, "45 frame intervals on a 90 Hz screen take one second");
   Limit limit;
   const double steady = played(limit, 600, 60, 3, now);
   check(std::fabs(steady - 10000) < 20, "600 short frames at 60 take ten seconds");

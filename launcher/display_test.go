@@ -70,6 +70,7 @@ func TestBunkerDisplay(t *testing.T) {
 		{"", "165", "", "165", "1920x1080", ""},
 		{"resolution=default", "", "", "144", "1920x1080", ""},
 		{"fps=max\r\nresolution=native\r\ntextures=half", "", "", "120", "3840x2160", "1"},
+		{"fps=45\nresolution=720", "", "", "45", "1280x720", ""},
 		{"fps=60\nresolution=540\ntextures=quarter", "", "", "60", "960x540", "2"},
 		{"fps=60\nresolution=540", "game", "2560x1440", "game", "2560x1440", ""},
 		{"resolution=720", "", "", "144", "1280x720", ""},

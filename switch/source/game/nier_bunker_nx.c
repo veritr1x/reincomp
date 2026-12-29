@@ -101,9 +101,14 @@ void nier_bunker_patches_apply(void) {
     debugPrintf("[bunker] game patches: %s\n", result);
     return;
   }
-  if (display.fps == NIER_FPS_UNLIMITED) nx_present_clock = RD_PACE_UNLIMITED;
-  debugPrintf("[bunker] game patches: applied (%s)\n", display.fps == NIER_FPS_UNLIMITED
-              ? "Unlimited" : display.fps ? "60 frames a second" : "30 frames a second");
+  if (display.fps == NIER_FPS_UNLIMITED) {
+    nx_present_clock = RD_PACE_UNLIMITED;
+    debugPrintf("[bunker] game patches: applied (Unlimited)\n");
+  } else {
+    /* Only replace the clock if the emulator handed pacing to EGL. */
+    if (display.fps == 45 && nx_present_clock == RD_PACE_60) nx_present_clock = RD_PACE_45;
+    debugPrintf("[bunker] game patches: applied (%d frames a second)\n", display.fps ? display.fps : 30);
+  }
 }
 
 /* On this Unity build an IL2CPP static field can read as zero until the

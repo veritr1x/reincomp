@@ -260,6 +260,8 @@ The mouse cursor applies to the game area. Bunker menus and window borders use t
 
 Open **Bunker → Display → Window mode** and choose **Windowed** or **Borderless fullscreen**. Select **Save** to apply it now and use it on your next launch.
 
+**Frame rate → 45 FPS** gives the game about 22.2 ms to draw each frame. On a 90 Hz screen, that works out to one frame every two refreshes.
+
 **Frame rate → Unlimited** draws as many frames as your computer can. That uses more power and makes more heat, and your screen still shows no more than its refresh rate. On a Steam Deck, **Screen maximum** suits the battery better.
 
 **Graphics card** appears when your computer has more than one. **Automatic** leaves the choice to Windows or your Linux desktop, which usually takes the card your screen is plugged into. Pick a card by name to use it from the next start. The page also shows which card the game last ran on. NVIDIA DLSS is offered only while the game uses an NVIDIA card.
