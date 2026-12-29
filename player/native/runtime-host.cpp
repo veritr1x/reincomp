@@ -31,6 +31,7 @@ using bunker::windows::SignalHost;
 #include "battle-data.h"
 #include "text-layout.h"
 #include "startup-block.h"
+#include "library-stories.h"
 #include "cast-checks.h"
 #include "post-effects.h"
 #include "springs.h"
@@ -562,6 +563,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     recomp::AddGuestDirectEntry(GAME_PC(825b25cc),native_gc::scan);
     recomp::AddGuestDirectEntry(GAME_PC(825b04a8),native_gc::section);
     gc_mark::install();
+    library_stories::install();
     if (guestRuntime) external_mods::install(*guestRuntime,
         [](addr_t pc,const std::vector<addr_t> &args){return threads ? threads->Run(pc,args) : 0;},
         [](const char *name){return modules && handle ? modules->Symbol(handle,name) : 0;});

@@ -30,6 +30,7 @@
 #include "../native/battle-data.h"
 #include "../native/text-layout.h"
 #include "../native/startup-block.h"
+#include "../native/library-stories.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -422,6 +423,7 @@ public:
         // The Windows player's story and menu adaptations (native/bunker-events.h).
         linux_events::install([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
                               [this](const char *name){return modules.Symbol(il2cppHandle,name);},linux_ui::mainThread);
+        library_stories::install();
         external_mods::install(runtime,
             [this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
             [this](const char *name){return il2cppHandle ? modules.Symbol(il2cppHandle,name) : 0;});

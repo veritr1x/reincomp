@@ -329,6 +329,8 @@ def add_desktop_pages(app):
     templates = app/PAGES/'templates'
     shutil.copy2(NATIVE/'desktop-display.html', templates)
     add_mod_pages(app)
+    from library_stories import prepare_library_pages
+    prepare_library_pages(app)
     adapt_desktop_archive(app)
 
 

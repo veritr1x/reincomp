@@ -14,6 +14,28 @@ from pods.read_ahead import wait_for_services, warm_archive
 
 
 class PackageTests(unittest.TestCase):
+    def test_library_switch_in_the_rom_and_settings_handler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "input"
+            rom = Path(directory) / "rom"
+            page = "lunar_base/web/templates/mods.html"
+            sources = {
+                "android_mods.py": b'STARTUP_SWITCHES = {\n    "hideRoulette": "hide_roulette",\n}',
+                "bunker_en.json": b'{\n  "pods.mods.mod.free_hidden_stories": "Unlock Hidden Stories"\n}',
+                page: b'    {% for key, kind, title, what in mods %}{% endfor %}',
+            }
+            for name, data in sources.items():
+                path = app / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            modules = {}
+            package_app(app, rom, modules.__setitem__)
+            self.assertIn(b'"unlockAllStories": "unlock_all_stories"', modules["android_mods.py"])
+            self.assertIn(b'"Unlock All Stories"', (rom / "app/bunker_en.json").read_bytes())
+            self.assertEqual((rom / "app" / page).read_bytes().count(b'name="unlockAllStories"'), 1)
+            for name, data in sources.items():
+                self.assertEqual((app / name).read_bytes(), data)
+
     def test_archive_files_and_original_pages(self):
         resources = {
             "variation_schedule.csv": b"day,quest\n",

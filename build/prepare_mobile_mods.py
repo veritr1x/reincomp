@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 
+from library_stories import MOD_PAGE, prepare_library_pages
 from native_release import (NATIVE, PAGES, add_mod_pages, controller_patch, prepare_archive_3d, prepare_content,
                             prepare_display, prepare_native_movement, require_shared, verify_bunker)
 
@@ -71,12 +72,27 @@ def stage_mobile_notifications(bunker):
                for page in outputs)
 
 
+def stage_mobile_library(bunker):
+    """Keep the setting in Bunker's source so regenerating the app retains it."""
+    app = bunker / "app"
+    prepare_library_pages(app, mobile=True)
+    native = bunker / "native"
+    if "library_stories_apply(" not in (native / "display_patch.c").read_text(encoding="utf-8"):
+        controller_patch(bunker, "library-stories-mobile.patch")
+    header = "library-stories-arm.h"
+    if not (native / header).is_file() or (native / header).read_bytes() != (NATIVE / header).read_bytes():
+        shutil.copyfile(NATIVE / header, native / header)
+    return any(not page.is_file() or b"unlock_all_stories" not in page.read_bytes()
+               for page in (app / MOD_PAGE, app / "bunker_en.json"))
+
+
 def prepare(bunker):
     verify_bunker(bunker)
     app = bunker / "app"
     require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
                    "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
     refresh = stage_mobile_notifications(bunker)
+    refresh = stage_mobile_library(bunker) or refresh
     prepare_display(app, bunker / "translations/bunker/en.json")
     refresh = refresh or "pods.display.option.fps_45" not in (app / "bunker_en.json").read_text(encoding="utf-8")
     stage_mobile_filters(bunker)

@@ -1,0 +1,254 @@
+diff --git a/ios/launcher/LunarDisplay.m b/ios/launcher/LunarDisplay.m
+index 2a63c6f0..b465d572 100644
+--- a/ios/launcher/LunarDisplay.m
++++ b/ios/launcher/LunarDisplay.m
+@@ -580,6 +580,21 @@ void LTDisplayStart(NSString *toolsRoot) {
+     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+     NSString *marker = [documents stringByAppendingPathComponent:@"saves/title.now"];  // gSaves: Lunar Tear writes it
+     bunker_startup_load([documents stringByAppendingPathComponent:@"saves/skip_startup.conf"].fileSystemRepresentation);
++    // ios_regions.library_story_sites reserves a zero-initialized byte at the
++    // end of __DATA. Check the edition and the installed reader before use.
++    NSString *switches = [NSString stringWithContentsOfFile:[documents stringByAppendingPathComponent:@"saves/skip_startup.conf"]
++                                                  encoding:NSUTF8StringEncoding error:nil];
++    if ([[switches componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] containsObject:@"unlock_all_stories=on"]) {
++        void *init = IL2CPPSymbol("il2cpp_init");
++        Dl_info image;
++        if (init && dladdr(init, &image)) {
++            uint8_t *base = image.dli_fbase;
++            uintptr_t offset = (uintptr_t)init - (uintptr_t)base;
++            if (offset == (bunker_game_japanese ? 0x12df0a0 : 0x1717c50) &&
++                *(const uint32_t *)(base + 0x49e0) == 0x52800020 && *(const uint32_t *)(base + 0x49e4) == 0xd65f03c0)
++                base[bunker_game_japanese ? 0x6027ffc : 0x6787ffc] = 1;
++        }
++    }
+     if (title_now_init(IL2CPPSymbol, GameLog, marker.fileSystemRepresentation))
+         NSLog(@"[LunarTear] Title now: the game's IL2CPP API is missing; the next call returns to the title screen");
+     NSString *battleMods = [documents stringByAppendingPathComponent:@"saves/battle_mods.conf"];
+diff --git a/ios/python/bunker_ios_update.py b/ios/python/bunker_ios_update.py
+index 4a53a201..32955c6f 100644
+--- a/ios/python/bunker_ios_update.py
++++ b/ios/python/bunker_ios_update.py
+@@ -73,6 +73,7 @@ def patch_unity(source, target, sites=None, region="global"):
+         import ios_regions  # noqa: PLC0415 - avoids circular import with ios_regions
+ 
+         sites = unity_sites() if region == "global" else ios_regions.for_region(unity_sites(), region)
++        sites += ios_regions.library_story_sites(region)
+     sites = {offset: (original, patched) for offset, original, patched in sites}
+     position = 0
+     while True:
+diff --git a/ios/python/ios_regions.py b/ios/python/ios_regions.py
+index aeefad4f..4ca33002 100644
+--- a/ios/python/ios_regions.py
++++ b/ios/python/ios_regions.py
+@@ -11,6 +11,7 @@ Bunker's sites, before or after Bunker changed them. A bundle ID that is one of
+ the two games' own must agree with the code. A changed bundle ID (a second copy,
+ or signing with another team's ID) says nothing.
+ """
++
+ import plistlib
+ import zipfile
+ 
+@@ -114,3 +115,74 @@ def identify_ipa(ipa):
+             region = identify_stream(source)
+     check_bundle_id(info.get("CFBundleIdentifier"), region)
+     return region
++
++
++# Library-only BL sites and targets, Global followed by Japanese. Both games
++# share these checks with normal progression. Leave the methods themselves alone.
++_LIBRARY_CALLS = (
++    (0x272A3C8, 0x2760698, 0x22B0668, 0x22E6604),  # IsClearQuest
++    (0x272A480, 0x2760698, 0x22B0720, 0x22E6604),  # IsClearQuest
++    (0x272A7CC, 0x24BE66C, 0x22B0A6C, 0x20471E8),  # EvaluateCondition
++    (0x2725FA0, 0x24BE66C, 0x22AC240, 0x20471E8),  # EvaluateCondition
++    (0x21D49B8, 0x27286D8, 0x1D76690, 0x22AE978),  # IsUnlockSecondStill
++    (0x2725D30, 0x2746478, 0x22ABFD0, 0x22CC3E4),  # IsReleasedMovie
++    (0x272601C, 0x279EDE0, 0x22AC2BC, 0x2324D4C),  # IsUnlock
++    (0x272A9A4, 0x2729A18, 0x22B0C44, 0x22AFCB8),  # IsUnlockCharacter
++    (0x272AF7C, 0x2729A18, 0x22B121C, 0x22AFCB8),  # IsUnlockCharacter
++    (0x2728690, 0x272B5B4, 0x22AE930, 0x22B1854),  # IsUnlockEvent
++    (0x272C938, 0x272D004, 0x22B2BD8, 0x22B32A4),  # IsUnlockEventStory
++    (0x21C6478, 0x27287B8, 0x1D68150, 0x22AEA58),  # IsUnlockEndContentsLibrary
++    (0x20FF270, 0x27287B8, 0x1CA0CC8, 0x22AEA58),  # IsUnlockEndContentsLibrary
++    (0x272B0E8, 0x272B128, 0x22B1388, 0x22B13C8),  # IsUnlockEndCharacter
++    (0x272CB70, 0x272D124, 0x22B2E10, 0x22B33C4),  # IsUnlockEndStory
++    (0x21C6484, 0x27287C0, 0x1D6815C, 0x22AEA60),  # IsUnlockLimitContentLibrary
++    (0x20FF294, 0x27287C0, 0x1CA0CEC, 0x22AEA60),  # IsUnlockLimitContentLibrary
++    (0x2727F50, 0x272B3E0, 0x22AE1F0, 0x22B1680),  # IsCompleteClearLevel
++    (0x272CDB8, 0x272B3E0, 0x22B3058, 0x22B1680),  # IsCompleteClearLevel
++    (0x274CB34, 0x274C8A4, 0x22D2AA0, 0x22D2810),  # IsUnlockPanel
++    (0x274C380, 0x274C4F0, 0x22D22EC, 0x22D245C),  # IsUnlockPanelPage
++    (0x2728CB0, 0x2758464, 0x22AEF50, 0x22DE3D0),  # IsPlayedSeasonId
++    (0x27290D0, 0x26FCACC, 0x22AF370, 0x2282E0C),  # IsAcquiredCostume (report headings)
++    (0x2781360, 0x27247F8, 0x23072CC, 0x22AAA98),  # HasReport
++    (0x21D2828, 0x27247F8, 0x1D74500, 0x22AAA98),  # HasReport
++    (0x20FAEB4, 0x26DF638, 0x1C9C90C, 0x2265B64),  # HasCageMemory (tab)
++    (0x21C5B8C, 0x2724518, 0x1D67864, 0x22AA7B8),  # HasCageMemory (entries)
++    (0x26DF5EC, 0x2724518, 0x2265B18, 0x22AA7B8),  # HasCageMemory (entries)
++    (0x20FAEF0, 0x27950E0, 0x1C9C948, 0x231B04C),  # HasStainedGlass
++    (0x20FD978, 0x2794F20, 0x1C9F3D0, 0x231AE8C),  # HasTargetStainedGlass
++)
++
++
++def library_story_sites(region):
++    """Route just the Library's questions through a switch set at launch.
++
++    On both pinned 3.7.1 images the load commands end before 0x3000, __text
++    starts at or after 0x4BE0 and __TEXT is executable. Use zero padding just
++    before __text. The last word of __DATA is zero-fill padding after __common.
++    The launcher only sets that byte, never writes code on the device.
++    """
++    column, flag = {"global": (0, 0x6787FFC), "jp": (2, 0x6027FFC)}[region]
++    entry = 0x4800
++    yes = entry + 16 * len(_LIBRARY_CALLS)
++    sites = [(yes, 0, 0x52800020), (yes + 4, 0, 0xD65F03C0)]  # mov w0, #1; ret
++
++    def branch(at, target, link=False):
++        delta = target - at
++        if delta % 4 or not -(1 << 27) <= delta < (1 << 27):
++            raise ValueError("Library branch outside ARM64 range")
++        return (0x94000000 if link else 0x14000000) | ((delta // 4) & 0x03FFFFFF)
++
++    for index, row in enumerate(_LIBRARY_CALLS):
++        at, target = row[column : column + 2]
++        pc = entry + index * 16
++        pages = (flag >> 12) - (pc >> 12)
++        sites.extend(
++            (
++                (at, branch(at, target, True), branch(at, pc, True)),
++                (pc, 0, 0x90000010 | ((pages & 3) << 29) | ((pages >> 2) << 5)),  # adrp x16, flag
++                (pc + 4, 0, 0x39400210 | ((flag & 4095) << 10)),  # ldrb w16, [x16, #offset]
++                (pc + 8, 0, 0x35000010 | (((yes - pc - 8) // 4) << 5)),  # cbnz w16, yes
++                (pc + 12, 0, branch(pc + 12, target)),  # keep the original return address
++            )
++        )
++    return tuple(sites)
+diff --git a/ios/tools/package_ipa.py b/ios/tools/package_ipa.py
+index aa387563..35a44848 100644
+--- a/ios/tools/package_ipa.py
++++ b/ios/tools/package_ipa.py
+@@ -317,6 +317,7 @@ def prepare_app(app, framework, python=None, notices=None, bundle_id=None, port_
+         unity, sites(guerrilla_unlock.SITES), "Unsupported UnityFramework at 0x{offset:X}; guerrilla Force Unlock button not changed"
+     )
+     print("Guerrilla unlock button:", f"{changed} instructions" if changed else "already applied")
++    patch_words(unity, ios_regions.library_story_sites(region), "Unsupported Library code at 0x{offset:X}")
+     return info
+ 
+ 
+diff --git a/ios/tools/test_ios_regions.py b/ios/tools/test_ios_regions.py
+index fcea71a2..bb7adb71 100644
+--- a/ios/tools/test_ios_regions.py
++++ b/ios/tools/test_ios_regions.py
+@@ -53,7 +53,7 @@ def hook_names(source):
+ def sparse_unity(path, region, patched=False):
+     """A stand-in UnityFramework holding only the region's site words (zeros elsewhere)."""
+     with Path(path).open("wb") as handle:
+-        for offset, original, new in ios_regions.for_region(ALL_SITES, region):
++        for offset, original, new in ios_regions.for_region(ALL_SITES, region) + ios_regions.library_story_sites(region):
+             handle.seek(offset)
+             handle.write(struct.pack("<I", new if patched else original))
+         for _, offset, original, _ in ios_region_map.JP_GAME if region == "jp" else ():
+@@ -123,6 +123,30 @@ class TestMap:
+         end = ios_region_map.JP_OFFSETS[guerrilla_unlock.TIMETABLE_END]
+         assert target(end, jp[end]) == cave
+ 
++    @pytest.mark.parametrize(("region", "flag"), [("global", 0x6787FFC), ("jp", 0x6027FFC)])
++    def test_library_calls_preserve_the_off_path(self, region, flag):
++        def target(pc, instruction):
++            delta = instruction & 0x3FFFFFF
++            return pc + (delta - (1 << 26) if delta & (1 << 25) else delta) * 4
++
++        launcher = (ROOT / "ios/launcher/LunarDisplay.m").read_text(encoding="utf-8").lower()
++        sites = ios_regions.library_story_sites(region)
++        words = {pc: new for pc, _, new in sites}
++        assert len(words) == len(sites)
++        assert f"{flag:#x}" in launcher
++        calls = [(pc, old, new) for pc, old, new in sites if old]
++        assert len(calls) == 30
++        for pc, old, new in calls:
++            assert new >> 26 == old >> 26 == 0b100101  # BL
++            stub = target(pc, new)
++            page = (stub >> 12) + ((words[stub] >> 3) & 0x1FFFFC) + ((words[stub] >> 29) & 3)
++            assert page * 4096 + ((words[stub + 4] >> 10) & 4095) == flag
++            yes = stub + 8 + ((words[stub + 8] >> 5) & 0x7FFFF) * 4
++            assert (words[yes], words[yes + 4]) == (0x52800020, 0xD65F03C0)
++            assert f"{yes:#x}" in launcher
++            assert words[stub + 12] >> 26 == 0b000101  # B preserves the caller's link register
++            assert target(stub + 12, words[stub + 12]) == target(pc, old)
++
+     def test_the_launcher_uses_the_maps_native_addresses(self):
+         # LunarDisplay.m tells the games apart by il2cpp_init and reads Unity's manager table.
+         source = (ROOT / "ios/launcher/LunarDisplay.m").read_text(encoding="utf-8").lower()
+@@ -251,7 +275,7 @@ class TestUpdate:
+         with path.open("rb") as source:
+             bunker_ios_update.patch_unity(source, out, region="jp")
+         data = out.getvalue()
+-        for offset, _, new in ios_regions.for_region(bunker_ios_update.unity_sites(), "jp"):
++        for offset, _, new in ios_regions.for_region(bunker_ios_update.unity_sites(), "jp") + ios_regions.library_story_sites("jp"):
+             assert struct.unpack_from("<I", data, offset)[0] == new
+         with path.open("rb") as source, pytest.raises(RuntimeError, match="Unsupported game binary"):
+             bunker_ios_update.patch_unity(source, io.BytesIO(), region="global")
+@@ -295,7 +319,7 @@ class TestRealGames:
+     def test_every_site_holds_its_original(self, real_games):
+         menu = guerrilla_unlock.MENU_BUTTON  # lunar-scripts makes it "ret" first
+         for region in ("global", "jp"):
+-            for offset, original, new in ios_regions.for_region(ALL_SITES, region):
++            for offset, original, new in ios_regions.for_region(ALL_SITES, region) + ios_regions.library_story_sites(region):
+                 if original == new and offset == (menu if region == "global" else ios_region_map.JP_OFFSETS[menu]):
+                     continue
+                 assert word(real_games.unity, region, offset) == original, f"{region} 0x{offset:X}"
+diff --git a/ios/tools/test_ios_update.py b/ios/tools/test_ios_update.py
+index 9ec34e7f..45748939 100644
+--- a/ios/tools/test_ios_update.py
++++ b/ios/tools/test_ios_update.py
+@@ -10,6 +10,7 @@ from pathlib import Path
+ import assemble_apk
+ import bunker_ios_update
+ import guerrilla_unlock
++import ios_regions
+ import pytest
+ from text_buffer import patch_words
+ 
+@@ -45,6 +46,7 @@ class TestBuildIpa:
+         # Adjust's start at offset 16 of a small stand-in library (the real one is 100 MB).
+         self.unity = b"patched unity..." + (0xA9BD57F6).to_bytes(4, "little") + b"rest"
+         monkeypatch.setattr(bunker_ios_update, "unity_sites", lambda: ((16, 0xA9BD57F6, 0xD65F03C0),))
++        monkeypatch.setattr(ios_regions, "library_story_sites", lambda region: ())
+         write(self.app / "Frameworks/UnityFramework.framework/UnityFramework", self.unity)
+         write(self.app / "Frameworks/UnityFramework.framework/_CodeSignature/CodeResources", "sig")
+         write(self.app / "Frameworks/LunarTear.framework/LunarTear", "old launcher")
+@@ -234,7 +236,7 @@ class TestUnityPatch:
+         updated = patch_bytes(bytes(original))
+         built = tmp_path / "UnityFramework"
+         built.write_bytes(original)
+-        patch_words(built, bunker_ios_update.unity_sites(), "0x{offset:X}")
++        patch_words(built, bunker_ios_update.unity_sites() + ios_regions.library_story_sites("global"), "0x{offset:X}")
+         assert updated == built.read_bytes()
+         assert patch_bytes(updated) == updated  # Already changed is fine.
+ 
+diff --git a/native/display_patch.c b/native/display_patch.c
+index 0b37f2a5..597ee169 100644
+--- a/native/display_patch.c
++++ b/native/display_patch.c
+@@ -77,6 +77,9 @@
+ #include "render/render_pace.h"
+ #include "ui/badge_pace.h"
+ #include "story_pace.h"
++#ifndef __SWITCH__
++#include "library-stories-arm.h"
++#endif
+ #include "follower_pace.h"
+ #include "render/render_effects.h"
+ #include "render/render_supersample.h"
+@@ -541,6 +544,11 @@ static const char *apply(int fps, int size, int idle, int heat, int effects_off,
+         if (slash) {
+             int n = snprintf(path, sizeof path, "%.*s/skip_startup.conf", (int)(slash - battle_mods_path), battle_mods_path);
+             if (n > 0 && (size_t)n < sizeof path) bunker_startup_load(path);
++#ifndef __SWITCH__
++            if (n > 0 && (size_t)n < sizeof path && library_stories_enabled(path) &&
++                library_stories_apply(base, bunker_game_japanese, write_word))
++                bunker_log("Unlock All Stories: unsupported Library calls or code write failed");
++#endif
+         }
+     }
+     if (bunker_button_init(game_symbol, bunker_log, open_bunker))

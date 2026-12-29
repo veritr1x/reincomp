@@ -150,12 +150,25 @@ currently available in the game. During a calendar replay, use **Ending Soon**
 to sort by the next deadline or **Ends in 7 days** to find entries closing
 within a week of your in-game date.
 
+## Unlock All Stories
+
+Once the Library is available, open **Bunker → Pod Programs → Mods → World**,
+enable **Unlock All Stories**, save and restart the game. Open the game's
+**Library** to read main, character and event stories, Dark Memories,
+Recollections of Dusk and Extra Stories, including Hidden Stories.
+
+The setting works on Windows, Linux, Android, iOS and Switch. It only affects
+the Library. It does not clear quests, award items or change your collection.
+Your edition and installed game content determine which entries exist.
+Turn the setting off and restart to restore the usual requirements.
+
 ## Hidden Stories
 
 Complete a story's missions to unlock it in the Library. To read all Hidden
 Stories for free, open **Bunker → Pod Programs → Mods → World**, turn on
 **Unlock Hidden Stories**, save and restart the game. Turn it off and restart
-to see only the stories you earned. Your mission progress stays intact.
+to see only the stories you earned. If **Unlock All Stories** is on, it
+already includes these entries. Your mission progress stays intact.
 
 ## Hard enemies in Subjugation
 

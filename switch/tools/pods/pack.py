@@ -26,6 +26,7 @@ SKIP = {"__pycache__", ".git", ".pytest_cache", "tests", "test"}
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "build"))
 from native_release import display_labels, display_rates
+from library_stories import MOD_PAGE, library_page
 
 # Archive reads its schedules relative to the Python modules and discovers
 # regional artwork by extension. Keep both outside the compiled module cache.
@@ -74,6 +75,8 @@ def compile_templates(app: Path, target: Path) -> None:
             extensions = ["html", "js"] if base == "lunar_base/web/templates" else ["html"]
             for name in sorted(env.list_templates(extensions=extensions)):
                 source = env.loader.get_source(env, name)[0]
+                if f"{base}/{name}" == MOD_PAGE:
+                    source = library_page(MOD_PAGE, source.encode()).decode()
                 filename = f"romfs:/app/{base}/{name}"
                 bucket = cache.get_bucket(env, name, filename, source)
                 bucket.code = env.compile(source, name=name, filename=filename)
@@ -99,13 +102,15 @@ def package_app(app: Path, output: Path, add) -> None:
         if SKIP.intersection(rel.parts) or not file.is_file():
             continue
         if file.suffix == ".py":
-            source = file.read_bytes()
+            source = library_page(rel.as_posix(), file.read_bytes())
             add(rel.as_posix(), display_rates(source) if rel == Path("android_display.py") else source)
         elif file.name == "LICENSE" or file.suffix.lower() in RESOURCES:
             dst = output / "app" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             if rel == Path("bunker_en.json"):
-                dst.write_bytes(display_labels(file.read_bytes()))
+                dst.write_bytes(library_page(rel.as_posix(), display_labels(file.read_bytes())))
+            elif rel.as_posix() == MOD_PAGE:
+                dst.write_bytes(library_page(MOD_PAGE, file.read_bytes()))
             else:
                 shutil.copyfile(file, dst)
 

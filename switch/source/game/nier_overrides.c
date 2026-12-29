@@ -20,9 +20,15 @@
 #include <string.h>
 #include <time.h>
 #include "libc_shim.h"
+#include "nier_bunker_nx.h"
 #include "nier_overrides.h"
 #include "so_util.h"
 #include "util.h"
+#include "../../../player/native/library-stories-arm.h"
+
+static int write_library_word(uint32_t *address, uint32_t word) {
+  return so_patch_code(address, &word, sizeof word);
+}
 
 enum { NIER_OV_RET0, NIER_OV_RET1, NIER_OV_RETX1, NIER_OV_RET00, NIER_OV_RET };
 
@@ -263,5 +269,14 @@ int nier_install_overrides(uintptr_t il2cpp_base, int *total) {
   if (!install_sdk_stand_ins(il2cpp_base)) debugPrintf("[patch] attestation stand-ins not applied\n");
   if (!install_purchase_patches(il2cpp_base)) debugPrintf("[patch] purchase patches not applied\n");
   install_speed_patches(il2cpp_base);
+  if (library_stories_enabled(NIER_BUNKER_FOLDER "/skip_startup.conf")) {
+#ifdef NIER_JP
+    const int japanese = 1;
+#else
+    const int japanese = 0;
+#endif
+    if (library_stories_apply((uint8_t *)il2cpp_base, japanese, write_library_word))
+      debugPrintf("[patch] Unlock All Stories could not be applied\n");
+  }
   return done;
 }
