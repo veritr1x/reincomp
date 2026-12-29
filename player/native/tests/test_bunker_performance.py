@@ -44,6 +44,26 @@ class DesktopAssets(unittest.TestCase):
             labels = json.loads((root / "translations/bunker/en.json").read_bytes())
             self.assertIn("Enabled by default", labels["pods.controller.setting.native_movement_info"])
 
+    def test_mobile_sale_notification_switch_stages_once(self):
+        from prepare_mobile_mods import stage_mobile_notifications
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            template = Path("overlays/python/web/templates/mods.html")
+            labels = Path("translations/bunker/en.json")
+            for path in (template, labels, Path("app/android_mods.py"), Path("native/input/controller_actions.c")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(Path(CHECKOUT) / path, root / path)
+            self.assertTrue(stage_mobile_notifications(root))
+            generated = root / "app" / native_release.PAGES / "templates/mods.html"
+            generated.parent.mkdir(parents=True)
+            shutil.copyfile(root / template, generated)
+            shutil.copyfile(root / labels, root / "app/bunker_en.json")
+            self.assertFalse(stage_mobile_notifications(root))
+            self.assertEqual(generated.read_text(encoding="utf-8").count('name="hideSaleNotifications"'), 1)
+            controller = (root / "native/input/controller_actions.c").read_text(encoding="utf-8")
+            self.assertEqual(controller.count("hide_sale_notifications(time);"), 1)
+
     def test_launcher_pages_have_their_texts(self):
         # A text Bunker no longer has would show as its name, as the save import question once did.
         labels = json.loads((Path(CHECKOUT) / "translations/bunker/en.json").read_bytes())
@@ -84,6 +104,10 @@ class DesktopAssets(unittest.TestCase):
             self.assertIn("binding-picker", (app / "lunar_base/web/static/js/controls.js").read_text(encoding="utf-8"))
             for _ in range(2):
                 native_release.add_mod_pages(app)
+            mods = (app / "lunar_base/web/templates/mods.html").read_text(encoding="utf-8")
+            self.assertEqual(mods.count('name="hideSaleNotifications"'), 1)
+            self.assertIn("hide_sale_notifications", (app / "android_mods.py").read_text(encoding="utf-8"))
+            self.assertIn("pods.mods.mod.hide_sale_notifications_info", json.loads((app / "bunker_en.json").read_bytes()))
             self.assertTrue((app / "bunker_http/static.py").is_file())
             shared = Path(CHECKOUT) / "app"
             for name in ("external_mods/game.py", "external_mods/bundles.py", "archive/draws.json",

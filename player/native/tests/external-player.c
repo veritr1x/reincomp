@@ -31,6 +31,7 @@ int main(void) {
         "noDeath=1\noneHit=0\nstoryBattles=1\nfreeCamera=1\nfollow.distance=425\n");
     load_config();
     assert(startup.splash && startup.movies && startup.news && startup.hide_counts && startup.hide_roulette);
+    assert(!startup.hide_sales);
     assert(external_follow_available());
     BattleMods now=battle_mods_get();
     assert(now.no_death && !now.one_hit && !now.zero_cooldown);
@@ -46,7 +47,7 @@ int main(void) {
     assert(!battle_mods_get().no_death);
     load_config();
     assert(battle_mods_get().no_death);
-    write_config("skip_startup.conf","enabled=on\nhide_roulette=on\n");
+    write_config("skip_startup.conf","enabled=on\nhide_roulette=on\nhide_sale_notifications=on\n");
     write_config("external-player.conf","skipStartup=0\nhideRewardCounts=1\n");
     load_config();
     assert(!external_follow_available());
@@ -56,5 +57,6 @@ int main(void) {
     now=battle_mods_get();
     assert(!now.no_death && now.one_hit && now.zero_cooldown);
     assert(startup.splash && startup.movies && !startup.news && !startup.hide_counts && startup.hide_roulette);
+    assert(startup.hide_sales);
     puts("PASS startup, optional profile and battle menu preference isolation");
 }

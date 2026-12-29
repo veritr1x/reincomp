@@ -174,7 +174,9 @@ You still get **Tap to Start**, and you can watch story movies and title-screen 
 The option is off by default. Uncheck it and save to restore the intro.
 
 The same section has a separate **Skip Mama’s daily news** switch. You still see login bonuses and introductions to new features.
-Under **Mods → Interface**, you can hide the mission and gift counts or Mama’s roulette button.
+Under **Mods → Interface**, turn on **Hide limited-time sale notifications** to hide countdown banners for packs, shops and summons. Mission alerts still appear and the offers stay available.
+
+You can also hide the mission and gift counts or Mama’s roulette button.
 Rewards still need to be claimed in Missions and Gift Box, and gifts can expire. Save and restart to apply these changes.
 
 ## Real-time battles

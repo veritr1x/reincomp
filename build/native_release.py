@@ -220,9 +220,13 @@ def prepare_desktop_app(app):
     prepare_content(app)
 
 
-def controller_patch(folder, patch):
+def controller_patch(folder, patch, paths=None):
+    source = (NATIVE/patch).read_bytes()
+    for original, replacement in (paths or {}).items():
+        for prefix in (b'--- a/', b'+++ b/'):
+            source = source.replace(prefix + original.encode(), prefix + replacement.encode())
     run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-        NATIVE/patch, cwd=folder,
+        '-', input=source, cwd=folder,
         env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(folder.resolve().parent)})
 
 
@@ -307,6 +311,9 @@ def add_desktop_pages(app):
 
 def add_mod_pages(app):
     require_shared(app, f'{PAGES}/static/external-mods.css', f'{PAGES}/static/external-mods.js')
+    # Bunker 2.16.0 predates the limited-time sale switch.
+    if 'hideSaleNotifications' not in (app/'android_mods.py').read_text(encoding='utf-8'):
+        controller_patch(app, 'sale-notifications-ui.patch')
     if '<nav class="mod-sources"' not in (app/PAGES/'templates/base.html').read_text(encoding='utf-8'):
         raise ValueError('The prepared Bunker app lacks the shared Mods navigation')
 

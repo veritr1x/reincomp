@@ -180,6 +180,8 @@ def stage_desktop(mobile, work):
                  'battle_mods.c', 'battle_mods_ui.c'):
         (work/name).write_text((mobile/name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     add_player_support(work)
+    if 'hide_sale_notifications' not in controller.read_text(encoding='utf-8'):
+        apply(work, '--include=controller_actions.c', SOURCE/'sale-notifications.patch')
     mods_in_every_battle(work)
     skip_destroyed_badges(work)
     back_closes_menu(work)

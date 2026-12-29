@@ -38,12 +38,31 @@ def stage_mobile_archive(bunker):
     return False
 
 
+def stage_mobile_notifications(bunker):
+    """Backport the switch to the pinned phone sources before Bunker generates the pages."""
+    controller = bunker / "native/input/controller_actions.c"
+    if "hide_sale_notifications" not in controller.read_text(encoding="utf-8"):
+        controller_patch(controller.parent, "sale-notifications.patch")
+    if "hideSaleNotifications" not in (bunker / "app/android_mods.py").read_text(encoding="utf-8"):
+        # The desktop patch targets a packaged app. Editing generated mobile files directly
+        # would cause Bunker's next prepare.py to reject them as local changes.
+        controller_patch(bunker, "sale-notifications-ui.patch", {
+            "android_mods.py": "app/android_mods.py",
+            "bunker_en.json": "translations/bunker/en.json",
+            "lunar_base/web/templates/mods.html": "overlays/python/web/templates/mods.html",
+        })
+    outputs = (bunker / "app" / PAGES / "templates/mods.html", bunker / "app/bunker_en.json")
+    return any(not page.is_file() or "hide_sale_notifications" not in page.read_text(encoding="utf-8")
+               for page in outputs)
+
+
 def prepare(bunker):
     verify_bunker(bunker)
     app = bunker / "app"
     require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
                    "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
-    if stage_mobile_archive(bunker):
+    refresh = stage_mobile_notifications(bunker)
+    if stage_mobile_archive(bunker) or refresh:
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)
     stage_mobile_movement(bunker)
     prepare_content(app)
