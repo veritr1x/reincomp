@@ -3,6 +3,18 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.16.1 (2026-12-29)
+
+This release includes [Bunker 2.17.1](https://github.com/veritr1x/bunker/releases/tag/v2.17.1) for Global and JP.
+
+### Summons
+
+- Chapter and Dark Memory Summons now offer batches that fit the box. If 56 prizes remain and you have enough tickets, you can draw 50 followed by the last six. **Summon Again** stops when there are too few prizes to repeat the previous draw.
+- Featured Items and the full prize list show the same monthly stock. Event summon details show the current level first.
+- Daily Summons count toward missions even on the Premium tab. Gem roulette spins no longer count.
+
+Use the [five-platform web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files. On Switch, close the game, back up the folder and replace only the NRO. Keep your saves and `revision/0` in place and keep your NRO private.
+
 ## 1.16.0 (2026-12-29)
 
 This release includes [Bunker 2.17.0](https://github.com/veritr1x/bunker/releases/tag/v2.17.0). Build Global or JP with the [five-platform web builder](https://veritr1x.github.io/bunker/).

@@ -12,7 +12,7 @@ endif()
 set(bunker_core "${CMAKE_CURRENT_BINARY_DIR}/bunker-native")
 # Refresh the flattened headers when a local Bunker filter changes.
 file(GLOB filter_headers CONFIGURE_DEPENDS "${BUNKER}/native/ui/filter_*.h" "${BUNKER}/native/ui/in_game_filter.h"
-     "${BUNKER}/native/ui/summon_favorite.h" "${BUNKER}/native/ui/subquest_rows.h")
+     "${BUNKER}/native/ui/summon_*.h" "${BUNKER}/native/ui/subquest_rows.h")
 set(header_builder "${root}/player/native/header_button.py")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${filter_headers}
              "${header_builder}" "${root}/player/native/summon-favorite.patch" "${root}/player/native/filter-buttons.patch")

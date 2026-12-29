@@ -23,7 +23,7 @@ class DesktopAssets(unittest.TestCase):
     def test_game_patches_load_with_their_neighbours(self):
         self.assertTrue(callable(native_release.game_patch(Path(CHECKOUT)).patch_library))
 
-    def test_filter_buttons_and_summon_heart_stage_once_on_all_players(self):
+    def test_filter_buttons_and_summon_controls_stage_once_on_all_players(self):
         from prepare_mobile_mods import stage_mobile_filters
 
         with TemporaryDirectory() as temp:
@@ -37,8 +37,8 @@ class DesktopAssets(unittest.TestCase):
             flat = root / "flat"
             ui.mkdir(parents=True)
             flat.mkdir()
-            for name in ("bunker_button.c", "in_game_filter.h", "filter_unity.h", "filter_saved.h", "summon_favorite.h",
-                         "subquest_rows.h"):
+            for name in ("bunker_button.c", "in_game_filter.h", "filter_unity.h", "filter_saved.h",
+                         "summon_favorite.h", "summon_stock.h", "subquest_rows.h"):
                 source = Path(CHECKOUT) / "native/ui" / name
                 if source.is_file():
                     shutil.copyfile(source, ui / name)
@@ -47,10 +47,13 @@ class DesktopAssets(unittest.TestCase):
                 subprocess.run([sys.executable, native_release.NATIVE / "header_button.py", "--stage-filters", flat],
                                check=True)
                 stage_mobile_filters(root)
-            self.assertEqual((ui / "summon_favorite.h").read_bytes(), (flat / "summon_favorite.h").read_bytes())
+            for header in ("summon_favorite.h", "summon_stock.h"):
+                self.assertEqual((ui / header).read_bytes(), (flat / header).read_bytes())
             for folder in (ui, flat):
                 filters = (folder / "in_game_filter.h").read_text(encoding="utf-8")
                 self.assertEqual(filters.count('#include "summon_favorite.h"'), 1)
+                self.assertEqual(filters.count('#include "summon_stock.h"'), 1)
+                self.assertEqual(filters.count("summon_stock_tick("), 1)
                 self.assertEqual(filters.count("favorite_tick(page,"), 1)
                 self.assertIn('"favorite", "(IIIZ)I"', filters)
             self.assertEqual((ui / "filter_unity.h").read_bytes(), (flat / "filter_unity.h").read_bytes())
@@ -118,7 +121,7 @@ class DesktopAssets(unittest.TestCase):
                     missing.append(f"{page.name}: {name}")
         self.assertEqual(missing, [])
 
-    def test_windows_server_keeps_regional_details_and_consumable_names(self):
+    def test_windows_server_keeps_regional_details_and_desktop_catalogs(self):
         server = Path(CHECKOUT) / "server"
         details = (server / "internal/service/bunker_gacha_details.go").resolve()
         with TemporaryDirectory() as temp:
@@ -127,7 +130,11 @@ class DesktopAssets(unittest.TestCase):
             source = Path(files.get(str(details), details)).read_text(encoding="utf-8")
             regional = (server / "internal/translation/translator.go").resolve()
             self.assertIn("UseJapaneseText(", Path(files.get(str(regional), regional)).read_text(encoding="utf-8"))
-            self.assertIn("desktopConsumableName(key)", source)
+            self.assertIn("t.desktopName(key)", source)
+            names = details.with_name("desktop_consumables.go")
+            catalogs = Path(files.get(str(names), names)).read_text(encoding="utf-8")
+            for catalog in ("consumables", "materials", "weapons", "companions", "gacha_titles"):
+                self.assertIn(f'"{catalog}"', catalogs)
             self.assertIn("masterdata.JapaneseTerms(*entry)", source)
 
     def test_shared_ui_is_staged_once(self):
