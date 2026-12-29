@@ -231,7 +231,7 @@ func runSwitchBrowser(data, assets string) {
 	updatesOnSave.pendingQuest.Store(true)
 	h := &host{data: data, assets: assets}
 	go h.run()
-	// The two in-game notices use Unity's own UniWebView rectangle.
+	// Summons Details and the in-game notices use Unity's own UniWebView rectangle.
 	var packet [4 + 512]byte
 	for exchange(0, 0, packet[:]) == 4 {
 		showGamePage(binary.LittleEndian.Uint32(packet[:]), packet[4:])

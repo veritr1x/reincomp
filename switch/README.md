@@ -20,9 +20,17 @@ Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare 
 
 Tap the **Bunker** icon or press **+ and − together**. A keyboard assigned to the game can use **Ctrl+B**. All three open **Overview**. Choose **Pod Programs** or **Archive** there. On the console the game requests the system web applet. Hardware testing of loopback and web compatibility is still pending. For Ryujinx, use the [emulator launcher](tools/ryujinx/README.md) so the pages can run in Chromium.
 
+Open **Summons Details** from a Chapter or Event banner to see the prizes left in your current box. The game shows Bunker's local web page inside the original dialog. Drag inside the list, use the right stick or press up and down on the D-pad to scroll. The game's **Close** button stays below the list.
+
+**Rates** works with the standard install. The game displays read-only pages in these dialogs. You can scroll them, but links and scripts inside the page are inactive.
+
 In **Pod Programs → Display**, choose 30 FPS, 45 FPS, 60 FPS (default) or Unlimited, 540p, 640p, 720p (default) or 1080p, the frame-rate overlay, reflections, bloom and 3D shadows. Save and restart to apply changes. Unlimited uses the desktop player's `fps=1000` setting and removes the 60 FPS software waits while the game presents frames. Once Mesa creates the three window buffers, the player requests [swap interval zero](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/display/native_window.h#L113-L121) on the game window. It keeps the GPU fences and buffer queue intact. The display, emulator and driver can still limit presentation. Drawing more frames can increase power use. Selecting 1080p allocates a 1920×1080 window at startup. Other modes use the 1280×720 window. At lower resolutions the compositor scales the active picture and Bunker uses the same viewport. Switch keeps the game's own shadow-map and light-strength controls. The HDR and colour pass, mobile upscalers, supersampling, texture-size overrides and phone-specific pacing and screen-area controls are unavailable.
 
 The browser saves the original master data and the patched game file in separate input slots. The player installs the original in `data/patcher/origin.bin.e` when missing. This lets Content prepare campaigns and custom selections on the console. Updating an existing player preserves its managed content. Use **Everything open** to select the latest runs in your edition.
+
+### Optional Premium announcements
+
+If a Premium banner says that notices are missing, download [the matching notices pack](https://github.com/veritr1x/bunker/releases/download/v2.17.1/bunker-notices-e872d9347ad0.zip) from Bunker 2.17.1. Close the game. Keep the ZIP intact, rename it to `notices.zip` and put it in `game/notices/` beside your player data. For example, the Global path is `sdmc:/switch/BunkerGlobal/game/notices/notices.zip`. For JP, replace `BunkerGlobal` with `BunkerJP`. You can skip this download for gameplay, live box counts and rates.
 
 ## Build the standalone templates
 

@@ -11,8 +11,12 @@ int nier_page_call(const char *name, const void *arguments);
 const char *nier_page_url(void);
 void nier_page_frame(void);
 void nier_page_request(unsigned id, const char *path);
-void nier_page_loaded(unsigned id, int ok);
-int nier_page_bounds(unsigned id, int *x, int *y, int *width, int *height);
+/* Same dimensions as switch/tools/browser/game.go. */
+enum { DETAILS_W = 864, DETAILS_H = 364, DETAILS_MAX_ROWS = 16384 };
+void nier_page_loaded(unsigned id, int ok, int rows);
+int nier_page_bounds(unsigned id, int *x, int *y, int *width, int *height, int *offset);
+int nier_page_scroll(uint64_t held, float stick);
+int nier_page_touch(int down, float x, float y);
 #endif
 
 #endif

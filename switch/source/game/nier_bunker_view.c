@@ -72,7 +72,7 @@ static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000
 
 #endif
 #ifdef NIER_STANDALONE
-/* Only the original UniWebView notices are bitmaps. The Bunker UI runs
+/* Unity's notices and summon tables use the in-game page rectangle. The Bunker UI runs
  * in the system browser, or in a Chromium view on the emulator. */
 static Mutex page_lock;
 static CondVar browser_ready;
@@ -80,7 +80,8 @@ static char request_path[512];
 static unsigned request_id;
 typedef struct {
   unsigned id;
-  unsigned char rgba[WIDTH * HEIGHT * 4];
+  int rows;
+  unsigned char rgba[];
 } BrowserImage;
 static _Atomic(BrowserImage *) game_frame;
 
@@ -104,15 +105,20 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     mutexUnlock(&page_lock);
     return 4;
   }
-  if (op == 4) {
+  if (op == 4 || op == 5) {
     BrowserImage *frame = NULL;
-    if (buffer && length == WIDTH * HEIGHT * 4) frame = malloc(sizeof *frame);
+    int notice = op == 4 && length == WIDTH * HEIGHT * 4;
+    int details = op == 5 && length >= DETAILS_H * DETAILS_W * 4 &&
+                  length <= DETAILS_MAX_ROWS * DETAILS_W * 4 && length % (DETAILS_W * 4) == 0;
+    int rows = details ? (int)(length / (DETAILS_W * 4)) : 0;
+    if (buffer && (notice || details)) frame = malloc(sizeof *frame + (size_t)length);
     if (frame) {
       frame->id = session;
+      frame->rows = rows;
       memcpy(frame->rgba, buffer, length);
       free(atomic_exchange(&game_frame, frame));
     }
-    nier_page_loaded(session, frame != NULL);
+    nier_page_loaded(session, frame != NULL, frame ? rows : 0);
     return 0;
   }
   return nx_pods_exchange(op, session, buffer, length);
@@ -127,14 +133,13 @@ int nier_view_open(void) {
   return closed;
 }
 int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
-  (void)held; (void)dx; (void)dy; (void)scroll;
-  if (!closed) return VIEW_OFF;
+  (void)dx; (void)dy;
+  if (!closed) return nier_page_scroll(held, scroll) ? VIEW_ACTIVE : VIEW_OFF;
   closed = 0;
   return VIEW_CLOSED;
 }
 int nier_view_touch(int down, float x, float y) {
-  (void)down; (void)x; (void)y;
-  return closed;
+  return closed || nier_page_touch(down, x, y);
 }
 #else
 static int connect_view(void) {
@@ -372,6 +377,9 @@ static float axis(float v) { return fabsf(v) < .18f ? 0.f : v * fabsf(v); }
 static float clamp(float v, int limit) { return fminf(fmaxf(v, 0.f), (float)(limit - 1)); }
 
 int nier_view_pad(uint64_t held, float dx, float dy, float scroll) {
+#ifdef NIER_STANDALONE
+  if (!running && nier_page_scroll(held, scroll)) return VIEW_ACTIVE;
+#endif
   if (!running) return VIEW_OFF;
   int result = finished;
   if (result) {
@@ -419,6 +427,9 @@ int nier_view_touch(int down, float tx, float ty) {
   if (!down) wait_release = 0;
   if (!active) {
     if (touching) { touching = 0; wait_release = down; }
+#ifdef NIER_STANDALONE
+    if (!wait_release && nier_page_touch(down, tx, ty)) return 1;
+#endif
     return wait_release;
   }
   if (wait_release || screen_width <= 0 || screen_height <= 0) return 1;
@@ -434,9 +445,9 @@ int nier_view_touch(int down, float tx, float ty) {
 
 /* Only the GL thread uploads frames. Unity may leave a pixel unpack buffer
  * or a subimage layout bound. Restore both after the upload. */
-static void upload(GLuint *tex, unsigned char *pixels_in, int planar) {
+static void upload(GLuint *tex, unsigned char *pixels_in, int planar, int width, int height) {
   GLenum format = planar ? GL_RED : GL_RGBA;
-  int height = planar ? HEIGHT + HEIGHT / 2 : HEIGHT;
+  if (planar) height += height / 2;
   GLint filter = planar ? GL_NEAREST : GL_LINEAR;
   GLint binding, unpack, row, pixels, rows, alignment;
   glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
@@ -457,10 +468,10 @@ static void upload(GLuint *tex, unsigned char *pixels_in, int planar) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, planar ? GL_R8 : GL_RGBA8, WIDTH, height, 0, format, GL_UNSIGNED_BYTE, pixels_in);
+    glTexImage2D(GL_TEXTURE_2D, 0, planar ? GL_R8 : GL_RGBA8, width, height, 0, format, GL_UNSIGNED_BYTE, pixels_in);
   } else {
     glBindTexture(GL_TEXTURE_2D, *tex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, height, format, GL_UNSIGNED_BYTE, pixels_in);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, format, GL_UNSIGNED_BYTE, pixels_in);
   }
   glBindTexture(GL_TEXTURE_2D, (GLuint)binding);
   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
@@ -475,19 +486,43 @@ static void upload(GLuint *tex, unsigned char *pixels_in, int planar) {
  * rectangle that it passed to UniWebView, leaving the game touchable. */
 static void draw_game_page(void) {
   static GLuint tex;
-  static unsigned shown;
+  static BrowserImage *document;
+  static int uploaded;
   BrowserImage *ready = atomic_exchange(&game_frame, NULL);
   if (ready) {
-    shown = ready->id;
-    upload(&tex, ready->rgba, 0);
-    free(ready);
+    free(document);
+    document = ready;
+    uploaded = -1;
+    if (tex) { glDeleteTextures(1, &tex); tex = 0; }
   }
-  int left, top, w, h;
-  if (!tex || !nier_page_bounds(shown, &left, &top, &w, &h)) return;
-  if (screen_width <= 0 || screen_height <= 0 || !rd_overlay_begin(screen_width, screen_height)) return;
+  if (!document) return;
+  int left, top, w, h, offset;
+  int shown = nier_page_bounds(document->id, &left, &top, &w, &h, &offset);
+  if (shown < 0) {
+    free(document);
+    document = NULL;
+    if (tex) { glDeleteTextures(1, &tex); tex = 0; }
+    return;
+  }
+  if (!shown || screen_width <= 0 || screen_height <= 0) return;
+  /* Keep one viewport on the GPU, even for the longer event prize lists. */
+  int rows = document->rows;
+  if (uploaded != offset) {
+    int width = rows ? DETAILS_W : WIDTH, height = rows ? DETAILS_H : HEIGHT;
+    if (offset < 0 || offset + height > (rows ? rows : HEIGHT)) return;
+    upload(&tex, document->rgba + offset * width * 4, 0, width, height);
+    uploaded = offset;
+  }
+  if (!rd_overlay_begin(screen_width, screen_height)) return;
   float xy[] = {left,top,left+w,top,left,top+h,left+w,top+h};
   static const float uv[] = {0,0,1,0,0,1,1,1};
   rd_overlay_textured(RD_OVERLAY_STRIP, tex, xy, uv, 4, 0, 0, 1);
+  if (rows > DETAILS_H) {
+    float size = fmaxf(14.f, h * DETAILS_H / (float)rows);
+    float thumb[] = {0,0,5,0,0,size,5,size};
+    rd_overlay_solid(RD_OVERLAY_STRIP, thumb, 4, left+w-7, top+(h-size)*offset/(rows-DETAILS_H),
+                     1, .28f, .27f, .22f, .8f);
+  }
   rd_overlay_end();
 }
 #endif
@@ -515,7 +550,7 @@ int nier_view_draw(void) {
     int first = !tex;
     if (tex && image->planar != planar) { glDeleteTextures(1, &tex); tex = 0; }
     planar = image->planar;
-    upload(&tex, image->pixels, planar);
+    upload(&tex, image->pixels, planar, WIDTH, HEIGHT);
     free(atomic_exchange(&spare, image));
     if (first) debugPrintf("[bunker] first Overview frame in %llu ms\n",
                            (unsigned long long)(now_ms() - opened));

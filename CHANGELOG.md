@@ -13,6 +13,11 @@ This release includes [Bunker 2.17.1](https://github.com/veritr1x/bunker/release
 - Featured Items and the full prize list show the same monthly stock. Event summon details show the current level first.
 - Daily Summons count toward missions even on the Premium tab. Gem roulette spins no longer count.
 
+### Switch
+
+- The in-game **Summons Details** dialog now shows the live prize list for Chapter, Dark Memory and Event Summons. Scroll by dragging the list or using the right stick or D-pad.
+- **Rates** also opens in the game. To read archived Premium announcements, install the [optional notices pack](switch/README.md#optional-premium-announcements).
+
 Use the [five-platform web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files. On Switch, close the game, back up the folder and replace only the NRO. Keep your saves and `revision/0` in place and keep your NRO private.
 
 ## 1.16.0 (2026-12-29)

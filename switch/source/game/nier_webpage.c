@@ -14,6 +14,8 @@ static struct {
   char id[128], url[512], transition[96];
   int x, y, w, h, shown, started, changed;
   unsigned serial;
+  int max_scroll, dragging;
+  float offset, finger;
 } page;
 static atomic_uint completion;
 static Mutex page_lock;
@@ -39,6 +41,7 @@ static void hide(void) {
   page.shown = 0;
   page.changed = 0;
   page.url[0] = 0;
+  page.max_scroll = page.dragging = 0;
   page.started = 0;
   ++page.serial;
   completion = 0;
@@ -76,6 +79,8 @@ int nier_page_call(const char *name, const void *arguments) {
   } else if (!strcmp(name, "load") || !strcmp(name, "reload")) {
     const char *url = !strcmp(name, "load") ? string_arg(a, 1) : page.url;
     if (url != page.url) snprintf(page.url, sizeof page.url, "%s", url);
+    page.max_scroll = page.dragging = 0;
+    page.offset = 0;
     page.started = 1;
     completion = 0;
     ++page.serial;
@@ -96,30 +101,73 @@ int nier_page_call(const char *name, const void *arguments) {
   if (load) {
     const char *origin = strstr(page.url, "://");
     const char *path = origin ? strchr(origin + 3, '/') : page.url;
+    /* The local Go service validates the route and strips session fields. */
+    int summons = path && (strstr(path, "/gacha/box") || strstr(path, "/gacha-detail") ||
+                           strstr(path, "/gacha-rate") || strstr(path, "/information/"));
     if (path && *path == '/' && !strpbrk(path, "\n\r\"\\") &&
-        (strstr(path, "termsofuse") || strstr(path, "privacy"))) {
-      debugPrintf("[page] open %s\n", strstr(path, "privacy") ? "privacy" : "terms");
+        (summons || strstr(path, "termsofuse") || strstr(path, "privacy"))) {
+      debugPrintf("[page] open %s\n", summons ? "summons" : strstr(path, "privacy") ? "privacy" : "terms");
       nier_page_request(serial, path);
     } else {
       debugPrintf("[page] unhandled game page\n");
-      nier_page_loaded(serial, 0);
+      nier_page_loaded(serial, 0, 0);
     }
   }
   return result;
 }
 
-void nier_page_loaded(unsigned id, int ok) {
+void nier_page_loaded(unsigned id, int ok, int rows) {
   mutexLock(&page_lock);
-  if (id == page.serial) completion = ok ? 1 : 2;
+  if (id == page.serial) {
+    page.max_scroll = rows > DETAILS_H ? rows - DETAILS_H : 0;
+    completion = ok ? 1 : 2;
+  }
   mutexUnlock(&page_lock);
 }
 
-int nier_page_bounds(unsigned id, int *x, int *y, int *w, int *h) {
+int nier_page_bounds(unsigned id, int *x, int *y, int *w, int *h, int *offset) {
   mutexLock(&page_lock);
-  int visible = page.serial == id && page.shown && page.w > 0 && page.h > 0;
+  int visible = id != page.serial ? -1 : page.shown && page.w > 0 && page.h > 0;
   *x = page.x; *y = page.y; *w = page.w; *h = page.h;
+  *offset = (int)page.offset;
   mutexUnlock(&page_lock);
   return visible;
+}
+
+static void scroll_by(float delta) {
+  page.offset += delta;
+  if (page.offset < 0) page.offset = 0;
+  if (page.offset > page.max_scroll) page.offset = page.max_scroll;
+}
+
+int nier_page_scroll(uint64_t held, float stick) {
+  if (held & HidNpadButton_Down) stick = -1;
+  if (held & HidNpadButton_Up) stick = 1;
+  if (stick > -0.2f && stick < 0.2f) return 0;
+  mutexLock(&page_lock);
+  int scrollable = page.shown && page.max_scroll;
+  if (scrollable) scroll_by(-stick * 8);
+  mutexUnlock(&page_lock);
+  return scrollable;
+}
+
+/* Unity touch coordinates start at the bottom. Only consume drags that
+ * start inside the web content. The game's Close button stays usable. */
+int nier_page_touch(int down, float x, float y) {
+  mutexLock(&page_lock);
+  y = screen_height - y;
+  int capture = page.dragging;
+  if (!down || !page.shown || !page.max_scroll || page.h <= 0) {
+    page.dragging = 0;
+  } else if (page.dragging) {
+    scroll_by((page.finger - y) * DETAILS_H / page.h);
+    page.finger = y;
+  } else if (x >= page.x && x < page.x + page.w && y >= page.y && y < page.y + page.h) {
+    page.dragging = capture = 1;
+    page.finger = y;
+  }
+  mutexUnlock(&page_lock);
+  return capture;
 }
 
 static void notify(void *listener, const char *id, const char *event, const char *data) {
