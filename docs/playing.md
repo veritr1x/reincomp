@@ -122,7 +122,8 @@ On a local server, **Exchange** also hides tabs whose linked Premium Summons
 or Subquests you filtered out. Shared exchanges stay visible if any linked
 entry matches. Shops without a current link stay visible. To bring a hidden
 tab back, use **Reset → OK** on the screen where you filtered it out.
-After a restart, open that screen to restore its saved filter.
+After a restart, Exchange automatically uses both saved filters, even if
+you open Exchange first.
 
 In **Results**, check an entry to pin it above the rest. **Favorites only**
 shows just your pins. Choose **OK** to save the choices for this screen or
