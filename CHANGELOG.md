@@ -29,7 +29,7 @@ This release includes [Bunker 2.17.1](https://github.com/veritr1x/bunker/release
 ### Switch
 
 - The in-game **Summons Details** dialog now shows the live prize list for Chapter, Dark Memory and Event Summons. Scroll by dragging the list or using the right stick or D-pad.
-- **Rates** also opens in the game. To read archived Premium announcements, install the [optional notices pack](switch/README.md#optional-premium-announcements).
+- **Rates** also opens in the game. To read archived Premium announcements, install the [optional notices pack](https://github.com/veritr1x/reincomp/blob/v1.16.1/switch/README.md#optional-premium-announcements). The first Switch launch after updating or adding the pack can take several minutes while Bunker rebuilds the banners. Leave the game open until the title screen appears. If the Global Switch player keeps retrying at 20% or 60% during sign-in, close the game and reopen it once. If it returns to the title screen, tap to start again. This worked with a large save in the emulator. Keep your save and asset files in place.
 
 Use the [five-platform web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files. On Switch, close the game, back up the folder and replace only the NRO. Keep your saves and `revision/0` in place and keep your NRO private.
 
