@@ -19,6 +19,19 @@ inline uint64_t fingerprint(const Library &library, size_t index) {
     return hash;
 }
 
+// The driver specializes these programs at draw time, even when Unity
+// loads their linked binaries. Put those draws first on Radeon, including
+// after a previous build stopped with only the binaries on disk. The
+// profile is in ascending order, so no swap changes a later candidate.
+template<size_t N>
+void prioritizeBattle(Library &library, const battle_programs::Program (&profile)[N]) {
+    size_t next = 0;
+    for (const auto &item : profile) {
+        if (item.index < library.programs.size() && fingerprint(library, item.index) == item.fingerprint)
+            std::swap(library.programs[next++], library.programs[item.index]);
+    }
+}
+
 template<class Get>
 void prepareBinaries(const Library &library, const Functions &gl, Get get) {
     const auto dir = battle_programs::directory();
@@ -98,7 +111,10 @@ inline int runOnWindows(const wchar_t *library) {
     const int result = run(_wfopen(library, L"rb"), [&](const char *name) {
         const auto function = reinterpret_cast<void *>(wglGetProcAddress(name));
         return function ? function : reinterpret_cast<void *>(GetProcAddress(gl, name));  // OpenGL 1.1's own
-    }, [](const Library &lib, const Functions &functions, auto get) { prepareBinaries(lib, functions, get); });
+    }, [](Library &lib, const Functions &functions, auto get, bool draw) {
+        prepareBinaries(lib, functions, get);
+        if (draw) prioritizeBattle(lib, battle_programs::profile);
+    });
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(context);
     return result;

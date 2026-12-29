@@ -9,12 +9,12 @@ int main(int argc, char **argv) {
     if (argc != 2 || !fs::create_directory(argv[1])) return 1;
     fs::current_path(argv[1]);
     std::set<std::string> names;
-    std::set<unsigned> indices;
     for (const auto &item : profile) {
         std::string name = item.name;
         assert(name.size() == 32 && name.find_first_not_of("0123456789abcdef") == std::string::npos);
-        assert(names.insert(name).second && indices.insert(item.index).second);
+        assert(names.insert(name).second);
     }
+    for (size_t i = 1; i < std::size(profile); ++i) assert(profile[i - 1].index < profile[i].index);
 
     const fs::path from = "driver", to = "unity";
     assert(fs::create_directory(from) && fs::create_directory(to));
@@ -57,5 +57,15 @@ int main(int argc, char **argv) {
     assert(key == 0x7cd81ef553c2d88eull);
     assert(key != shader_build::fingerprint(library, 1));
     assert(key != shader_build::fingerprint(library, 2));
+    // Only matching programs move to the front. A different attribute
+    // order and a truncated library must still get ordinary preparation.
+    const auto original = library.programs;
+    const Program candidates[] = {{0, shader_build::fingerprint(library, 1), "changed"},
+                                  {1, shader_build::fingerprint(library, 1), "first"},
+                                  {2, shader_build::fingerprint(library, 2), "second"},
+                                  {3, key, "missing"}};
+    shader_build::prioritizeBattle(library, candidates);
+    assert(library.programs[0] == original[1] && library.programs[1] == original[2] &&
+           library.programs[2] == original[0]);
     std::fclose(library.file);
 }

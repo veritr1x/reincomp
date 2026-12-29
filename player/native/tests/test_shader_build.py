@@ -85,7 +85,7 @@ class ShaderBuild(unittest.TestCase):
                         ("last", "f", effect), ("caster", "SV_TARGET0", shadow)])
         vendor = "ATI Technologies Inc."
         child = self.start(data, "", vendor)
-        self.assertEqual(child.stdout.readline(), f"driver {vendor} | Card | 4.5 | first draw 2\n")
+        self.assertEqual(child.stdout.readline(), f"driver {vendor} | Card | 4.5 | first draw 3\n")
         child.stdin.write("build 1\n")
         self.assertEqual(child.stdout.readlines()[-1], "done 1\n")
         self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
@@ -95,6 +95,33 @@ class ShaderBuild(unittest.TestCase):
                    "shadow24 f 40 12 half", "shadow24 f 40 40 half", "shadow24 f 36 36 half", "finish, 0 left"]
         self.assertEqual([line for line in self.calls() if not line.startswith(("V:", "threads"))],
                          ["mesh ff 40 40 half", "mesh f7 36 36 half", *resumed, *resumed])
+
+    def test_radeon_finishes_draws_before_reporting_progress(self):
+        rows = [(f"slow{i}", "f", "in_POSITION0") for i in range(67)]
+        child = self.start(library(rows), "", "ATI Technologies Inc.")
+        child.stdout.readline()
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 67\n$")
+        sample = self.calls()
+        child.stdin.write("build 3\n")
+        lines = child.stdout.readlines()
+        self.assertEqual((child.wait(10), lines[-1]), (0, "done 0\n"))
+        self.assertEqual(lines[:-1], [f"built {n}\n" for n in (16, 32, 48, 64)])
+
+        def batches(calls):
+            programs = 0
+            result = []
+            for line in calls:
+                if line == "fullscreen color":
+                    programs += 1
+                if line.startswith("finish"):
+                    self.assertEqual(line, "finish, 0 left")
+                    result.append(programs)
+                    programs = 0
+            self.assertEqual(programs, 0)
+            return result
+
+        self.assertEqual(batches(sample), [16] * 4)
+        self.assertEqual(batches(self.calls()[len(sample):]), [13, 16, 16, 16, 3])
 
     def test_radeon_normal_input_is_shared_by_shadow_and_color_passes(self):
         names = "in_POSITION0 in_NORMAL0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD2 in_TEXCOORD3"

@@ -11,7 +11,7 @@ namespace battle_programs {
 namespace fs = std::filesystem;
 
 // Unity 2019.4.29f1 uses its own program IDs. Recorded on the Global
-// Chapter 2 battle route by matching glGetProgramBinary results to Unity's
+// Chapter 1 and 2 battle routes by matching glGetProgramBinary results to Unity's
 // cache files. The index only locates a candidate in the 3.7.1 library.
 // Check the exact pair and binding order before using the recorded ID.
 struct Program {

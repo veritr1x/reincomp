@@ -10,7 +10,7 @@
 // Windows drivers read their store.
 //
 // It reads the file of shader_library.py and writes lines to stdout:
-//   driver VENDOR | RENDERER | VERSION [| first draw 2]
+//   driver VENDOR | RENDERER | VERSION [| first draw 3]
 //   sample US COUNT     the time one program took on average, in microseconds,
 //                       from a few spread over the file, and how many it holds
 //   built N             the programs before number N are built
@@ -104,6 +104,9 @@ inline std::atomic<bool> stopped{false};
 // on AMD and crashed NVIDIA's driver.
 struct Builder {
     static constexpr size_t ahead = 8;
+    // A linked program can still have up to six first draws queued in
+    // the Radeon driver. Bound that backlog separately from pending links.
+    static constexpr size_t drawBatch = 16;
     const Library &library;
     const Functions &gl;
     struct Pending {
@@ -188,22 +191,25 @@ int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
         return text ? text : "";
     };
     FirstDraw firstDraw{};
-    // The launcher keys its saved progress by this line. An old link-only
-    // pass must not cause it to skip the first draw on an existing install.
+    // The launcher keys progress by this line. The new order and completed
+    // draw checkpoints can't resume at a position from the old pass.
     const bool draw = !std::strcmp(name(GL_VENDOR), "ATI Technologies Inc.") && firstDraw.prepare(get);
     std::snprintf(line, sizeof line, "driver %s | %s | %s%s\n", name(GL_VENDOR), name(GL_RENDERER), name(GL_VERSION),
-                  draw ? " | first draw 2" : "");
+                  draw ? " | first draw 3" : "");
     say(line);
 
     if constexpr (!std::is_same_v<Prepare, std::nullptr_t>) {
         // On NVIDIA the Windows helper limits draws to the battle profile.
-        if (draw || !std::strcmp(name(GL_VENDOR), "NVIDIA Corporation")) prepare(library, gl, get);
+        if (draw || !std::strcmp(name(GL_VENDOR), "NVIDIA Corporation")) prepare(library, gl, get, draw);
     }
     Builder builder{library, gl, {}, draw ? &firstDraw : nullptr};
     using Clock = std::chrono::steady_clock;
     const size_t count = library.programs.size(), few = std::min<size_t>(count, 64);
     const auto start = Clock::now();
-    for (size_t i = 0; i < few; ++i) builder.add(i * count / few);
+    for (size_t i = 0; i < few; ++i) {
+        builder.add(i * count / few);
+        if (draw && (i + 1) % Builder::drawBatch == 0 && i + 1 < few) builder.finish();
+    }
     builder.finish();
     const auto took = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
     std::snprintf(line, sizeof line, "sample %lld %zu\n", static_cast<long long>(took / few), count);
@@ -218,11 +224,18 @@ int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
     }).detach();
     builder.refused = 0;
     auto told = Clock::now();
-    for (; next < count && !stopped; ++next) {
-        builder.add(next);
+    while (next < count && !stopped) {
+        builder.add(next++);
+        if (draw) {
+            // glDeleteProgram doesn't wait for the draws. A large queue can
+            // block the helper for longer than the launcher's watchdog, and
+            // advancing the resume point then skips unfinished work.
+            if (next == count || next % Builder::drawBatch) continue;
+            builder.finish();
+        }
         if (Clock::now() - told < std::chrono::milliseconds(100)) continue;
         told = Clock::now();
-        std::snprintf(line, sizeof line, "built %zu\n", next + 1 - builder.waiting.size());
+        std::snprintf(line, sizeof line, "built %zu\n", next - builder.waiting.size());
         say(line);
     }
     builder.finish();
