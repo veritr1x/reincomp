@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from follow_path import build as follow_path, build_scroll
-from header_button import adapted_source, filter_beside_rates, header_source, stage_summon_favorites
+from header_button import adapted_source, filter_beside_rates, header_source, stage_filters
 from liveness import build as liveness
 from metadata_accessors import lower
 from mod_player import stage_desktop
@@ -119,7 +119,7 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
     cpp.write_text(source)
     mobile = work/'bunker-native'
     run(sys.executable, bunker/'scripts/flat_native.py', mobile)
-    stage_summon_favorites(mobile)
+    stage_filters(mobile)
     modules = []
     stage_desktop(mobile, work)
     for name in ('title_now','badge_pace','arena_season','big_hunt_season','render_pace','flying_mom',

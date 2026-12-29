@@ -9,11 +9,13 @@ from pathlib import Path
 import sys
 
 
-def stage_summon_favorites(mobile):
-    """Backport the summon heart to the flattened 2.16.0 sources."""
+def stage_filters(mobile):
+    """Backport the summon heart and filter controls to the flattened sources."""
+    from startup_backport import apply
     if not (mobile/'summon_favorite.h').is_file():
-        from startup_backport import apply
         apply(mobile, '--ignore-space-change', Path(__file__).resolve().with_name('summon-favorite.patch'))
+    if '_targetScaleRectTransform' not in (mobile/'filter_unity.h').read_text(encoding='utf-8'):
+        apply(mobile, '--ignore-space-change', Path(__file__).resolve().with_name('filter-buttons.patch'))
 
 
 def adapted_source(mobile, name, changes, prefix='', suffix=''):
@@ -119,8 +121,8 @@ def header_source(mobile):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == '--stage-favorites':
-        stage_summon_favorites(Path(sys.argv[2]))
+    if sys.argv[1] == '--stage-filters':
+        stage_filters(Path(sys.argv[2]))
     else:
         mobile, target = map(Path, sys.argv[1:])
         target.write_text(header_source(mobile), encoding='utf-8')

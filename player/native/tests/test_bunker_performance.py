@@ -23,34 +23,47 @@ class DesktopAssets(unittest.TestCase):
     def test_game_patches_load_with_their_neighbours(self):
         self.assertTrue(callable(native_release.game_patch(Path(CHECKOUT)).patch_library))
 
-    def test_summon_heart_stages_once_on_all_players(self):
-        from prepare_mobile_mods import stage_mobile_favorites
+    def test_filter_buttons_and_summon_heart_stage_once_on_all_players(self):
+        from prepare_mobile_mods import stage_mobile_filters
 
         with TemporaryDirectory() as temp:
             root = Path(temp)
             java = Path("android/app/src/main/java/org/veritr1x/bunker/GameFilter.java")
             (root / java).parent.mkdir(parents=True)
             shutil.copyfile(Path(CHECKOUT) / java, root / java)
+            touch = java.with_name("FilterTouch.java")
+            shutil.copyfile(Path(CHECKOUT) / touch, root / touch)
             ui = root / "native/ui"
             flat = root / "flat"
             ui.mkdir(parents=True)
             flat.mkdir()
-            for name in ("bunker_button.c", "in_game_filter.h", "filter_unity.h", "filter_saved.h", "summon_favorite.h"):
+            for name in ("bunker_button.c", "in_game_filter.h", "filter_unity.h", "filter_saved.h", "summon_favorite.h",
+                         "subquest_rows.h"):
                 source = Path(CHECKOUT) / "native/ui" / name
                 if source.is_file():
                     shutil.copyfile(source, ui / name)
                     shutil.copyfile(source, flat / name)
             for _ in range(2):
-                subprocess.run([sys.executable, native_release.NATIVE / "header_button.py", "--stage-favorites", flat],
+                subprocess.run([sys.executable, native_release.NATIVE / "header_button.py", "--stage-filters", flat],
                                check=True)
-                stage_mobile_favorites(root)
+                stage_mobile_filters(root)
             self.assertEqual((ui / "summon_favorite.h").read_bytes(), (flat / "summon_favorite.h").read_bytes())
             for folder in (ui, flat):
                 filters = (folder / "in_game_filter.h").read_text(encoding="utf-8")
                 self.assertEqual(filters.count('#include "summon_favorite.h"'), 1)
                 self.assertEqual(filters.count("favorite_tick(page,"), 1)
                 self.assertIn('"favorite", "(IIIZ)I"', filters)
-            self.assertEqual((root / java).read_text(encoding="utf-8").count("static int favorite("), 1)
+            self.assertEqual((ui / "filter_unity.h").read_bytes(), (flat / "filter_unity.h").read_bytes())
+            buttons = (flat / "filter_unity.h").read_text(encoding="utf-8")
+            self.assertIn('filter_ref(button,"_targetScaleRectTransform")', buttons)
+            self.assertIn('filter_game_frame(c->contents)', buttons)
+            self.assertIn('if (shown==FILTER_EXCHANGE)', buttons)
+            for name in ("in_game_filter.h", "subquest_rows.h"):
+                self.assertEqual((ui / name).read_bytes(), (flat / name).read_bytes())
+            android = (root / java).read_text(encoding="utf-8")
+            self.assertEqual(android.count("static int favorite("), 1)
+            self.assertIn("Gravity.BOTTOM | Gravity.RIGHT", android)
+            self.assertNotIn("boolean shrink", (root / touch).read_text(encoding="utf-8"))
 
     def test_mobile_movement_stages_twice(self):
         from prepare_mobile_mods import stage_mobile_movement

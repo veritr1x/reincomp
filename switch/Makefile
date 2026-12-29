@@ -115,8 +115,8 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 ifneq ($(shell python3 $(BUNKER)/scripts/flat_native.py $(BUNKER_CORE) || echo failed),)
 $(error could not copy the native files of BUNKER=$(BUNKER))
 endif
-ifneq ($(shell python3 "$(TOPDIR)/../player/native/header_button.py" --stage-favorites "$(BUNKER_CORE)" || echo failed),)
-$(error could not stage the summon favorite button)
+ifneq ($(shell python3 "$(TOPDIR)/../player/native/header_button.py" --stage-filters "$(BUNKER_CORE)" || echo failed),)
+$(error could not stage the in-game filter controls)
 endif
 # A fresh checkout has not run Bunker's prepare.py yet. Keep generated files
 # in this build tree so the Bunker source mount can remain read-only.

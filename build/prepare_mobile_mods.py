@@ -38,14 +38,19 @@ def stage_mobile_archive(bunker):
     return False
 
 
-def stage_mobile_favorites(bunker):
-    """Use the same Unity button on both phones and Android's existing per-tab pins."""
+def stage_mobile_filters(bunker):
+    """Stage the summon heart and the Unity and Android filter buttons."""
     ui = bunker / "native/ui"
     if not (ui / "summon_favorite.h").is_file():
         controller_patch(ui, "summon-favorite.patch")
+    if "_targetScaleRectTransform" not in (ui / "filter_unity.h").read_text(encoding="utf-8"):
+        controller_patch(ui, "filter-buttons.patch")
     java = bunker / "android/app/src/main/java/org/veritr1x/bunker"
-    if "static int favorite(" not in (java / "GameFilter.java").read_text(encoding="utf-8"):
+    source = (java / "GameFilter.java").read_text(encoding="utf-8")
+    if "static int favorite(" not in source:
         controller_patch(java, "summon-favorite-android.patch")
+    if "FilterTouch.attach(v,scale());" not in source:
+        controller_patch(java, "filter-buttons-android.patch")
 
 
 def stage_mobile_notifications(bunker):
@@ -74,7 +79,7 @@ def prepare(bunker):
     refresh = stage_mobile_notifications(bunker)
     prepare_display(app, bunker / "translations/bunker/en.json")
     refresh = refresh or "pods.display.option.fps_45" not in (app / "bunker_en.json").read_text(encoding="utf-8")
-    stage_mobile_favorites(bunker)
+    stage_mobile_filters(bunker)
     if stage_mobile_archive(bunker) or refresh:
         subprocess.run([sys.executable, "-X", "utf8", "scripts/prepare.py"], cwd=bunker, check=True)
     stage_mobile_movement(bunker)
