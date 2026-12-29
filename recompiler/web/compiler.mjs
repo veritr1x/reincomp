@@ -69,7 +69,7 @@ async function preparedPlayer({apk,master,manifestHash,log}) {
   const metadata=await patchedMember(read,plan.metadata);
   log("Applying Bunker’s master data patch…");
   const patchedMaster=await patchMaster(master,plan.region);
-  log("Reading the verified, precompiled Windows runtime…");
+  log("Reading the runtime…");
   const parts=[];
   for(const [index,part] of manifest.parts.entries()){
     if(!Number.isSafeInteger(part.size) || part.size<=0 || part.size>32*1024*1024)throw Error("Invalid runtime part size");
