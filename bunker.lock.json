@@ -4,17 +4,17 @@
     "release": "v2.17.0",
     "commit": "9c4228bc454c77e41b68a29bb7d1adcbfe478104",
     "browserKit": {
-      "file": "bunker-windows-browser-2.16.0-reincomp-1.15.0.zip",
-      "sha256": "b7393979d8e69d06d0be2d067ddbfc6574b3ee79944e8ddef865ba875dd5d854"
+      "file": "bunker-windows-browser-2.17.0-reincomp-1.16.0.zip",
+      "sha256": "132384449a764681262efd8dcd3f30363acb099c69bc71187f7b3abc863adf1e"
     },
     "server": {
       "linux-x86_64": {
-        "file": "bunker-server-2.16.0-linux-x86_64",
-        "sha256": "b4ceb0e6af0574306c079c987481dacf042287836296482b80ccf1fa6e0177d5"
+        "file": "bunker-server-2.17.0-linux-x86_64",
+        "sha256": "9673a2bc35591779a232df8ce40b98eb1804b7fbede9045e0675ccc88a9cf6fc"
       },
       "windows-x86_64": {
-        "file": "bunker-server-2.16.0-windows-x86_64.exe",
-        "sha256": "b67f111954ca2338375653f5d88e60976948f24ea45a2bae5b4bc022d11ff7e3"
+        "file": "bunker-server-2.17.0-windows-x86_64.exe",
+        "sha256": "b13d96d3d3aecbdf217c5a5d8e96a3484af361a042c4ebbd67a48d654d974c3f"
       }
     }
   }
