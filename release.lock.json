@@ -1,9 +1,9 @@
 {
   "portable": {
-    "bunkerVersion": "2.17.1",
-    "runtimeManifestSHA256": "2b71b43ac1a76a8b5beac4217070133eb53bd7cbe187e731507e0294074a2005",
-    "sha256": "a6e21f27e6383f7c2ac7e93f6d1e3750b4046f74c477bc3c091a6641d76bd054",
-    "size": 1326652263,
+    "bunkerVersion": "2.17.2",
+    "runtimeManifestSHA256": "19e061142ee2cc2f96f3e091a07ee12c9d5e04b0957d41904cd0103fc9674daf",
+    "sha256": "fe7ff90e9633ff0a7d158b483c6b7e00a820516e97b5b0aac6f7aaf6b1a44cbb",
+    "size": 1326692050,
     "playerMembers": {
       "game/DlssBridge.dll": "b2dfcdf8628755c7a7460a18053c2743e7d18bec2190931ea3b6f8af135390e0",
       "game/EngineCalls.dll": "7687ea4c44dac973c13c32fd2ab1e9cb4b8deab6159e1882ece5f6ee77b5945a",
@@ -12,7 +12,7 @@
       "game/WindowsPlayer.exe": "d42cbad4958df1e86f96afe25b12ec9b436e2f9019e618a585091ff06185acba",
       "game/amd_fidelityfx_loader_vk.dll": "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9",
       "game/amd_fidelityfx_upscaler_vk.dll": "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7",
-      "game/archive-media.exe": "f620242f5eb964c1762425566cdaae5fe39b2808a2be9164b37565b762283e74",
+      "game/archive-media.exe": "a3eeac4f050ee8162b86383333427d5ba07bf74390eeaca1cc2bf1cbdd2e3e76",
       "game/bunker_icon.py": "7a3553c44e4b25575eedc91a489a52d3ec87e39ddea4c79d84f06faadb83844d",
       "game/desktop_bundles.py": "6f751b3ad49b2bd6790d0ae35e445ec1564f21c84aefc4ca2e34e78d7a6aab20",
       "game/desktop_display.py": "763e6652741773af9e580a229dffb814fd61e79d74ad1f894f7248c60733dab4",
@@ -31,7 +31,7 @@
       "game/software/libgallium_wgl.dll": "8f6a0670aaf73604ea0ad8241af583a4ebc21d8a0c112102fafe2bf7695ef6c4",
       "game/software/opengl32.dll": "2ae2472a335b400bbc0d16b99981feacb3a7653eb4add6f694ac0e6d6351bbb3",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "9ddad650db9e455dd0ab33da051379f795d3d24c1c59988178033cadd123a53c",
+      "launcher.exe": "73703d2efe7fe93f0be2014aa54399e313b2ba9882b2e8e4fddc559fb77b988f",
       "licenses/LICENSE.fidelityfx-api.txt": "82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a",
       "licenses/LICENSE.fidelityfx-runtime.txt": "f13474151393423cc5bd8c2c63355878bca9a42b66d90503066350b03763af30",
       "licenses/LICENSE.mesa.txt": "cdf8a3e6292f1a83ed82309e606d9052aa3d5bc4f6c51664748bb94c43d7bd51",
@@ -39,7 +39,7 @@
       "licenses/LICENSE.vulkan-headers.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "licenses/THIRD-PARTY.md": "e3bc84e58a9546d3ba558c5a60a0eed5763cc293f4b4b2e46e9b799c88987fea",
       "pods/MicrosoftEdgeWebview2Setup.exe": "aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577",
-      "pods/VERSION": "9f8bd8ec1bc2b00d7261e61830a0d0c70eba8459165f8db5764fa3c3001fdb32",
+      "pods/VERSION": "f996a3e6f6a7decf460e5474bddee10d8694e56d00bc7b05f2ebab6fc338da2e",
       "pods/app/android_archive.py": "ee92cb4f2750ba69e1f134c07aceb4995aec1081b5ca4fd3d13555c448e1b4cb",
       "pods/app/android_arena.py": "0cf0b8644fad8e4d8f2174f94825d709fe480a7759d4a71bd3172c09bbc1edfa",
       "pods/app/android_calendar.py": "df790bf85c2de5bd55d36e8849f4a899d845c356769b9aa7b9c4e79cc6e08934",
@@ -73,7 +73,7 @@
       "pods/app/archive/cinema.py": "4bce4bf3124c3ae6d306da207c38874fe810d0fbecf06e061d808afd8ba85d03",
       "pods/app/archive/content.py": "8c1cfbfa4e41529b8e29dafa1a2a71149604bd5d7c0ab972157187a1914512e3",
       "pods/app/archive/discovery.py": "93e7c153d7be73af4a2ce725c9f5b51613d5ec446cd21d195bb39f9e39281c26",
-      "pods/app/archive/draws.json": "5e17df461eb248be5710c764bf6b7ed23b3dc446fedaeb70cf65ef218586650c",
+      "pods/app/archive/draws.json": "97cf40be2a3ebaf584803de265e48a73d67db50bba7921445eb0ddd394d99fef",
       "pods/app/archive/draws.py": "d6b39fcb2cdb797166a3afd7b11e0191bee6aabab0ea13e2109b0c4811d26985",
       "pods/app/archive/editions.py": "26a6115083ac4dde2b4592e3f7301da523e326f75c18aef762d36704a2c90d29",
       "pods/app/archive/exhibits.py": "c0baa1cd8e4dfa02211c95ab37f03ec4fdbb90986393eff5e35ca04d824665df",
@@ -245,9 +245,9 @@
       "pods/app/archive/track_titles.py": "0297c7df51273bb5b286550db2d3bfd62c885dd911c663cc566980064f2929f6",
       "pods/app/archive/volumes.py": "f895d402fff1cd029688558ad16ab31f9a39a11122c9889980d1ea4a0c1fb9ae",
       "pods/app/archive/words.py": "0ed5ec59442292975b2b95f327028a5e79ac8a96c83787df0deafa355f8bae8f",
-      "pods/app/bunker_content.py": "44bb48c34b6383661e407db4b04b45b9231ef74e58dc3dd74f2d7cb15541b4ca",
+      "pods/app/bunker_content.py": "7471a18957b1bdc4409704870df9c2cb41e368204e07c4fc7657476921730902",
       "pods/app/bunker_decks.py": "b61d6edebb0e91d39d5fa80f8edf62f650e2cd00c6d02fa0e256b30145b279f1",
-      "pods/app/bunker_en.json": "07946a77ceeefcd1efe045389245a490b697e8a81f6c70d9a967d2a01bd79114",
+      "pods/app/bunker_en.json": "86ad8f04b738405d7e144ec1f4780bd2b9f752d584083d87220a0f238eaa5b7f",
       "pods/app/bunker_http/__init__.py": "5973adaa2db1fd1ac46c68a3a5aa8242bd04a5275389efb6d16e6836bade4dee",
       "pods/app/bunker_http/app.py": "5c390a0417a85f5b6ebe8fae21b9c839e6818b053989a1e5b3c358fad14ad931",
       "pods/app/bunker_http/auth.py": "75e330344e4873b3a858106726ec73e61594ec3541438f37d0d64e07b2f4a5da",
@@ -408,7 +408,7 @@
       "pods/app/lunar_base/web/static/js/appearance.js": "8e438a3d937938ae7a31f2900047b0597226d5c67ae5d77bc3be55da0975f534",
       "pods/app/lunar_base/web/static/js/backups.js": "6784d7fed8ce9c774bc7858140b54f25371660d99be3aab432c8f3213e3e0150",
       "pods/app/lunar_base/web/static/js/collections.js": "a9601dd3ed7795c19f9b75ec5bfe7e34af06ffa6571157ec4ca2706ea3a83a80",
-      "pods/app/lunar_base/web/static/js/content.js": "662a789865908bf4102fe0d7933d61cac3e807c3ac2ff026a5fcdfb6a3410d59",
+      "pods/app/lunar_base/web/static/js/content.js": "435a283d0e9b6b5b67e60b34f784ee65f3b16e1e80ec7d4447c5d4c7f39e6baa",
       "pods/app/lunar_base/web/static/js/controls.js": "906954606d5b6e522edfc27c0ed8d963ab42fd318471fd7d3a630eb1c2d6840f",
       "pods/app/lunar_base/web/static/js/decks.js": "c7892d89659ab219a4a972a8fec1089878ce8bc6f71a0b8c33c9ab0963328af5",
       "pods/app/lunar_base/web/static/js/desktop-cursor.js": "a1ebeffef230fbd702cba287155ae3daf017dcb851795c9de5baddc65aa56cd6",
@@ -433,7 +433,7 @@
       "pods/app/lunar_base/web/templates/_calendar_update_choice.html": "90cf721ca671f2f3a3ecb9d03690c2318dc324961b45b6bbaff1ec24126e7754",
       "pods/app/lunar_base/web/templates/_gear_grants.js": "42c919baf55b17fee9e76e965595cb5f6ed0f4474f0ac6ab649e15e17ccf7f85",
       "pods/app/lunar_base/web/templates/_info.html": "57f61a149a44413bda565f5f8fa4d48ab7e735f396f9ab128879b99287cf08dc",
-      "pods/app/lunar_base/web/templates/_panel_words.html": "3269fd82df31956389705fdaa0702f9910c72f526561f68fa1138a992402a583",
+      "pods/app/lunar_base/web/templates/_panel_words.html": "6d3128546a13f22650042abc15978b6f55f7f91d6d8c69b5997644954c697414",
       "pods/app/lunar_base/web/templates/_panels.html": "80b1b6ee27cbef7f8eb1a6ea126408a62502ba98e04bd89d2e88b7af345e4723",
       "pods/app/lunar_base/web/templates/_platform_choice.html": "744b11b68a97a1538457f50a237a42254d12b71041c8681244434e35d4ad7597",
       "pods/app/lunar_base/web/templates/backup.html": "d00e9f87c41f1107e1527096e2650b15b7c694b969a300011e17c83bc1c4078f",
@@ -483,21 +483,21 @@
       "pods/app/second_tabs.py": "8bae57e3c2aa13fbdcec0d58a75808945195caf6fd7b0fbc4ced958f1a01495b",
       "pods/app/shipped_languages/fr.json": "c5c612ea20dedfb7b532b8c901d885932f40883b3ca637969f47e4edae5a800a",
       "pods/app/shipped_languages/it.json": "517051e16e87ce2887a1fa168f90cdb9251f807824b9f0cea4614fd7ee4b206e",
-      "pods/app/shipped_languages/zh-Hans.json": "4a11ad3fbea455b622fd9a1aebc785cebd1d9961ef25320d989b01a38c4fb3d4",
+      "pods/app/shipped_languages/zh-Hans.json": "e3a1838bea47bb63f83172b73f52106ce4c846fcb3068f23c25b9741b682b635",
       "pods/app/tools/extract_names.py": "759f2c39037b1a753c1d649bcfd9c84458fc904c46e978caaaa1f022d8e65ff8",
       "pods/app/tower_floors_jp.json": "95eab9412ac769212553555179a3ad32011693d900059fec8630b804e5ea0c14",
       "pods/app/variation_levels.json": "6a9e896a43c303fdd3e8d3d40a8a2fc159b3c33002dc25cb2067535c0f0c17ca",
       "pods/app/variation_runs.json": "28dc0899520fb1bb2440a333abbfb71adde2f862f118c0807e2fc63abebef534",
       "pods/app/variation_schedule.csv": "69ecb6beb701735b140435c73bffc2b1582c144a60b5d5be8ad03766be67a889",
-      "server/bunker-server.exe": "9d987a9a415934e110ce0e1a30a5402a97a20e44c3254545d02b08a42985efcf"
+      "server/bunker-server.exe": "ca89ed99a865864563773ecebb46bae049d3ef5729e9bb26f253e285a80a8cb6"
     },
     "hostObjects": {}
   },
   "linuxRuntime": {
-    "bunkerVersion": "2.17.1",
-    "asset": "reincomp-linux-x86_64-1.16.1.tar.gz",
-    "sha256": "3213a812e29072e0ba04aa8ac30bb37b8ebf0b3f748cb8a71999494f684b5cb6",
-    "size": 524957688
+    "bunkerVersion": "2.17.2",
+    "asset": "reincomp-linux-x86_64-1.16.2.tar.gz",
+    "sha256": "6d0dc1dd0e1619d299c5f194914e264174cf9c47346ace852f0b9b5e8b3e76fa",
+    "size": 524979898
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",
@@ -570,25 +570,25 @@
   "switchRelease": {
     "region": "global",
     "format": 3,
-    "size": 163100767,
-    "sha256": "59edee776effc643fb77b1844cd75c9bdbe21986211c8d8bfedea4d2e77ab098"
+    "size": 163245379,
+    "sha256": "24aa7d4a7964469a4517b537fe8f65f187278d95a2af480efa45da743ca3bd4a"
   },
   "jp": {
     "portable": {
-      "bunkerVersion": "2.17.1",
-      "runtimeManifestSHA256": "d3542b00c0d74690ee4b30e071b2f50b5b6c016d7e24346e6c11ad49e325117b",
-      "sha256": "779e1befb172a28598edd0523578d9574f47c275eb0f6633fa344e95761ddcf0"
+      "bunkerVersion": "2.17.2",
+      "runtimeManifestSHA256": "3baceee477ad34fd0aa2e0ac9dc9803706322d085e1e970e44323769b1ea8ac8",
+      "sha256": "eed20fb8c41dddae7f0f138972b5e5042d5e8b91d0017cec8be8d8873277f414"
     },
     "linuxRuntime": {
-      "reincompVersion": "1.16.1",
-      "bunkerVersion": "2.17.1",
-      "asset": "reincomp-linux-jp-x86_64-1.16.1.tar.gz",
-      "sha256": "565ef2373f434b5cac733861dab0e432f891099912d46daf146e18e4d2102d28",
-      "size": 522873959
+      "reincompVersion": "1.16.2",
+      "bunkerVersion": "2.17.2",
+      "asset": "reincomp-linux-jp-x86_64-1.16.2.tar.gz",
+      "sha256": "0c20868e1cab1fd2dad8d16a012d9f92364ff6167bb5a6ef7f6441df174392f0",
+      "size": 522896548
     },
     "browserKit": {
-      "file": "bunker-windows-jp-browser-2.17.1-reincomp-1.16.1.zip",
-      "sha256": "054a11036ec9540093efa96d5b4ae3c419a9cb0d30adaee8c447c2629c3e5a21"
+      "file": "bunker-windows-jp-browser-2.17.2-reincomp-1.16.2.zip",
+      "sha256": "f5e6279e877f09fff71dfc5525c4030e1a717d47c589c3ad540cbc7a6ef16274"
     },
     "workers": {
       "windows-worker.js": "634c4b9e528d6014bf3024929d19660d55f7556f3eb544a779663b9822888975",
@@ -600,14 +600,14 @@
       "originals/jp.bin": "99c04c28449f913f22e2c12af53dc8878659c4154647b012ccbfa0581953b552"
     },
     "offline": {
-      "file": "reincomp-builder-jp-1.16.1.zip",
-      "sha256": "ad41b6a03db872e06329c957e849cf33d57de12236b154d3b0dd77bf4ac89fe7"
+      "file": "reincomp-builder-jp-1.16.2.zip",
+      "sha256": "73c0e08c8a93fc9d5768265347341d0b76a7941a32d4beb773378171f1fd3767"
     },
     "switchRelease": {
       "region": "jp",
       "format": 3,
-      "size": 163100767,
-      "sha256": "4af6bf2b2a40fefb27a83da905b3527e7b35f1e69b45b57ccd482b4b86a36e4a"
+      "size": 163245379,
+      "sha256": "ef72de4749bfbab965fa93f6414ea78a26eb629a9c4cc89387e0d1af10b89603"
     }
   }
 }
