@@ -3,6 +3,22 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.16.3 (2026-12-30)
+
+### Memoirs in Global and JP
+
+- Selling memoirs refreshes the list, Held count and gold even if the game retries a slow sale. Large collections take less time and memory to update.
+- New quest memoirs go to the **Gift Box** when storage is full, after auto-sale. Existing memoirs stay in your inventory, including those above 999. Make room before claiming overflow gifts.
+
+### Windows graphics
+
+- FSR 3.1 now recovers when the game replaces its OpenGL context, including when you change V-Sync. The player finishes queued frames and rebuilds the upscaler without changing your saved display settings.
+- To try the experimental Mesa Zink renderer for one launch, keep **Renderer** set to **GPU** and start the Windows player with `-zink`. You need a Vulkan driver. Shader preparation, HDR, upscaling and supersampling stay off during the test. Start normally to return to your usual settings. See the [renderer guide](https://github.com/veritr1x/reincomp/blob/v1.16.3/launcher/README.md) for details.
+
+### Updating
+
+Both editions include [Bunker 2.17.3](https://github.com/veritr1x/bunker/releases/tag/v2.17.3). Use the [web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files for Windows, Linux, Android, iOS or Switch. Keep your finished builds private. On Switch, back up your folder and replace only the NRO. Leave your saves and `revision/0` in place.
+
 ## 1.16.2 (2026-12-30)
 
 This release brings [Bunker 2.17.2](https://github.com/veritr1x/bunker/releases/tag/v2.17.2) to the Global and JP players.
