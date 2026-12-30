@@ -3,6 +3,24 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.16.2 (2026-12-30)
+
+This release brings [Bunker 2.17.2](https://github.com/veritr1x/bunker/releases/tag/v2.17.2) to the Global and JP players.
+
+### Summons
+
+- Open a banner in **Pod Programs → Content** to see its character pool, weapon pool and the guaranteed rewards for each step. The Archive shows which steps feature a costume.
+- Same-day releases and reruns with matching artwork now use their own lineups. The Countdown Summons return in both editions, with seven weekly selections and a combined lineup.
+
+### Story animations
+
+- Restoring **Original** in Pod Programs keeps the current story animations available until the game refreshes its asset list. This fixes the transition back to the title screen when texture packs are active or you edit the setting twice before signing in.
+
+### Updating
+
+- Use the [web builder](https://veritr1x.github.io/bunker/) for Windows, Linux, Android, iOS or Switch. Build from your own game files and keep the finished build private.
+- On Switch, back up your folder and replace only the NRO. Keep your saves and `revision/0` where they are. The first launch can take several minutes while Bunker prepares the banners.
+
 ## 1.16.1 (2026-12-29)
 
 This release includes [Bunker 2.17.1](https://github.com/veritr1x/bunker/releases/tag/v2.17.1) for Global and JP.
