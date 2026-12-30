@@ -82,6 +82,7 @@ func main() {
 	assets := flag.String("assets", "", "folder with the imported game files the server serves (default: data/assets)")
 	fps := flag.String("fps", "", "frame rate target: a number or game (default: Bunker Display, otherwise 144 on the Windows player)")
 	render := flag.String("render", "", "render size, such as 3840x2160 (default: the window's)")
+	flag.BoolVar(&zinkRequested, "zink", false, "test OpenGL over Vulkan with Mesa Zink on Windows for this launch")
 	silent := flag.Bool("nosound", false, "turn the game's sound off")
 	exportLogs := flag.String("export-logs", "", "write the diagnostic logs to a new .zip, then stop")
 	exportSave := flag.String("export-save", "", "write a backup of the save to this .zip, then stop")
@@ -793,7 +794,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			if err != nil {
 				return nil, err
 			}
-			if err = placeSoftwareRenderer(dir, display.software); err != nil {
+			if err = placeMesaRenderer(dir, display.usesMesa()); err != nil {
 				os.Remove(filepath.Join(data, startCrashFile)) // without Mesa, try the GPU again
 				return nil, err
 			}
@@ -896,7 +897,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		e = cmd.Run()
 	}
 	if desktop && !l.linux {
-		if err := removeSoftwareRenderer(dir); err != nil {
+		if err := removeMesaRenderer(dir); err != nil {
 			fmt.Fprintf(io.MultiWriter(gameLog, os.Stdout), "reincomp: %v\n", err)
 		}
 	}

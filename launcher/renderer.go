@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -20,19 +21,59 @@ import (
 // On Windows Unity loads opengl32.dll by name. That DLL is not one of Windows'
 // KnownDLLs, so a copy beside WindowsPlayer.exe comes before System32's (PATH
 // comes after it). Mesa's two DLLs ship in game/software/; the launcher links
-// them beside the player only for a start with Software chosen, and removes
-// them at every GPU start and when the game closes, so a copy never outlives
+// them beside the player only for Software or -zink, and removes
+// them at every native driver start and when the game closes, so a copy never outlives
 // the choice (an update or a reinstall included).
 var softwareRendererFiles = []string{"opengl32.dll", "libgallium_wgl.dll"}
 
 const softwareRendererDir = "software"
 
+// -zink is a per-launch diagnostic. Never replace a requested or automatic
+// CPU fallback with a driver which needs a working Vulkan device.
+var zinkRequested bool
+
+func (display displaySettings) usesMesa() bool {
+	return display.software || display.zink
+}
+
+func zinkEnvironment(env []string, gpu string) []string {
+	// gpu-choice.h preloads System32 OpenGL. Let the Vulkan loader pick
+	// the card instead. Keep the interop plugins out of this comparison.
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "REINCOMP_GPU", "REINCOMP_FSR31", "REINCOMP_HDR", "LIBGL_ALWAYS_SOFTWARE":
+			return true
+		}
+		return false
+	})
+	env = append(env, "GALLIUM_DRIVER=zink")
+	cache := "reincomp-zink"
+	if gpuID.MatchString(gpu) {
+		// Older Vulkan loaders ignore these filters. The player's Renderer
+		// line identifies which adapter actually drew the game.
+		vendor, device, _ := strings.Cut(gpu, ":")
+		env = append(env, "VK_LOADER_VENDOR_ID_FILTER=0x"+vendor, "VK_LOADER_DEVICE_ID_FILTER=0x"+device)
+		cache += "-" + vendor + "-" + device
+	}
+	// As in gpu-choice.h, isolate Unity's program binaries from the other
+	// driver's. The launcher and the user's system keep their normal TMP.
+	dir := filepath.Join(os.TempDir(), cache)
+	if os.MkdirAll(dir, 0700) == nil {
+		env = append(env, "TMP="+dir)
+	}
+	return env
+}
+
 // logRenderer writes the renderer of a start to the console and to game.log,
 // which Export logs collects beside the player's own log.
 func logRenderer(w io.Writer, display displaySettings) {
 	name := "GPU"
+	if display.zink {
+		name = "GPU (Mesa Zink over Vulkan, experimental)"
+	}
 	if display.gpu != "" {
-		name = "GPU, graphics card " + display.gpu
+		name += ", graphics card " + display.gpu
 	}
 	if display.software {
 		name = "software (Mesa llvmpipe on the CPU)"
@@ -45,17 +86,17 @@ func logRenderer(w io.Writer, display displaySettings) {
 	fmt.Fprintf(io.MultiWriter(w, os.Stdout), "reincomp: renderer: %s\n", name)
 }
 
-// placeSoftwareRenderer puts Mesa's DLLs beside the player in GAME's folder
-// when SOFTWARE is set, and removes them otherwise.
-func placeSoftwareRenderer(gameDir string, software bool) error {
-	if !software {
-		return removeSoftwareRenderer(gameDir)
+// placeMesaRenderer puts Mesa's DLLs beside the player for either bundled
+// driver and removes them on a return to the system driver.
+func placeMesaRenderer(gameDir string, enabled bool) error {
+	if !enabled {
+		return removeMesaRenderer(gameDir)
 	}
 	for _, name := range softwareRendererFiles {
 		source := filepath.Join(gameDir, softwareRendererDir, name)
 		info, err := os.Stat(source)
 		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("software rendering needs %s, which is missing. Reinstall reincomp, or choose Renderer: GPU in Pod Programs > Display", source)
+			return fmt.Errorf("Mesa needs %s, which is missing. Reinstall reincomp, or choose Renderer: GPU in Pod Programs > Display and start without -zink", source)
 		}
 		dest := filepath.Join(gameDir, name)
 		if placed, err := os.Stat(dest); err == nil && (os.SameFile(info, placed) || sameContents(source, dest)) {
@@ -67,18 +108,18 @@ func placeSoftwareRenderer(gameDir string, software bool) error {
 		if err := os.Link(source, temp); err != nil {
 			if err = copyFile(source, temp); err != nil {
 				os.Remove(temp)
-				return fmt.Errorf("placing %s for software rendering: %w", name, err)
+				return fmt.Errorf("placing %s for Mesa: %w", name, err)
 			}
 		}
 		if err := os.Rename(temp, dest); err != nil {
 			os.Remove(temp)
-			return fmt.Errorf("placing %s for software rendering: %w", name, err)
+			return fmt.Errorf("placing %s for Mesa: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func removeSoftwareRenderer(gameDir string) error {
+func removeMesaRenderer(gameDir string) error {
 	var errs []error
 	for _, name := range softwareRendererFiles {
 		for _, path := range []string{filepath.Join(gameDir, name), filepath.Join(gameDir, name+".part")} {
@@ -88,7 +129,7 @@ func removeSoftwareRenderer(gameDir string) error {
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("removing the software renderer from the game folder: %w", err)
+		return fmt.Errorf("removing Mesa from the game folder: %w", err)
 	}
 	return nil
 }
@@ -255,6 +296,10 @@ func afterStartCrash(data string, display displaySettings, e error, w io.Writer)
 	}
 	if _, err := os.Stat(filepath.Join(data, "fsr31.starting")); err == nil {
 		return ""
+	}
+	if display.zink {
+		// A failed experiment says nothing about the system OpenGL driver.
+		return "The game crashed while starting with Mesa Zink. Start it again without -zink to use your normal graphics driver."
 	}
 	if display.software {
 		// The graphics driver was not in use, so it is not what crashes the game.

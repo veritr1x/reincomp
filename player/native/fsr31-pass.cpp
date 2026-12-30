@@ -134,10 +134,23 @@ void end() {
 }
 }
 
+// Unity can replace its rendering context after the first frame when
+// applying V-Sync. Textures, programs and samplers are shared, but each
+// context has its own framebuffer and vertex array names.
+auto drawContext(){
+#ifdef _WIN32
+    return wglGetCurrentContext();
+#else
+    return glXGetCurrentContext();
+#endif
+}
 struct Pass {
+    const decltype(drawContext()) context=drawContext();
+    bool current() const {return context==drawContext();}
     Interop bridge;
     timing::Clock::time_point windowStart=timing::Clock::now();
     uint32_t generation{},lastIndex{};
+    bool usedDirectOutput=false;
     uint32_t width{},height{},outW{},outH{};
     GLuint fb{}, program{}, sampler{}, vao{};
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
@@ -204,9 +217,13 @@ struct Pass {
     }
     ~Pass(){
         report();
-        if(fb)gl().deleteFramebuffers(1,&fb);
+        // These names can identify unrelated Unity objects in a new
+        // context. The old context releases its own FBO and VAO on teardown.
+        if(current()){
+            if(fb)gl().deleteFramebuffers(1,&fb);
+            if(vao)gl().deleteArrays(1,&vao);
+        }
         if(program)gl().deleteProgram(program);
-        if(vao)gl().deleteArrays(1,&vao);
         if(sampler)gl().deleteSamplers(1,&sampler);
     }
 };
@@ -249,6 +266,7 @@ Pass *active{};
 // on resize, including when the window returns to an earlier size.
 std::atomic<uint64_t> publishedOutput{};
 std::atomic<uint32_t> lastMenuFrame{};
+std::atomic<uint32_t> lostGeneration{};
 SceneFrame previous{};
 bool haveHistory=false, stopped=false;
 auto lastFrame=std::chrono::steady_clock::time_point{};
@@ -316,6 +334,9 @@ bool menuReady(uint32_t index) {
     // Allow Unity's render thread to trail the camera by a couple of frames.
     return last && index-last<=3;
 }
+bool contextLost(uint32_t generation) {
+    return generation && lostGeneration.load(std::memory_order_acquire)==generation;
+}
 uint32_t sharedOutput(uint32_t generation) {
     const auto value=publishedOutput.load(std::memory_order_acquire);
     return uint32_t(value>>32)==generation ? uint32_t(value) : 0;
@@ -369,6 +390,17 @@ void FSR_CALLBACK renderEvent(int event,void *data){
             lastMenuFrame.store(0,std::memory_order_relaxed);
             return;
         }
+        if(active && active->generation==frame.generation && !active->current()){
+            // Recreating just the framebuffer is unsafe. Radeon can crash
+            // signaling the old GL/Vulkan semaphore in the new context.
+            // The final blit was already recorded with the old output. Fill
+            // it for queued frames until the main thread changes generation.
+            if(lostGeneration.exchange(frame.generation,std::memory_order_acq_rel)!=frame.generation)
+                status("FSR context changed frame=%u generation=%u, rebuilding interop",frame.index,frame.generation);
+            if(!menu)fallback(frame);
+            else lastMenuFrame.store(0,std::memory_order_relaxed);
+            return;
+        }
         if(!sharedOutput(frame.generation)){
             stage="setup";
             GLint textureWidth=0,textureHeight=0;
@@ -404,16 +436,40 @@ void FSR_CALLBACK renderEvent(int event,void *data){
             if(change<=3)transform=motion::previousFromCurrent(previous.clipFromWorld,frame.clipFromWorld);
             if(!transform)sample.reset="matrix";
         }
+        // The first copied frame can succeed and the first direct one fail
+        // before Vulkan dispatch. Identify the GL step on both transitions.
+        // Steady-state frames still make just one input check unless tracing.
+        static const bool trace=std::getenv("REINCOMP_TRACE_FSR")!=nullptr;
+        const bool direct=!menu && !frame.copyOutput;
+        const bool detail=trace || !active->lastIndex || (direct && !active->usedDirectOutput);
+        auto checkInputs=[&](const char *step){
+            if(auto error=glGetError()){
+                stage=step;
+                throw std::runtime_error("FSR input preparation GL error "+std::to_string(error));
+            }
+        };
+        if(detail)checkInputs("inputs.begin");
         {
             DrawState state;
-            g.bindFramebuffer(GL_DRAW_FRAMEBUFFER,active->fb);g.bindArray(active->vao);g.use(active->program);
+            if(detail)checkInputs("inputs.save");
+            g.bindFramebuffer(GL_DRAW_FRAMEBUFFER,active->fb);
+            if(detail)checkInputs("inputs.framebuffer");
+            g.bindArray(active->vao);
+            if(detail)checkInputs("inputs.vao");
+            g.use(active->program);
+            if(detail)checkInputs("inputs.program");
             glViewport(0,0,w,h);g.bindUnit(14,frame.sceneDepth);g.bindSampler(14,active->sampler);
+            if(detail)checkInputs("inputs.depth");
             g.bindUnit(15,frame.sceneColor);g.bindSampler(15,active->sampler);
+            if(detail)checkInputs("inputs.color");
             g.matrix(active->program,0,1,GL_FALSE,transform?transform->data():motion::identity.data());
             g.offset(active->program,4,frame.jitterX/w,frame.jitterY/h);
+            if(detail)checkInputs("inputs.uniforms");
             glDrawArrays(GL_TRIANGLES,0,3);
+            if(detail)checkInputs("inputs.draw");
         }
-        if(auto error=glGetError())throw std::runtime_error("FSR input preparation GL error "+std::to_string(error));
+        checkInputs(detail?"inputs.restore":"inputs");
+        if(direct)active->usedDirectOutput=true;
         sample.inputs=timing::elapsed(start)-sample.setup;
         const bool reset=!transform;
         stage="dispatch";
@@ -422,7 +478,6 @@ void FSR_CALLBACK renderEvent(int event,void *data){
         const auto output=active->bridge.texture(Interop::Output);
         if(menu || frame.copyOutput)
             g.copy(output,GL_TEXTURE_2D,0,0,0,0,menu?frame.sceneColor:frame.destination,GL_TEXTURE_2D,0,0,0,0,frame.width,frame.height,1);
-        static const bool trace=std::getenv("REINCOMP_TRACE_FSR")!=nullptr;
         static uint32_t sampled=0,menuSampled=0;
         if(menu){
             if(trace && (!menuSampled || frame.index-menuSampled>380 || !haveHistory || previous.scene!=frame.scene)){

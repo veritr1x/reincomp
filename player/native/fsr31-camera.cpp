@@ -180,8 +180,10 @@ bool resizing(uint32_t width,uint32_t height) {
 }
 void prepareTargets(const SceneFrame& data,bool inPlace=false) {
     std::array<uint32_t,4> next={data.renderWidth,data.renderHeight,data.width,data.height};
-    if(next==dimensions && (inPlace || targets[0].texture))return;
-    const bool changed=next!=dimensions;
+    // A graphics context replacement can leave the dimensions unchanged.
+    // Retire the old external texture before drawing with the new pass.
+    const bool changed=next!=dimensions || contextLost(generation);
+    if(!changed && (inPlace || targets[0].texture))return;
     if(changed)externalOutput.retire();
     static const auto create=icall<Object(*)(const Descriptor*)>("UnityEngine.RenderTexture::GetTemporary_Internal_Injected");
     static const auto release=icall<void(*)(Object)>("UnityEngine.RenderTexture::ReleaseTemporary");
@@ -391,8 +393,15 @@ void prepare(Object cam) {
         if(!told){status("Supersampling: scene drawn at %d%% of %dx%d",supersample(),width,height);told=true;}
         return;
     }
+    const auto index=count();
+#ifdef _WIN32
+    // The first update applies V-Sync. Unity can replace its WGL context
+    // when that frame is presented. Draw it natively to avoid opening the
+    // upscaler twice. The render event handles later context changes.
+    if(index<=1 && std::getenv("REINCOMP_VSYNC"))return;
+#endif
     camera=cam;menuCamera=menu;
-    frame.index=count(); frame.width=width; frame.height=height; frame.camera=reinterpret_cast<uintptr_t>(cam);
+    frame.index=index; frame.width=width; frame.height=height; frame.camera=reinterpret_cast<uintptr_t>(cam);
     frame.choice=chosen.mode; frame.attempt=attempt;
     // UI shares the scene target here. Reducing it would reduce text and
     // banner resolution as well, so use the upscaler's native AA mode.

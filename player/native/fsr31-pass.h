@@ -28,6 +28,7 @@ struct SceneFrame {
 };
 enum RenderEvent { Composite, MenuScene };
 bool menuReady(uint32_t index);
+bool contextLost(uint32_t generation);
 uint32_t sharedOutput(uint32_t generation);
 void FSR_CALLBACK renderEvent(int event, void *data);
 void FSR_CALLBACK releasePass(int event);

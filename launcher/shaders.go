@@ -294,14 +294,14 @@ const shaderTimeWithoutWindow = 30 * time.Second
 const shaderPlayerFile = "player/"
 
 // newShaderStep describes the step for this start, or returns nil when there
-// is nothing to prepare: the game draws in software, the player turned it off,
-// or this package has no list.
+// is nothing to prepare. The Windows helper builds with System32 OpenGL.
+// Its program binaries cannot be used by either of the bundled Mesa drivers.
 func newShaderStep(l layout, game, assets string, display displaySettings, log io.Writer) *shaderStep {
 	script, list := filepath.Join(l.scripts, "shader_library.py"), filepath.Join(l.scripts, "shader-bundles.txt")
 	names, e1 := os.ReadFile(list)
 	code, e2 := os.ReadFile(script)
 	bundles := revisionFolder(assets)
-	if display.software || display.shadersOff || e1 != nil || e2 != nil || bundles == "" {
+	if display.usesMesa() || display.shadersOff || e1 != nil || e2 != nil || bundles == "" {
 		return nil
 	}
 	bundles = filepath.Join(bundles, "assetbundle")

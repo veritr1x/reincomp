@@ -302,6 +302,7 @@ func TestShaderStep(t *testing.T) {
 	}
 	for name, change := range map[string]func(*displaySettings, *layout){
 		"Software":     func(d *displaySettings, _ *layout) { d.software = true },
+		"Zink":         func(d *displaySettings, _ *layout) { d.zink = true },
 		"switched off": func(d *displaySettings, _ *layout) { d.shadersOff = true },
 		"no list":      func(_ *displaySettings, l *layout) { l.scripts = r.dir },
 	} {

@@ -175,6 +175,16 @@ void Interop::selectDevice() {
     if (has(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME)) chain(&subgroups);
     if (has(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) chain(&sync2);
     if (has(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME)) chain(&coherent);
+#ifdef _WIN32
+    // FidelityFX's Vulkan shaders declare SPV_KHR_compute_shader_derivatives
+    // and ComputeDerivativeGroupLinearKHR. Our pinned Vulkan headers predate
+    // the KHR spelling, but the NV feature struct and sType are aliases.
+    constexpr auto derivativesExtension = "VK_KHR_compute_shader_derivatives";
+    VkPhysicalDeviceComputeShaderDerivativesFeaturesNV derivatives{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV};
+    const bool hasDerivatives = has(derivativesExtension);
+    if (hasDerivatives) chain(&derivatives);
+#endif
     vkGetPhysicalDeviceFeatures2(gpu_, &features);
 #ifndef _WIN32
     // NGX can request the old EXT spelling. Vulkan 1.2 forbids enabling
@@ -193,7 +203,10 @@ void Interop::selectDevice() {
         VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
 #endif
         VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME, VK_KHR_BIND_MEMORY_2_EXTENSION_NAME};
-#ifndef _WIN32
+#ifdef _WIN32
+    if (hasDerivatives) extensions.push_back(derivativesExtension);
+    status("Vulkan compute derivative group linear: %s", derivatives.computeDerivativeGroupLinear ? "on" : "off");
+#else
     useSemaphores_ = has(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME) && glExtension("GL_EXT_semaphore_fd");
     if (useSemaphores_) extensions.push_back(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
     else status("Shared semaphores unavailable, synchronizing shared textures with fences");

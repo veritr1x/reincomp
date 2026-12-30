@@ -64,7 +64,77 @@ func TestLinuxSoftwareRenderer(t *testing.T) {
 	}
 }
 
-func TestSoftwareRendererPlacement(t *testing.T) {
+func TestZinkLaunch(t *testing.T) {
+	data := t.TempDir()
+	for _, key := range []string{"TMP", "TMPDIR", "TEMP"} {
+		t.Setenv(key, data)
+	}
+	for _, key := range []string{"REINCOMP_GPU", "REINCOMP_FSR31", "REINCOMP_HDR", "LIBGL_ALWAYS_SOFTWARE"} {
+		t.Setenv(key, "1")
+	}
+	path := filepath.Join(data, "pods", "display.conf")
+	const conf = "renderer=gpu\ngpu=1002:164e\nhdr=on\nupscale=fsr31\nsupersample=200\n"
+	write(t, path, conf, 0644)
+	read := func(software bool) displaySettings {
+		t.Helper()
+		d, err := savedDisplay(data, "60", "1280x720", software)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	saved := read(false)
+	old := zinkRequested
+	t.Cleanup(func() { zinkRequested = old })
+	zinkRequested = true
+	d := read(false)
+	if !d.zink || !d.usesMesa() || d.software || d.hdr || d.upscaler != "" || d.supersample != 0 || d.gpu != "1002:164e" {
+		t.Fatalf("unexpected Zink settings: %+v", d)
+	}
+	cmd, err := desktopCommand("player.exe", ".", data, d, d.size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := strings.Join(cmd.Env, "\n") + "\n"
+	for _, want := range []string{"GALLIUM_DRIVER=zink", "VK_LOADER_VENDOR_ID_FILTER=0x1002", "VK_LOADER_DEVICE_ID_FILTER=0x164e",
+		"TMP=" + filepath.Join(os.TempDir(), "reincomp-zink-1002-164e")} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for _, key := range []string{"REINCOMP_GPU=", "REINCOMP_FSR31=", "REINCOMP_HDR=", "LIBGL_ALWAYS_SOFTWARE="} {
+		if strings.Contains(env, key) {
+			t.Errorf("Zink inherited %s", key)
+		}
+	}
+	if !strings.Contains(strings.Join(cmd.Args, " "), "-force-glcore45") {
+		t.Fatal("Zink still needs the game's OpenGL shaders")
+	}
+	if env := strings.Join(zinkEnvironment(nil, ""), "\n"); strings.Contains(env, "VK_LOADER_") {
+		t.Error("Automatic requested an adapter filter")
+	}
+	d.startCrashes = 1
+	if note := afterStartCrash(data, d, exited(t, "crash"), io.Discard); !strings.Contains(note, "without -zink") {
+		t.Errorf("Zink start crash: %q", note)
+	}
+	if crashes, _ := readStartCrashes(data); crashes != 0 {
+		t.Error("Zink counted against the ordinary GPU driver")
+	}
+	if d := read(true); !d.software || d.zink {
+		t.Error("Zink overrode crash recovery")
+	}
+	zinkRequested = false
+	if d := read(false); d != saved || !d.hdr || d.upscaler != "fsr31" || d.usesMesa() {
+		t.Error("the next launch lost the saved choices")
+	}
+	write(t, path, "renderer=software\n", 0644)
+	zinkRequested = true
+	if d := read(false); !d.software || d.zink {
+		t.Error("Zink overrode the player's CPU choice")
+	}
+}
+
+func TestMesaRendererPlacement(t *testing.T) {
 	game := t.TempDir()
 	software := filepath.Join(game, softwareRendererDir)
 	write(t, filepath.Join(software, "opengl32.dll"), "mesa opengl32", 0644)
@@ -76,7 +146,7 @@ func TestSoftwareRendererPlacement(t *testing.T) {
 		}
 		return string(contents)
 	}
-	if err := placeSoftwareRenderer(game, true); err != nil {
+	if err := placeMesaRenderer(game, true); err != nil {
 		t.Fatal(err)
 	}
 	if beside("opengl32.dll") != "mesa opengl32" || beside("libgallium_wgl.dll") != "mesa gallium" {
@@ -84,15 +154,15 @@ func TestSoftwareRendererPlacement(t *testing.T) {
 	}
 	// An update brings another Mesa: the next start uses it.
 	write(t, filepath.Join(software, "libgallium_wgl.dll"), "newer gallium", 0644)
-	if err := placeSoftwareRenderer(game, true); err != nil || beside("libgallium_wgl.dll") != "newer gallium" {
+	if err := placeMesaRenderer(game, true); err != nil || beside("libgallium_wgl.dll") != "newer gallium" {
 		t.Fatalf("an updated Mesa was not placed: %v", err)
 	}
 	// A GPU start removes them, a stray copy left by a closed launcher or an older install included.
-	if err := placeSoftwareRenderer(game, false); err != nil {
+	if err := placeMesaRenderer(game, false); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(game, "opengl32.dll.part"), "stray", 0644)
-	if err := placeSoftwareRenderer(game, false); err != nil {
+	if err := placeMesaRenderer(game, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"opengl32.dll", "libgallium_wgl.dll", "opengl32.dll.part"} {
@@ -105,7 +175,7 @@ func TestSoftwareRendererPlacement(t *testing.T) {
 	}
 	// Without the shipped DLLs, Software is an error rather than a GPU start.
 	os.Remove(filepath.Join(software, "opengl32.dll"))
-	if err := placeSoftwareRenderer(game, true); err == nil || !strings.Contains(err.Error(), "Renderer: GPU") {
+	if err := placeMesaRenderer(game, true); err == nil || !strings.Contains(err.Error(), "Renderer: GPU") {
 		t.Fatalf("missing Mesa gave %v", err)
 	}
 }
@@ -335,6 +405,7 @@ func TestLogRenderer(t *testing.T) {
 	for want, display := range map[string]displaySettings{
 		"GPU":                          {},
 		"GPU, graphics card 1002:164e": {gpu: "1002:164e"},
+		"GPU (Mesa Zink over Vulkan, experimental), graphics card 1002:164e":         {zink: true, gpu: "1002:164e"},
 		"GPU, crashes in a row before this start: 1":                                 {startCrashes: 1},
 		"software (Mesa llvmpipe on the CPU), chosen in Pod Programs > Display":      {software: true},
 		"software (Mesa llvmpipe on the CPU), crashes in a row before this start: 2": {software: true, startCrashes: 2},

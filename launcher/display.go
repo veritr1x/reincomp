@@ -34,6 +34,7 @@ type displaySettings struct {
 	vsync                                   bool // frames wait for the screen: no tearing, and no more than its refresh rate
 	rgba32Textures                          bool // converted textures stay uncompressed (desktop_bundles.py, texture-cache.h)
 	software                                bool // Mesa's llvmpipe on the CPU (renderer.go)
+	zink                                    bool // Windows only, Mesa's OpenGL driver on Vulkan
 	startCrashes                            int  // the crashes in a row before this start (renderer.go)
 }
 
@@ -208,7 +209,14 @@ func savedDisplay(data, fps, render string, software bool) (displaySettings, err
 	if software {
 		conf = append(conf, "\nrenderer=software"...)
 	}
-	return desktopDisplay(string(conf), fps, render, displayMode), nil
+	display := desktopDisplay(string(conf), fps, render, displayMode)
+	if zinkRequested && !linuxPlayer && !display.software {
+		// Keep the override out of display.conf. This also applies to live
+		// saves, so they cannot re-enable GL/Vulkan interop during the test.
+		display.zink = true
+		display.hdr, display.upscaler, display.supersample = false, "", 0
+	}
+	return display, nil
 }
 
 func (display displaySettings) colorProfile() string {
@@ -363,14 +371,16 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 		}
 		cmd.Env = append(cmd.Env, "REINCOMP_EXCLUSIVE_SIZE="+size)
 	}
-	if display.software {
+	switch {
+	case display.software:
 		cmd.Env = append(cmd.Env, softwareEnvironment(false)...)
-	}
-	if display.gpu != "" {
+	case display.zink:
+		cmd.Env = zinkEnvironment(cmd.Env, display.gpu)
+	case display.gpu != "":
 		cmd.Env = append(cmd.Env, "REINCOMP_GPU="+display.gpu) // gpu-choice.h
 	}
 	cmd.Env = append(cmd.Env, display.colorEnvironment())
-	if !display.software {
+	if !display.usesMesa() {
 		// REINCOMP_FSR31 loads the upscaler plugin; REINCOMP_UPSCALER picks FSR 3.1, FSR 4 or DLSS in it, or
 		// "off". It is loaded at every start on a graphics card, so that a save of the Display page can
 		// turn upscaling or supersampling on while the game runs (upscaleMessage).
