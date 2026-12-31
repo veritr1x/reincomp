@@ -269,7 +269,7 @@ async function checkShards({sample, wasm, libraries, log}) {
 }
 
 export async function compileWindows({kit, apk, master, output, toolsDir, work, workers, linker = "native", check = 0,
-    shards, log = console.log, runtimeOnly = false, progress = () => {}, staged = false, background = false, countBlocks}) {
+    shards, log = console.log, runtimeOnly = false, progress = () => {}, staged = false, background = false, countBlocks, recordTargets}) {
   kit = path.resolve(kit);
   const k = await kitModules(kit, runtimeOnly);
   const plan = JSON.parse(await fs.promises.readFile(path.join(kit, "game-plan.json"), "utf8"));
@@ -363,8 +363,8 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
     const region = plan.region ?? "global";
     if (canTune(tools, region, countBlocks)) {
       tuned = await tuneShards({tools, cache, shards:compiled.flatMap(lib => lib.shards).sort((a, b) => a.key < b.key ? -1 : 1),
-        animation:await readNumbers(path.join(kit, "spring_group.entries")), semanticsDir:kit, workers, scratch, region, log, countBlocks});
-    } else if (countBlocks) {
+        animation:await readNumbers(path.join(kit, "spring_group.entries")), semanticsDir:kit, workers, scratch, region, log, countBlocks, recordTargets});
+    } else if (countBlocks || recordTargets) {
       throw Error("This game's blocks cannot be counted: " + (tools.hasTuner ? "tune.mjs does not know it" : "no tune program in " + toolsDir));
     } else {
       log("Not tuned for speed: " + (tools.hasTuner ? "no block profile for this game" : "no tune program in " + toolsDir));
@@ -394,6 +394,10 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   }
   for (const [name, digest] of Object.entries(recipe.files)) files[name] = await kitFile(kit, "link/" + name, digest);
   const objects = [];
+  if (recordTargets) {
+    files["record-targets.o"] = new DiskFile(recordTargets);
+    objects.push("/src/record-targets.o");
+  }
   if (startup) {
     for (const file of startup.glue) {
       const name = path.basename(file);

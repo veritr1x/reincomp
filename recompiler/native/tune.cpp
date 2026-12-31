@@ -10,6 +10,7 @@
 //   tune --solve=PROGRAM [--unread=PC]... FOLDER          the whole program, from FOLDER's *.report and *.returns
 //   tune --returns=FILE --program=PROGRAM [--no-return=PC]... INPUT    what callers read after a return
 //   tune --program=PROGRAM [--profile=FILE] INPUT OBJECT  the shard itself
+//     [--record-targets | --targets=FILE]   train or specialize indirect calls
 //   tune --program=PROGRAM --count=FILE INPUT OBJECT      the same, counting how often each block runs
 //
 // What it changes, each only where the rest of the program allows it:
@@ -24,6 +25,7 @@
 //  * -O3, with measured counts for every block, and the functions that run
 //    most side by side in one section, sharing pages.
 #include "registers.h"
+#include "native-leaves.h"
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/IR/IRBuilder.h>
@@ -175,6 +177,49 @@ class GuestCalls {
         likely(MDBuilder(context).createBranchWeights(2000, 1)), unlikely(MDBuilder(context).createBranchWeights(1, 2000)) {}
 
   size_t direct = 0, leaf = 0, indirect = 0, jumps = 0;
+  size_t predictedCalls = 0, predictedJumps = 0, frameless = 0;
+  std::set<uint64_t> normalLeaves;
+
+  // Number indirect edges in instruction order within each trace, independent
+  // of shard boundaries. A changed numbering can hurt prediction accuracy,
+  // but cannot redirect a call: the runtime PC must match the hint exactly.
+  void specialize(const Program &program, const std::string &file, bool record) {
+    if (file.empty() && !record) return;
+    if (record && !file.empty()) fail("cannot train and specialize in the same compile");
+    std::map<uint64_t, uint64_t> predictions;
+    if (!file.empty()) {
+      std::ifstream in(file);
+      if (!in) fail("cannot read target profile " + file);
+      uint64_t caller, ordinal, target;
+      while (in >> std::ws && !in.eof()) {
+        if (!(in >> caller >> ordinal >> target) || caller > UINT32_MAX || ordinal > UINT32_MAX ||
+            !target || target > UINT32_MAX || program.of(target).pc != target ||
+            !predictions.emplace((caller << 32) | ordinal, target).second)
+          fail("invalid target profile " + file);
+      }
+    }
+    for (auto &function : module) {
+      if (!isLifted(function)) continue;
+      const uint64_t caller = registers::entryOf(&function);
+      uint32_t ordinal = 0;
+      for (auto &block : function) for (auto &instruction : block) {
+        auto *call = dyn_cast<CallInst>(&instruction);
+        if (!call || !call->getCalledFunction()) continue;
+        const bool jump = call->getCalledFunction() == jumpSlot;
+        if (!jump && call->getCalledFunction() != callSlot) continue;
+        const auto site = (caller << 32) | ordinal++;
+        if (record) {
+          IRBuilder<> builder(call);
+          auto collector = module.getOrInsertFunction("__bunker_record_target", builder.getVoidTy(), i64, i64);
+          builder.CreateCall(collector, {builder.getInt64(site), call->getArgOperand(1)});
+        } else if (auto found = predictions.find(site); found != predictions.end()) {
+          call->setCalledFunction(prediction(jump, found->second));
+          ++(jump ? predictedJumps : predictedCalls);
+          if (!jump && normalLeaves.contains(found->second)) ++frameless;
+        }
+      }
+    }
+  }
 
   void rewrite(const Program &program) {
     settleContext();
@@ -185,7 +230,7 @@ class GuestCalls {
     pending = module.getFunction("__bunker_guest_transfer_pending_inline");
     auto *inlined = module.getFunction("__bunker_guest_call_inline");
     if (guestCall && (!pending || !inlined)) fail("the input was not made with --direct-calls");
-    Function *callDirect = nullptr, *callLeaf = nullptr, *callSlot = nullptr, *jumpSlot = nullptr;
+    Function *callLeaf = nullptr;
     if (guestCall) {
       callDirect = callForm("__bunker_guest_call_inline_lean", true);
       callLeaf = leafForm("__bunker_guest_call_inline_leaf");
@@ -238,6 +283,8 @@ class GuestCalls {
   FunctionType *lifted;
   MDNode *likely, *unlikely;
   Function *guestCall = nullptr, *pending = nullptr;
+  Function *callDirect = nullptr, *callSlot = nullptr, *jumpSlot = nullptr;
+  std::map<std::pair<bool, uint64_t>, Function *> predicted;
 
   GlobalVariable *external(const char *name, Type *type) {
     if (auto *known = module.getGlobalVariable(name)) return known;
@@ -416,6 +463,53 @@ class GuestCalls {
     leave(builder.CreateCall(lifted, body, arguments));
     builder.SetInsertPoint(slow);
     leave(builder.CreateCall(jump, arguments));
+    return form;
+  }
+
+  // Preserve the slot lookup on a miss (including a possible hook). Only a
+  // proven RET to the expected caller with unchanged SP can skip the frame.
+  Function *prediction(bool jump, uint64_t pc) {
+    auto *&form = predicted[{jump, pc}];
+    if (form) return form;
+    auto *fallback = jump ? jumpSlot : callSlot;
+    auto *dest = module.getFunction("sub_" + utohexstr(pc, true));
+    if (!dest) dest = Function::Create(lifted, GlobalValue::ExternalLinkage, "sub_" + utohexstr(pc, true), module);
+    if (dest->getFunctionType() != lifted) fail("unexpected predicted entry signature");
+    const std::string name = (jump ? "predict_jump_" : "predict_call_") + utohexstr(pc, true);
+    form = internal(name.c_str(), fallback->getFunctionType());
+    auto *entry = BasicBlock::Create(context, "", form);
+    auto *hit = BasicBlock::Create(context, "prediction.hit", form);
+    auto *miss = BasicBlock::Create(context, "prediction.miss", form);
+    SmallVector<Value *, 7> args;
+    for (auto &arg : form->args()) args.push_back(&arg);
+    IRBuilder<> builder(entry);
+    auto *target = builder.getInt64(pc);
+    builder.CreateCondBr(builder.CreateICmpEQ(args[1], target), hit, miss, likely);
+    auto leave = [&](Function *callee) {
+      auto *result = builder.CreateCall(callee, args);
+      if (jump) result->setTailCall(true);
+      builder.CreateRet(result);
+    };
+    builder.SetInsertPoint(miss);
+    leave(fallback);
+    builder.SetInsertPoint(hit);
+    skipHooked(builder, form, target, miss);
+    args[1] = target;
+    if (!jump && normalLeaves.contains(pc)) {
+      auto *lr = field(builder, i64, args[0], registers::kX0 + 30 * 16);
+      auto *sp = field(builder, i64, args[0], registers::kX0 + 31 * 16);
+      auto *back = builder.CreateICmpEQ(lr, args[3]);
+      auto *same = builder.CreateICmpEQ(sp, args[4]);
+      auto *fast = BasicBlock::Create(context, "prediction.leaf", form);
+      builder.CreateCondBr(builder.CreateAnd(back, same), fast, miss, likely);
+      builder.SetInsertPoint(fast);
+      auto *result = builder.CreateCall(dest, {args[0], target, args[2]});
+      builder.CreateStore(builder.getInt32(0), args[6]);
+      builder.CreateRet(result);
+      return form;
+    }
+    if (!jump) args[5] = dest;
+    leave(jump ? dest : callDirect);
     return form;
   }
 };
@@ -671,6 +765,11 @@ static void compile(Module &module, const std::string &triple, const std::string
   module.setDataLayout(machine->createDataLayout());
   Analyses analyses(machine.get());
   analyses.passes.buildPerModuleDefaultPipeline(OptimizationLevel::O3).run(module, analyses.modules);
+  size_t deferred = 0;
+  for (auto &function : module)
+    if (isLifted(function)) deferred += native_leaves::deferWritebacks(function);
+  outs() << "Deferred: " << deferred << " State writes\n";
+  if (verifyModule(module, &errs())) fail("invalid optimized module");
   std::error_code code;
   raw_fd_ostream output(path, code, sys::fs::OF_None);
   if (code) fail(path + ": " + code.message());
@@ -682,14 +781,26 @@ static void compile(Module &module, const std::string &triple, const std::string
 }
 
 int main(int argc, char **argv) {
+  std::string targetFile;
+  bool recordTargets = false;
+  std::set<uint64_t> imports;
   std::string reportFile, returnsFile, solveFile, programFile, profileFile, countFile, triple = "x86_64-w64-windows-gnu";
   std::set<uint64_t> unread;
   Program program;
   std::vector<std::string> files;
   for (int i = 1; i < argc; ++i) {
     StringRef argument(argv[i]);
+    if (argument == "--record-targets") { recordTargets = true; continue; }
+    if (argument.consume_front("--import-leaves=")) {
+      while (!argument.empty()) {
+        auto [first, rest] = argument.split(',');
+        if (!imports.insert(number(first, "imported leaf")).second) fail("duplicate imported leaf");
+        argument = rest;
+      }
+      continue;
+    }
     auto value = [&](StringRef name, std::string &to) { return argument.consume_front(name) && (to = argument.str(), true); };
-    if (value("--report=", reportFile) || value("--returns=", returnsFile) || value("--solve=", solveFile) ||
+    if (value("--targets=", targetFile) || value("--report=", reportFile) || value("--returns=", returnsFile) || value("--solve=", solveFile) ||
         value("--program=", programFile) || value("--profile=", profileFile) || value("--count=", countFile) || value("--triple=", triple)) continue;
     if (argument.consume_front("--no-return=")) program.noReturn.insert(number(argument, "address"));
     else if (argument.consume_front("--unread=")) unread.insert(number(argument, "address"));
@@ -738,12 +849,40 @@ int main(int argc, char **argv) {
   }
   registers::Separation separation(context);
   for (auto &function : *module) if (!function.isDeclaration()) separation.run(function, isLifted(function));
-  if (verifyModule(*module, &errs())) return 1;
   outs() << "Calls: " << calls.direct << " direct, " << calls.leaf << " to leaves, " << calls.indirect << " indirect, "
          << calls.jumps << " jumps, " << tails << " leaf tails inlined; State stores: "
          << stores.removed << " of " << stores.stores << " removed\n";
   if (!countFile.empty()) countBlocks(*module, countFile);
   else if (!profileFile.empty()) applyProfile(*module, profileFile);
+  if (!imports.empty() && (!countFile.empty() || recordTargets)) fail("cannot import while measuring");
+  if (countFile.empty() && !recordTargets) {
+    // Keep block numbering stable for the profile. Temporary copies of
+    // imported leaves must never supply the linker with a second entry.
+    SmallVector<Function *, 64> leaves;
+    for (auto &function : *module)
+      if (isLifted(function) && program.of(registers::entryOf(&function)).leaf) leaves.push_back(&function);
+    Analyses analyses;
+    size_t converted = 0, imported = 0;
+    for (auto *leaf : leaves) {
+      const auto pc = registers::entryOf(leaf);
+      const bool foreign = imports.erase(pc);
+      bool normal = false;
+      if (native_leaves::convert(*leaf, analyses.functions, normal)) {
+        if (normal) calls.normalLeaves.insert(pc);
+        ++converted;
+        if (foreign) {
+          ++imported;
+          leaf->setLinkage(GlobalValue::AvailableExternallyLinkage);
+        }
+      } else if (foreign) leaf->deleteBody();
+    }
+    if (!imports.empty()) fail("missing or non-leaf import " + utohexstr(*imports.begin()));
+    outs() << "Native: " << converted << " leaves, " << imported << " imported\n";
+  }
+  calls.specialize(program, targetFile, recordTargets);
+  outs() << "Predicted: " << calls.predictedCalls << " calls, " << calls.predictedJumps << " jumps, "
+         << calls.frameless << " frameless\n";
+  if (verifyModule(*module, &errs())) return 1;
   compile(*module, triple, files[1]);
   return 0;
 }

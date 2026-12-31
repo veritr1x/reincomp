@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {inflateSync} from "node:zlib";
 import {fileSHA256, POLL_FLAGS, ShardCache} from "./compile.mjs";
+import {unityVectorTrace} from "./tools.mjs";
 
 export const TUNE_POLL_FLAGS = [...POLL_FLAGS, "--inline-stores"];
 
@@ -24,6 +25,40 @@ const KNOWN = {
 const sha256 = text => crypto.createHash("sha256").update(text).digest("hex");
 const hex = pc => pc.toString(16);
 const profileFile = region => path.join(import.meta.dirname, "block-profile-" + region + ".json");
+const targetsFile = region => path.join(import.meta.dirname, "target-profile-" + region + ".json");
+
+// registers::Program is a sorted array of little-endian Use records.
+// Re-lift a bounded number of hot, externally defined leaves alongside the
+// caller. The canonical definition and all hookable entry points stay put.
+export function leafImports(program, profile, separate) {
+  const weights = new Map();
+  if (program.length % 32) throw Error("Invalid register summary");
+  for (let i = 0; i < program.length; i += 32) {
+    const pc = program.readUInt32LE(i);
+    if (program.readUInt32LE(i + 4) && profile.has(pc) && !separate.has(pc) && pc !== unityVectorTrace)
+      weights.set(pc, profile.get(pc).reduce((a, b) => a + b, 0));
+  }
+  return (targets, address, predicted = []) => {
+    const externs = new Set([...targets.matchAll(/^extern ([a-f0-9]+)$/gm)].map(m => parseInt(m[1], 16)));
+    for (const pc of predicted) externs.add(pc);
+    for (const m of targets.matchAll(/^defined ([a-f0-9]+)$/gm)) externs.delete(parseInt(m[1], 16));
+    return [...externs].filter(pc => weights.has(pc) && pc >= address && pc - address < 0x10000000)
+      .sort((a, b) => weights.get(b) - weights.get(a) || a - b).slice(0, 16);
+  };
+}
+
+export function targetHints(rows, separate) {
+  const hints = new Map();
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 3 ||
+        !row.every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)) throw Error("Invalid target profile");
+    const [source, index, target] = row;
+    if (separate.has(source) || separate.has(target)) continue;
+    if (!hints.has(source)) hints.set(source, []);
+    hints.get(source).push(row);
+  }
+  return hints;
+}
 
 export function canTune(tools, region, countBlocks) {
   return tools.hasTuner && region in KNOWN && (!!countBlocks || fs.existsSync(profileFile(region)));
@@ -147,11 +182,17 @@ async function programSummary({tools, cache, shards, semanticsDir, workers, scra
 // versions of them never run. With countBlocks, a folder, everything counts
 // how often its blocks run instead, and the folder gets a list of each
 // object's counters for block-profile.py.
-export async function tuneShards({tools, cache, shards, animation = [], semanticsDir, workers, scratch, region, log, countBlocks}) {
+export async function tuneShards({tools, cache, shards, animation = [], semanticsDir, workers, scratch, region, log, countBlocks, recordTargets}) {
   const program = await programSummary({tools, cache, shards, semanticsDir, workers, scratch, region, log});
   const profile = countBlocks ? null : decodeProfile(JSON.parse(await fs.promises.readFile(profileFile(region), "utf8")));
   const summary = profile && summarize(profile);
+  const separate = new Set(animation), chosen = [];
+  const predictions = profile && !recordTargets && fs.existsSync(targetsFile(region))
+    ? await fs.promises.readFile(targetsFile(region), "utf8") : "[]";
+  const hints = targetHints(JSON.parse(predictions), separate);
+  const imports = profile && !recordTargets && leafImports(await fs.promises.readFile(program), profile, separate);
   const parts = [await fileSHA256(tools.program("tune")), await fileSHA256(program), ...TUNE_POLL_FLAGS,
+    recordTargets ? "record targets" : "native leaves v1", sha256(predictions), sha256(animation.join(",")),
     profile ? await fileSHA256(profileFile(region)) + "\n" + summary.text + summary.hot.size : "counting blocks"];
   const tuned = new ShardCache(path.join(cache.dir, (countBlocks ? "counting-" : "tuned-") + sha256(parts.join("\n"))));
   tuned.revisions = cache.revisions;
@@ -159,7 +200,6 @@ export async function tuneShards({tools, cache, shards, animation = [], semantic
     const blocks = profile.get(pc);
     return ["block", "sub_" + hex(pc) + suffix, summary.hot.has(pc) ? 1 : 0, blocks.length, ...blocks].join(" ") + "\n";
   }).join("");
-  const separate = new Set(animation), chosen = [];
   for (const shard of shards) {
     const {targets} = await cache.get(shard.key);
     const measured = profile && [...targets.matchAll(/^defined ([a-f0-9]+)$/gm)].map(m => parseInt(m[1], 16)).filter(pc => profile.has(pc) && !separate.has(pc));
@@ -167,23 +207,51 @@ export async function tuneShards({tools, cache, shards, animation = [], semantic
   }
   log((countBlocks ? "Adding block counters to " : "Tuning ") + chosen.length + " shards for speed…");
   let done = 0, changed = 0;
-  // Returns how many functions are no longer the measured ones.
-  const compile = async (options, input, output, work) =>
-    Number(/(\d+) no longer fit/.exec(await tools.tune(["--program=" + program, options, input, output], work))?.[1] ?? 0);
+  const totals = {native:0, imported:0, calls:0, jumps:0, frameless:0, deferred:0};
+  const compile = async (options, input, output, work, extra = []) => {
+    const report = await tools.tune(["--program=" + program, options, ...extra, input, output], work);
+    const branches = /Predicted: (\d+) calls, (\d+) jumps, (\d+) frameless/.exec(report);
+    const leaves = /Native: (\d+) leaves, (\d+) imported/.exec(report);
+    if (branches) {
+      totals.calls += Number(branches[1]);
+      totals.jumps += Number(branches[2]);
+      totals.frameless += Number(branches[3]);
+    }
+    totals.deferred += Number(/Deferred: (\d+) State writes/.exec(report)?.[1] ?? 0);
+    if (leaves) { totals.native += Number(leaves[1]); totals.imported += Number(leaves[2]); }
+    return Number(/(\d+) no longer fit/.exec(report)?.[1] ?? 0);
+  };
   const warn = functions => functions && log(functions + " functions differ from the measured ones and were compiled without counts: see block-profile.py");
   await each(chosen, workers, async ({shard, targets, measured}) => {
     if (!await tuned.get(shard.key, true)) await withShard(shard, semanticsDir, scratch, async job => {
       const lifted = path.join(job.work, "lifted.bc"), instrumented = path.join(job.work, "instrumented.ll");
       const object = path.join(job.work, "shard.o"), measurements = path.join(job.work, "profile");
+      const extra = [];
+      if (recordTargets) extra.push("--record-targets");
+      const edges = hints.size ? shard.entries.flatMap(pc => hints.get(pc) ?? []) : [];
+      if (edges.length) {
+        const file = path.join(job.work, "targets");
+        await fs.promises.writeFile(file, edges.map(row => row.join(" ") + "\n").join(""));
+        extra.push("--targets=" + file);
+      }
+      const leaves = imports && imports(targets, shard.address, edges.map(row => row[2]));
+      if (leaves?.length) {
+        await fs.promises.appendFile(job.entries, leaves.map(pc => "0x" + hex(pc) + "\n").join(""));
+        extra.push("--import-leaves=" + leaves.map(hex).join(","));
+      }
       await tools.lift(job, lifted);
       await tools.poll(job, lifted, instrumented);
       if (profile) await fs.promises.writeFile(measurements, counts(measured));
-      changed += await compile(profile ? "--profile=" + measurements : "--count=" + path.join(tuned.dir, shard.key + ".blocks"), instrumented, object, job.work);
+      changed += await compile(profile ? "--profile=" + measurements : "--count=" + path.join(tuned.dir, shard.key + ".blocks"), instrumented, object, job.work, extra);
       await tuned.put(shard.key, object, targets);
     });
     if (++done % 100 === 0 || done === chosen.length) log("tuned · " + done + " / " + chosen.length);
   });
   log((countBlocks ? "Counting" : "Tuned") + " shards: " + tuned.reused + " reused, " + tuned.compiled + " compiled");
+  if (tuned.compiled && imports)
+    log("New objects: " + totals.native + " native leaves (" + totals.imported + " imported), " +
+      totals.calls + " guarded calls (" + totals.frameless + " frameless), " + totals.jumps +
+      " guarded jumps, " + totals.deferred + " deferred State writes");
   warn(changed);
   if (countBlocks) {
     await fs.promises.mkdir(countBlocks, {recursive:true});

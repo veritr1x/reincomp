@@ -13,6 +13,8 @@
 // byte that differs. --linker wasm links with the kit's GNU ld in Node.
 // --count-blocks DIR builds a slow player that counts how often each block of
 // the game's code runs, for recompiler/native/block-profile.py.
+// --record-targets OBJECT links the optional Windows training helper, to
+// measure indirect call destinations for recompiler/native/target-profile.py.
 import fs from "node:fs";
 import path from "node:path";
 import {compileWindows} from "../recompiler/native/compile.mjs";
@@ -28,10 +30,12 @@ function options(argv) {
     else if (flag === "--linker" && ["native", "wasm"].includes(value)) a.linker = value;
     else if (flag === "--check" && /^\d+$/.test(value || "")) a.check = Number(value);
     else if (flag === "--count-blocks" && value && digest === "new") a.countBlocks = path.resolve(value);
+    else if (flag === "--record-targets" && value && digest === "new") a.recordTargets = path.resolve(value);
     else throw Error("Unknown option " + flag);
   }
   if (!site || !apk || !master || !out || !tools || !Number.isInteger(a.jobs) || a.jobs < 1 ||
       !(digest === "new" || /^[a-f0-9]{64}$/.test(digest || ""))) throw Error("Invalid build arguments");
+  if (a.countBlocks && a.recordTargets) throw Error("Measure blocks and indirect targets in separate builds");
   return a;
 }
 
@@ -45,7 +49,8 @@ async function main() {
   const partial = path.join(work, "player.partial");
   await fs.promises.rm(partial, {force:true});
   const result = await compileWindows({kit:path.join(a.site, portableKit(a.site, a.apk)), apk:a.apk, master:a.master, output:partial,
-    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check, shards:a.shards, countBlocks:a.countBlocks});
+    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check, shards:a.shards, countBlocks:a.countBlocks,
+    recordTargets:a.recordTargets});
   if (a.digest !== "new" && result !== a.digest)
     throw Error("Source-built EXE differs from the release. SHA-256 " + result + ". Candidate retained at " + partial);
   try {

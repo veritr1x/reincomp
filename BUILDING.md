@@ -249,15 +249,32 @@ and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
 `tune.mjs` when it runs. For a short leaf with a single direct tail call
 in the same shard, `tune` can inline the body and forward register values
 without writing them to State. The leaf keeps its public entry point.
+
+For small straight-line leaves, `native-leaves.h` derives parameters and
+return values from the actual register loads and stores. The adapter at
+the public entry handles State. The internal function uses LLVM values
+and an ordinary native stack. The tuner can lift up to 16 frequently used
+leaves from the same library into a caller's shard for inlining. The
+original shard still owns each symbol. After inlining, a store needed by
+only one branch can move onto that branch when the other overwrites it.
+
+Indirect call and jump predictions come from `target-profile-global.json`.
+Each record contains the caller PC, the zero-based indirect edge number
+in that trace and a predicted guest PC. The fast path checks the actual
+target and override filter. A predicted call can skip the guest call
+frame only when the leaf returns through the unmodified link register
+and the expected return PC and stack match. Other targets, overrides
+and unusual transfers retain the normal runtime paths.
+
 The optimizer needs to know how the whole game uses the registers
-(one pass over all shards) and how often each block of code runs
+(two passes over all shards) and how often each block of code runs
 (`recompiler/native/block-profile-global.json`: addresses and counts, no
 code). Both results stay in the shard cache, so a later build only links
 them. The first compile stays as it is: the browser build, `--check` and
 compiling on first launch use nothing else. The log says when a build is not tuned. That happens
 when the tools have no `tune` or the game has no profile; the Japanese edition has none.
 
-After a change to `tune.cpp` or `registers.h`, run its tests on Linux with
+After a change to `tune.cpp`, `registers.h` or `native-leaves.h`, run its tests on Linux with
 the tools and the LLVM they were built with. The second command compares
 shards of a real build by running each function from the same random states.
 Keep the original shard filenames so the comparison uses the release's
@@ -273,6 +290,29 @@ blocks that the profile counts. `tune` then compiles that function without
 counts and the build goes on. To measure again, build a player that counts
 with `build/portable_native.mjs ... new --count-blocks BLOCKS` and follow
 `recompiler/native/block-profile.py`.
+
+#### Measuring indirect targets on Windows
+
+Build the optional training object with MinGW-w64 and pass it to the
+native portable builder with the digest set to `new`.
+
+```sh
+x86_64-w64-mingw32-g++ -O2 -std=c++20 -fno-exceptions -fno-rtti -c recompiler/native/record-targets.cpp -o record-targets.o
+node build/portable_native.mjs SITE APK MASTER OUT TOOLS JOBS new --record-targets record-targets.o
+```
+
+Set `REINCOMP_TARGET_COUNTS` to a new absolute file path for each run
+of that player. Visit the scenes to measure and close the player. Combine
+the resulting histograms with the command below. The generator keeps
+targets seen at least 1,000 times and taken at least 90% of the time.
+
+```sh
+python3 recompiler/native/target-profile.py recompiler/native/target-profile-global.json RUN1.bin RUN2.bin
+```
+
+Rebuild without `--record-targets` before measuring FPS. Only the training
+build links the recorder. The tuned object cache distinguishes training
+builds and includes the prediction data in its key.
 
 ### Game code for Windows on ARM (experimental)
 

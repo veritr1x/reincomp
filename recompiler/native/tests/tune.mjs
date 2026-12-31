@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {ShardCache} from "../compile.mjs";
-import {canTune, decodeProfile, summarize, tuneShards} from "../tune.mjs";
+import {canTune, decodeProfile, leafImports, summarize, targetHints, tuneShards} from "../tune.mjs";
 
 const native = path.resolve(import.meta.dirname, "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "native-tune-"));
@@ -59,6 +59,22 @@ try {
   assert.ok(small.text.endsWith("\ncutoff 999999 5 5\n"));
   assert.deepEqual([...small.hot], [16, 32]);
 
+  const records = Buffer.alloc(32 * 6), weights = new Map();
+  const pcs = [0x70001000, 0x70001200, 0x70001500, 0x70001600, 0x70001700, 0x80000000];
+  for (const [i, pc] of pcs.entries()) {
+    records.writeUInt32LE(pc, i * 32);
+    records.writeUInt32LE(i === 2 ? 0 : 1, i * 32 + 4);
+    weights.set(pc, [10 + i]);
+  }
+  const take = leafImports(records, weights, new Set([pcs[3]]));
+  const references = pcs.map((pc, i) => (i === 0 ? "defined " : "extern ") + pc.toString(16)).join("\n");
+  assert.deepEqual(take(references, 0x70000000), [pcs[4], pcs[1]]);
+  assert.deepEqual(take(references, 0x80000000), [pcs[5]]);
+  const hints = targetHints([[1, 0, 2], [1, 1, 3], [1, 2, 4], [4, 0, 3]], new Set([4]));
+  assert.deepEqual([...hints], [[1, [[1, 0, 2], [1, 1, 3]]]]);
+  assert.deepEqual(take("defined 70001000\n", 0x70000000, [pcs[0], pcs[1]]), [pcs[1]]);
+  assert.throws(() => targetHints([[1, -1, 2]], new Set()), /Invalid target profile/);
+
   // The profile in the repository.
   assert.ok(canTune({hasTuner:true}, "global") && !canTune({hasTuner:false}, "global"));
   const global = decodeProfile(JSON.parse(fs.readFileSync(path.join(native, "block-profile-global.json"), "utf8")));
@@ -91,18 +107,22 @@ try {
         // Every report is there, and in the second round every shard's returns too.
         const kinds = fs.readdirSync(paths[0]).map(name => path.extname(name)).filter(e => e !== ".bc");
         seen.push("solve " + kinds.length);
-        fs.writeFileSync(options.solve, "program " + kinds.length);
+        fs.writeFileSync(options.solve, ("program " + kinds.length).padEnd(32));
         return "solved";
       }
       if (options.report || options.returns) {
-        if (options.returns) assert.equal(fs.readFileSync(options.program, "utf8"), "program 4");
+        if (options.returns) assert.equal(fs.readFileSync(options.program, "utf8").trim(), "program 4");
         assert.ok(options["no-return"]);
         fs.writeFileSync(options.report ?? options.returns, "f");
         return "";
       }
       if (fails) throw Error("no such block");
-      assert.equal(fs.readFileSync(options.program, "utf8"), "program 8");
+      assert.equal(fs.readFileSync(options.program, "utf8").trim(), "program 8");
       const entry = fs.readFileSync(paths[0], "utf8").trim().replace(/^0x/, "");
+      if (args.includes("--record-targets")) {
+        assert.ok(!options.targets && !options.count && !options["import-leaves"]);
+        seen.push("record " + entry);
+      }
       if (options.count) fs.writeFileSync(options.count, "sub_" + entry + " 1\n");
       else {
         const text = fs.readFileSync(options.profile, "utf8");
@@ -136,6 +156,12 @@ try {
   assert.equal((await first.get("unity-00002")).targets, (await cache.get("unity-00002")).targets);
   assert.equal(logged.filter(line => line.startsWith("2 functions differ from the measured ones")).length, 1);
   // Nothing twice, and nothing old for another tuner.
+  await tune();
+  assert.deepEqual(seen, []);
+  // A training build must neither use nor replace the release objects.
+  const recording = await tune({recordTargets:"record-targets.o"});
+  assert.notEqual(recording.dir, first.dir);
+  assert.deepEqual(seen.filter(s => s.startsWith("record ")).sort(), [hot, mild].map(pc => "record " + pc.toString(16)).sort());
   await tune();
   assert.deepEqual(seen, []);
   fs.writeFileSync(file("tune"), "another tuner");

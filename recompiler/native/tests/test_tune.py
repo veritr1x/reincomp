@@ -120,6 +120,34 @@ class TuneTest(unittest.TestCase):
         # V16 holds an intermediate value. Its State slot is at 16 + 16 * 16.
         self.assertNotIn('0x110(%', prefix)
 
+    def test_native_import_and_guarded_dispatch(self):
+        # The adapter must be callable across groups. Importing an arithmetic
+        # leaf must not emit a second public definition or bypass overrides.
+        addr = self.address
+        caller = self.lift(40, ['virtual', 'forward', 'repeat_sum', 'sum']).with_suffix('.ll')
+        callee = self.lift(41, ['sum']).with_suffix('.ll')
+        targets = self.work / 'targets'
+        targets.write_text(''.join(f'{addr[name]} 0 {addr["sum"]}\n' for name in ('virtual', 'forward')))
+        first, second = self.work / 'caller.o', self.work / 'callee.o'
+        log = self.run_tool('tune', TRIPLE, f'--program={self.program}', f'--targets={targets}',
+                            f'--import-leaves={addr["sum"]:x}', caller, first)
+        self.assertIn('1 imported', log)
+        self.assertIn('Predicted: 1 calls, 1 jumps, 1 frameless', log)
+        self.assertRegex(log, r'Deferred: [1-9]\d* State writes')
+        self.run_tool('tune', TRIPLE, f'--program={self.program}', callee, second)
+        symbols = self.check.run([self.options.llvm / 'bin/llvm-nm', '--defined-only', first])
+        self.assertNotIn(f'sub_{addr["sum"]:x}', symbols)
+        runner = self.work / 'guarded'
+        self.check.run([self.check.cxx, '-std=c++20', f'-DSUM={addr["sum"]}',
+                        f'-DREPEATED="sub_{addr["repeat_sum"]:x}"', f'-DINDIRECT="sub_{addr["virtual"]:x}"',
+                        f'-DFORWARDING="sub_{addr["forward"]:x}"', HERE / 'guarded-calls.cpp', first, second, '-o', runner])
+        self.check.run([runner])
+        with self.assertRaisesRegex(RuntimeError, 'missing or non-leaf'):
+            self.run_tool('tune', TRIPLE, f'--program={self.program}', f'--import-leaves={addr["virtual"]:x}', caller, first)
+        targets.write_text(f'{addr["virtual"]} 0 5\n')
+        with self.assertRaisesRegex(RuntimeError, 'invalid target profile'):
+            self.run_tool('tune', TRIPLE, f'--program={self.program}', f'--targets={targets}', caller, first)
+
     def test_the_summary_knows_leaves_and_bent_conventions(self):
         for name in ('sum', 'largest', 'touch', 'outlined', 'make_pair', 'variadic'):
             self.assertEqual(self.use(name)[0], 1, name)
