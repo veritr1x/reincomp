@@ -117,6 +117,11 @@ struct TestThreads {
     }
 };
 static TestThreads vm, *threads = &vm;
+namespace recomp {
+using Entry = Memory *(*)(State &, addr_t, Memory *);
+static std::map<addr_t, Entry> entries;
+static void AddGuestDirectEntry(addr_t pc, Entry entry) { assert(entries.emplace(pc, entry).second); }
+}
 #include "../battle-entry.h"
 
 namespace battle_entry {
@@ -196,6 +201,10 @@ int main() {
     using namespace battle_cleanup;
     using namespace battle_entry;
     using field_metadata::prepared;
+    // Both desktop players take these from here.
+    battle_entry::install();
+    assert(recomp::entries.size() == 9 && recomp::entries.at(GAME_PC(83a05030)) == activate &&
+           recomp::entries.at(GAME_PC(83a04d3c)) == lateUpdate);
     // Values from each 3.7.1 player. Keep the expectations independent of
     // MetadataIndex::index so selecting the wrong column fails the test.
 #ifdef REINCOMP_JP

@@ -29,22 +29,7 @@ void RealTimeBattleHud(const bunker::battle::Display *,bunker::battle::MotionSam
 
 namespace linux_events {
 namespace {
-const std::atomic<uint64_t> *mainThread=nullptr;
-LinuxGameCall call;
-LinuxGameSymbol symbol;
-
-struct { operator uint64_t() const { return mainThread?mainThread->load(std::memory_order_relaxed):0; } } owner;
-uint64_t GetCurrentThreadId() { return uint64_t(gettid()); }
-uint64_t GetTickCount64() {
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC,&now);
-    return uint64_t(now.tv_sec)*1000+uint64_t(now.tv_nsec)/1000000;
-}
-struct Threads { uint64_t Run(addr_t pc,const std::vector<addr_t> &args={}) const { return call(pc,args); } } threadsValue;
-const Threads *threads=&threadsValue;
-struct Modules { addr_t Symbol(addr_t,const char *name) const { return symbol(name); } } modulesValue;
-const Modules *modules=&modulesValue;
-constexpr addr_t handle=0;
+#include "windows_names.inc"
 
 // As the Windows player's BunkerShowRoulette: Bunker's roulette_ads.c plays the
 // video's reward and close events (there is no ironSource on desktop).
@@ -61,7 +46,7 @@ bool showBunkerRoulette(void *object,void *method) {
 }
 
 void install(LinuxGameCall run,LinuxGameSymbol find,const std::atomic<uint64_t> &unityThread) {
-    call=std::move(run); symbol=std::move(find); mainThread=&unityThread;
+    bindHost(std::move(run),std::move(find),unityThread);
     bunker_events::install();
     real_time_battle::install();
     for (const auto &a:adaptations())

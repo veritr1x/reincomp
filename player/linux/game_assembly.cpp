@@ -39,6 +39,8 @@
 #include "native_gc.h"
 #include "standard_streams.h"
 #include "bunker_events.h"
+#include "battle_flow.h"
+#include "../../host/memory_room.h"
 #include "../native/external-mods.h"
 #include "bunker_pointer.h"
 #include "header_button.h"
@@ -350,7 +352,7 @@ public:
         input.attach(&bunkerView);
         input.filterKeyboard.input=DesktopFilterInput;
         input.onBunkerOpen=releaseBunkerPointer;
-        input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); linux_header::prepare(); };
+        input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); linux_battles::frame(); linux_header::prepare(); };
         // The controller's buttons and keys on battles, menus and dialogs: Bunker's controller code (play_core.cpp).
         input.play.core=linuxPadCore();
         input.onPadFrame=linuxPadFrame;
@@ -358,7 +360,10 @@ public:
         input.play.combat=linuxBattleControls();
         input.freeCam={linuxFreeCamToggle,linuxFreeCamActive,linuxFreeCamInput,linuxFreeCamFollow,linuxFollowPad};
         input.pageCovers=linuxGamePageCovers;
-        liveness.install([this](Callback callback){ return bind(std::move(callback)); });
+        static Assembly *self;
+        self=this;
+        liveness.install([this](Callback callback){ return bind(std::move(callback)); },
+                         [](uint64_t pc,uint64_t a,uint64_t b,uint64_t c,uint64_t d){ return self->run(pc,{a,b,c,d}); });
         static const char *const names[] = {
 #include "engine-names.inc"
         };
@@ -377,7 +382,6 @@ public:
             if (!fn) fail("Unity logging callback is unregistered");
             fn(reinterpret_cast<const char *>(s.gpr.x0.qword));
         });
-        linux_gc::jumps = &jumps;
         jumps.Install(runtime);
         master_table_queries::install();
         recomp::AddGuestDirectEntry(reflection_lookup::findBucket,reflection_lookup::find);
@@ -423,6 +427,8 @@ public:
         // The Windows player's story and menu adaptations (native/bunker-events.h).
         linux_events::install([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
                               [this](const char *name){return modules.Symbol(il2cppHandle,name);},linux_ui::mainThread);
+        linux_battles::install([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
+                               [this](const char *name){return modules.Symbol(il2cppHandle,name);},linux_ui::mainThread);
         library_stories::install();
         external_mods::install(runtime,
             [this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
@@ -433,8 +439,9 @@ public:
         });
         modules.Install(runtime);
         libc.SetErrorSink([](int err){linux_files::guestErrno=err;});
-        if (desktop_pacing::deck())
-            libc.SetEnvironment(load_gc::environment(true,linuxLaunchFps()));
+        const auto memory=memory_room::read();
+        libc.SetEnvironment(load_gc::environment(desktop_pacing::deck(),linuxLaunchFps(),
+            load_gc::roomForBattleHeap(memory.total,memory.available,memory.available)));
         logging.SetErrorSink([](int err){linux_files::guestErrno=err;});
         // fprintf and vfprintf to __sF's stdout and stderr.
         logging.SetStream([base=uintptr_t(standardStreams.data())](addr_t stream,std::string_view text)->uint64_t {
@@ -649,10 +656,11 @@ public:
             return liveness.begin(args,[&](const Args &mapped){ return run(pc,mapped); });
         if (pc == il2cpp_unity_liveness_calculation_from_root || pc == il2cpp_unity_liveness_calculation_from_statics ||
             pc == il2cpp_unity_liveness_calculation_end) {
-            auto state=pc == il2cpp_unity_liveness_calculation_from_root ? args[1] : args[0];
-            const bool ending=pc==il2cpp_unity_liveness_calculation_end;
-            auto result=liveness.visit(state,ending,[&]{return run(pc,args);});
-            if (ending) load_gc::policy.finishedWalk();
+            using Step=LinuxLiveness::Step;
+            const auto step=pc==il2cpp_unity_liveness_calculation_from_root ? Step::Root :
+                            pc==il2cpp_unity_liveness_calculation_from_statics ? Step::Statics : Step::End;
+            auto result=liveness.visit(step==Step::Root ? args[1] : args[0],step,args[0],[&]{return run(pc,args);});
+            if (step==Step::End) load_gc::policy.finishedWalk();
             return result;
         }
         if (pc == il2cpp_resolve_icall) {

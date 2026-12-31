@@ -1,8 +1,10 @@
 // shader-build.h with a made-up OpenGL driver, for test_shader_build.py:
-//   shader-build LIBRARY CALLS [MISSING [VENDOR]]
+//   shader-build LIBRARY CALLS [MISSING [draw | store]]
 // It writes each program that reaches the driver to CALLS and lacks the
 // function MISSING. A vertex shader with "refuse" does not link, and one with
-// "slow" takes 20 ms.
+// "slow" takes 20 ms. "draw" first draws every program as prepareBinaries
+// (shader-build-windows.h) does the battle programs, and "store" keeps the
+// programs itself, where every fifth one already is.
 #include "../shader-build.h"
 #include <cassert>
 #include <map>
@@ -18,7 +20,6 @@ std::FILE *calls;
 std::map<GLuint, std::string> shaders;
 std::map<GLuint, Program> programs;
 GLuint last = 0;
-const char *vendor = "Vendor";
 
 GLuint APIENTRY createShader(GLenum type) { shaders[++last] = type == GL_VERTEX_SHADER ? "V:" : "F:"; return last; }
 void APIENTRY shaderSource(GLuint id, GLsizei count, const GLchar *const *texts, const GLint *lengths) {
@@ -52,7 +53,7 @@ void APIENTRY deleteProgram(GLuint id) {
     programs.erase(id);
 }
 const GLubyte *APIENTRY getString(GLenum what) {
-    return reinterpret_cast<const GLubyte *>(what == GL_VENDOR ? vendor : what == GL_RENDERER ? "Card" : what == GL_VERSION ? "4.5" : nullptr);
+    return reinterpret_cast<const GLubyte *>(what == GL_VENDOR ? "Vendor" : what == GL_RENDERER ? "Card" : what == GL_VERSION ? "4.5" : nullptr);
 }
 void APIENTRY finish() { std::fprintf(calls, "finish, %zu left\n", programs.size()); }
 void APIENTRY maxThreads(GLuint count) { std::fprintf(calls, "threads %x\n", count); }
@@ -154,7 +155,7 @@ GLenum APIENTRY error() { return GL_NO_ERROR; }
 
 int main(int count, char **args) {
     if (count < 3 || !(calls = std::fopen(args[2], "wb"))) return 9;
-    if (count > 4) vendor = args[4];
+    const std::string mode = count > 4 ? args[4] : "";
     std::setvbuf(calls, nullptr, _IONBF, 0);
     const std::map<std::string, void *> functions = {
 #define HAS(name, function) {name, reinterpret_cast<void *>(function)}
@@ -179,5 +180,22 @@ int main(int count, char **args) {
     return shader_build::run(std::fopen(args[1], "rb"), [&](const char *name) -> void * {
         const auto function = functions.find(name);
         return function == functions.end() || (count > 3 && function->first == args[3]) ? nullptr : function->second;
+    }, [&](const shader_build::Library &, const shader_build::Functions &, auto, const std::string &driver) {
+        shader_build::Store store;
+        if (mode != "store") return store;
+        assert(driver == "Vendor | Card | 4.5");
+        store.line = "new\n";
+        store.has = [](size_t index) { return index % 5 == 0; };
+        store.keep = [](size_t index, GLuint program) {
+            assert(programs.at(program).linked);
+            std::fprintf(calls, "kept %zu\n", index);
+        };
+        return store;
+    }, [&](const shader_build::Library &library, const shader_build::Functions &gl, auto get) {
+        shader_build::FirstDraw draws{};
+        if (mode != "draw" || !draws.prepare(get)) return;
+        shader_build::Builder builder{library, gl, {}, &draws};
+        for (size_t i = 0; i < library.programs.size(); ++i) builder.add(i);
+        builder.finish();
     });
 }

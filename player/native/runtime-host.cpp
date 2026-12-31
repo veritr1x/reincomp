@@ -360,16 +360,8 @@ extern "C" void __real__ZN6recomp21PublishGuestOverridesEv();
 extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     liveness_walk::installTestVisitors();
     battle_cleanup::install();
-    recomp::AddGuestDirectEntry(GAME_PC(83a05030),battle_entry::activate);
-    recomp::AddGuestDirectEntry(GAME_PC(83a0523c),battle_entry::activateConductor);
-    recomp::AddGuestDirectEntry(GAME_PC(83a04b64),battle_entry::update);
-    recomp::AddGuestDirectEntry(GAME_PC(83a04d3c),battle_entry::lateUpdate);
+    battle_entry::install();
     battle_results::install();
-    recomp::AddGuestDirectEntry(GAME_PC(830ccdc0),battle_entry::beginSound);
-    recomp::AddGuestDirectEntry(GAME_PC(82c04ff8),battle_entry::setupTimelines);
-    recomp::AddGuestDirectEntry(GAME_PC(82eeceec),battle_entry::registerOne);
-    recomp::AddGuestDirectEntry(GAME_PC(83249080),battle_entry::registerComponents);
-    recomp::AddGuestDirectEntry(GAME_PC(833cd744),battle_entry::requestMover);
     real_time_battle::install();
     recomp::AddGuestDirectEntry(GAME_PC(84d7fd7c),summonCameraEulerAngles);
     if(std::getenv("REINCOMP_TRACE_GAME_PAGES")){
@@ -487,7 +479,6 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
             if(p.pc==GAME_PC(8306e628)){
                 loadingOut=0;
                 if(GetCurrentThreadId()==owner){
-                    battle_programs::install();
                     field_load_queue::loading=true;
                     field_metadata::begin();
                 }
@@ -804,6 +795,7 @@ extern "C" __declspec(dllexport) uint64_t InvokeOriginal(const char *name, const
     adapt("il2cpp_register_log_callback",logCallback,logMarker);
     if(!std::strcmp(name,"il2cpp_unity_liveness_calculation_begin")){
         if(count!=6)boundary("liveness begin argument count");
+        liveness_walk::prepare();
         args[2]=livenessMarker(args[2],true);
         args[4]=livenessMarker(args[4],false);
         args[5]=livenessMarker(args[5],false);
@@ -888,7 +880,10 @@ extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
     if(GetCurrentThreadId()==owner)field_load_queue::prepareTicks=0;
     download_menu::poll();
-    if(GetCurrentThreadId()==owner && field_load_queue::loading) battle_programs::prepareNext();
+    if(GetCurrentThreadId()==owner){
+        battle_programs::install();
+        if(field_load_queue::loading) battle_programs::prepareNext();
+    }
     battle_cleanup::prepareMetadata();
     battle_entry::prepareNext();
     if(!target)return 0; // The game's own frame rate still services menu completion.

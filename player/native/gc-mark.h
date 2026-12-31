@@ -5,7 +5,17 @@
 #include <atomic>
 #include <cstdint>
 #include <emmintrin.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <linux/futex.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 // The collector stops the game and then follows every reference from one thread, which mostly waits for memory.
 // This does the same work (GC_mark_from) with several threads. Headers, mark bits, counts and the lists of false
@@ -21,13 +31,56 @@ constexpr u64 capacity = 8u << 20, step = 1u << 16; // entries a stack can hold,
 constexpr int most = 5;                             // threads
 template<class T> inline T &at(u64 address) { return *reinterpret_cast<T *>(address); }
 
+// What the system gives: memory, threads, and a way to wake one.
+#ifdef _WIN32
+inline void *reserve(size_t bytes) { return VirtualAlloc(nullptr, bytes, MEM_RESERVE, PAGE_NOACCESS); }
+inline bool commit(void *from, size_t bytes) { return VirtualAlloc(from, bytes, MEM_COMMIT, PAGE_READWRITE); }
+inline void yield() { SwitchToThread(); }
+inline int processors() { SYSTEM_INFO system; GetSystemInfo(&system); return int(system.dwNumberOfProcessors); }
+struct Bell {
+    HANDLE event = nullptr;
+    bool make() { return event = CreateEventW(nullptr, FALSE, FALSE, nullptr); }
+    void ring() { SetEvent(event); }
+    void wait() { WaitForSingleObject(event, INFINITE); }
+};
+template<void (*Body)(void *)> inline bool start(void *with) {
+    const HANDLE thread = CreateThread(nullptr, 1u << 18, [](void *to) -> DWORD { Body(to); return 0; }, with, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    return thread && CloseHandle(thread);
+}
+#else
+inline void *reserve(size_t bytes) {
+    void *memory = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return memory == MAP_FAILED ? nullptr : memory;
+}
+inline bool commit(void *, size_t) { return true; }
+inline void yield() { sched_yield(); }
+inline int processors() { return int(sysconf(_SC_NPROCESSORS_ONLN)); }
+struct Bell {
+    std::atomic<int> rung{0};
+    bool make() { return true; }
+    void ring() { rung.store(1, std::memory_order_release); syscall(SYS_futex, &rung, FUTEX_WAKE_PRIVATE, 1, nullptr, nullptr, 0); }
+    void wait() { while (!rung.exchange(0, std::memory_order_acquire)) syscall(SYS_futex, &rung, FUTEX_WAIT_PRIVATE, 0, nullptr, nullptr, 0); }
+};
+template<void (*Body)(void *)> inline bool start(void *with) {
+    // Signals are for the game's threads, which these are not.
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &before);
+    pthread_t thread;
+    const bool ok = !pthread_create(&thread, nullptr, [](void *to) -> void * { Body(to); return nullptr; }, with);
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    if (ok) { pthread_setname_np(thread, "gc mark"); pthread_detach(thread); }
+    return ok;
+}
+#endif
+
 // Entries [low, top): the owner works at the top, others are given the oldest ones.
 struct Stack {
     Entry *entry = nullptr;
     size_t low = 0, top = 0, ready = 0;
-    bool reserve() { return entry || (entry = static_cast<Entry *>(VirtualAlloc(nullptr, capacity * sizeof(Entry), MEM_RESERVE, PAGE_NOACCESS))); }
+    bool reserve() { return entry || (entry = static_cast<Entry *>(gc_mark::reserve(capacity * sizeof(Entry)))); }
     bool grow() {
-        if (ready >= capacity || !VirtualAlloc(entry + ready, step * sizeof(Entry), MEM_COMMIT, PAGE_READWRITE)) return false;
+        if (ready >= capacity || !commit(entry + ready, step * sizeof(Entry))) return false;
         ready += step;
         return true;
     }
@@ -44,7 +97,7 @@ struct alignas(128) Worker {
     unsigned seenTurn = 0, soonTurn = 0;
     u64 key = ~u64(0), index = 0; // the last piece of the block index used
     u64 objects = 0;              // marked so far
-    HANDLE wake = nullptr;
+    Bell wake;
 };
 inline Worker workers[most];
 inline Stack shared, later; // work anyone can take; objects only the game's own procedures understand
@@ -62,7 +115,7 @@ inline u64 least, span, nils, oldNormal, newNormal, oldStack, newStack;
 inline bool interior;
 
 struct Hold {
-    Hold() { for (unsigned spins = 0; busy.test_and_set(std::memory_order_acquire);) if (++spins < 1000) _mm_pause(); else SwitchToThread(); }
+    Hold() { for (unsigned spins = 0; busy.test_and_set(std::memory_order_acquire);) if (++spins < 1000) _mm_pause(); else yield(); }
     ~Hold() { busy.clear(std::memory_order_release); }
 };
 inline void near_(u64 p) { _mm_prefetch(reinterpret_cast<const char *>(p), _MM_HINT_T0); }
@@ -207,7 +260,7 @@ inline void scan(Worker &w, Entry e) {
             if (!resting) { resting = true; idle.fetch_add(1, std::memory_order_relaxed); }
             if (idle.load(std::memory_order_relaxed) == inside.load(std::memory_order_relaxed)) { done.store(true, std::memory_order_relaxed); return false; }
         }
-        if (spins < 4000) _mm_pause(); else SwitchToThread();
+        if (spins < 4000) _mm_pause(); else yield();
     }
 }
 // Until its own stack is empty, or for a number of objects.
@@ -253,9 +306,9 @@ inline void help(Worker &w) {
     while (take(w)) work(w, ~u64(0) >> 1);
     inside.fetch_sub(1, std::memory_order_release);
 }
-inline DWORD WINAPI helper(void *me) {
+inline void helper(void *me) {
     Worker &w = *static_cast<Worker *>(me);
-    for (;;) { WaitForSingleObject(w.wake, INFINITE); help(w); }
+    for (;;) { w.wake.wait(); help(w); }
 }
 // Follows everything on the game's own stack [base, top] and leaves it empty.
 inline Memory *drain(State &s, Memory *m, u64 base, u64 top) {
@@ -275,9 +328,9 @@ inline Memory *drain(State &s, Memory *m, u64 base, u64 top) {
         // few objects are not worth a wake-up
         if (work(me, count > 1 ? 3000 : ~u64(0) >> 1)) {
             { Hold hold; idle.store(0, std::memory_order_relaxed); inside.store(1, std::memory_order_relaxed); done.store(false, std::memory_order_relaxed); }
-            for (int i = 1; i < count; ++i) SetEvent(workers[i].wake);
+            for (int i = 1; i < count; ++i) workers[i].wake.ring();
             do work(me, ~u64(0) >> 1); while (take(me));
-            while (inside.load(std::memory_order_acquire) != 1) SwitchToThread();
+            while (inside.load(std::memory_order_acquire) != 1) yield();
             idle.store(0, std::memory_order_relaxed);
         }
         if (!later.top) break;
@@ -314,22 +367,14 @@ inline Memory *from(State &s, addr_t, Memory *m) {
 }
 // The threads have to exist before the first collection: none can be created while others are stopped.
 inline void install() {
-    SYSTEM_INFO system;
-    GetSystemInfo(&system);
-    int wanted = int(system.dwNumberOfProcessors) / 2;
+    int wanted = processors() / 2;
     if (wanted > most) wanted = most; // more would only wait for the same memory
     if (wanted < 2 || !shared.reserve() || !later.reserve()) return;
-    if (!(own = static_cast<Entry *>(VirtualAlloc(nullptr, ownBytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)))) return;
+    if (!(own = static_cast<Entry *>(reserve(ownBytes))) || !commit(own, ownBytes)) return;
     for (int i = 0; i < wanted; ++i) {
         Worker &w = workers[i];
         if (!w.todo.reserve() || !w.todo.grow()) break;
-        if (i) {
-            w.wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-            if (!w.wake) break;
-            const HANDLE thread = CreateThread(nullptr, 1u << 18, helper, &w, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-            if (!thread) break;
-            CloseHandle(thread);
-        }
+        if (i && (!w.wake.make() || !start<helper>(&w))) break;
         count = i + 1;
     }
     if (workers[0].todo.ready) recomp::AddGuestDirectEntry(GAME_PC(825adcf4), from);

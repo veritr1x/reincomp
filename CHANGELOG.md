@@ -11,6 +11,21 @@ above the dated sections it holds.
 - Tap attack when **LINK** appears above your fighter to chain the next swing and deal extra stagger. **LINKED** confirms the timing. Dodge warnings take priority.
 - Dodging a damaging hit also avoids poison and other negative effects attached to that impact. Poison already on your fighter keeps ticking.
 
+### Windows
+
+- Loading screens, menus and fights pause for much less time while the game searches its memory for unused files. In the same test fight, each search took 0.05 to 0.1 seconds instead of 0.17 to 0.24.
+
+### Radeon on Windows
+
+- Effects hold up the game far less the first time they appear. **Prepare shaders** gave the game a program from the Radeon driver's cache that still had to compile when it was first drawn. It now builds every effect completely, keeps the results and adds them to the game's own cache. On a built-in Radeon, drawing the 158 programs of a test fight for the first time took 0.35 seconds instead of 4. The first start after this update prepares the shaders once more and uses about 220 MB of disk space.
+
+### Linux and Steam Deck
+
+- Fights and Subjugation waves start with much shorter pauses. The game searches all of its memory for unused files at these moments, and stood still for up to 0.6 seconds each time on a Steam Deck. In the same test fight on a desktop processor, each search now takes 0.06 to 0.16 seconds instead of 0.6 to 0.8.
+- Collecting the game's memory uses several processor cores, as on Windows.
+- Turn-based fights prepare their code, results and memory behind the loading screens, like the Windows player.
+- Fixed a rare hang while the game collected its memory.
+
 ## 1.16.3 (2026-12-30)
 
 ### Memoirs in Global and JP

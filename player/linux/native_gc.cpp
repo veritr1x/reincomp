@@ -1,6 +1,7 @@
 #include "../../game/guest.h"
 #include <signal.h>
 #include "native_gc.h"
+#include "../native/gc-mark.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -195,5 +196,6 @@ void NativeCollector::install() {
     recomp::AddGuestDirectEntry(GAME_PC(825b25cc),scan);
     recomp::AddGuestDirectEntry(GAME_PC(825b25d0),scan);
     recomp::AddGuestDirectEntry(GAME_PC(825b04a8),[](State &s,addr_t pc,Memory *m){ auto out=GAME_SUB(825b04a8)(s,pc,m); active->scan(); return out; });
+    gc_mark::install();
 }
 }

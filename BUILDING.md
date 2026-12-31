@@ -839,7 +839,7 @@ the loading screen starts closing. Options for a timed run:
 Set `REINCOMP_REFERENCE_LIVENESS=1` to benchmark IL2CPP's original liveness
 walkers and allocation hints in place of the player's own, whose learned
 scratch reserve is capped at 10 MiB. The following check compares 512
-descriptors and the ordered batches for 6,001 live objects, including
+descriptors and the set of 6,001 live objects, including
 duplicate references and a cycle. Run it with the game closed.
 
 ```powershell

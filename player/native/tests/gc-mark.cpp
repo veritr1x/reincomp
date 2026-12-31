@@ -182,9 +182,15 @@ static void fill(int round) {
 int main() {
     // The tables' places in the game's data.
     const u64 low = GAME_PC64(87984b38) & ~u64(0xffff), high = topIndex + 0x4000;
-    if (VirtualAlloc(reinterpret_cast<void *>(low), high - low, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != reinterpret_cast<void *>(low))
+    void *const place = reinterpret_cast<void *>(low);
+#ifdef _WIN32
+    if (VirtualAlloc(place, high - low, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != place)
+#else
+    if (mmap(place, high - low, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != place)
+#endif
         fail("the game's addresses are taken in this process");
-    heap = static_cast<char *>(VirtualAlloc(nullptr, Blocks * Block, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    heap = static_cast<char *>(reserve(Blocks * Block));
+    if (!heap || !commit(heap, Blocks * Block)) fail("no memory");
     for (int log = 0; log < 9; ++log) for (int g = 0; g < 256; ++g) maps[log][g] = uint16_t(g % (1 << log));
     for (uint16_t &g : maps[9]) g = 1;
     for (u64 offset : {0, 1, 8, 16, 24}) at<uint8_t>(validOffsets + offset) = 1;
@@ -244,5 +250,5 @@ int main() {
     if (marked < 100000) fail("the heap hardly has any references");
     std::printf("gc mark: %llu objects, the same as one after the other, with %d threads\n", static_cast<unsigned long long>(marked), count);
     std::fflush(stdout);
-    ExitProcess(0); // its threads wait for the next collection
+    std::_Exit(0); // its threads wait for the next collection
 }

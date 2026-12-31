@@ -58,6 +58,7 @@ CASES = (
     ("-O2 -static " + PLAYER + "bone-chains.cpp",),
     ("-O2 -static " + PLAYER + "lookups.cpp",),
     ("-O2 -static " + RUNTIME + PLAYER + "gc-mark.cpp",),
+    ("-O2 -static " + PLAYER + "live-objects.cpp",),
 )
 
 

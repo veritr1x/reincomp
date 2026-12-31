@@ -77,56 +77,30 @@ class ShaderBuild(unittest.TestCase):
                           for vertex, fragment, names in rows[40:]])
         self.assertLessEqual({int(line.rpartition("=")[2]) for line in built}, set(range(1, 9)))
 
-    def test_radeon_draws_linked_programs_in_the_sample_and_resumed_build(self):
+    def test_battle_programs_are_drawn_as_the_game_draws_them(self):
         mesh = "in_POSITION0 in_NORMAL0 in_TANGENT0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD1 in_TEXCOORD2 in_TEXCOORD3"
         effect = "in_POSITION0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD1 in_TEXCOORD2"
         shadow = "in_POSITION0 in_TEXCOORD0 in_TEXCOORD2 in_TEXCOORD3"
         data = library([("first", "f", mesh), ("refuse", "f", mesh), ("post", "f", "in_POSITION0"),
                         ("last", "f", effect), ("caster", "SV_TARGET0", shadow)])
-        vendor = "ATI Technologies Inc."
-        child = self.start(data, "", vendor)
-        self.assertEqual(child.stdout.readline(), f"driver {vendor} | Card | 4.5 | first draw 3\n")
+        child = self.start(data, "", "draw")
+        self.assertEqual(child.stdout.readline(), "driver Vendor | Card | 4.5\n")
         child.stdin.write("build 1\n")
         self.assertEqual(child.stdout.readlines()[-1], "done 1\n")
         self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
         # Each draw records its enabled attributes, two strides and the type of the third attribute.
-        resumed = ["fullscreen depth", "fullscreen color", "effect 1f 76 76 float",
-                   "shadow24 f 40 4 half", "shadow24 f 40 8 half", "shadow24 f 40 8 float",
-                   "shadow24 f 40 12 half", "shadow24 f 40 40 half", "shadow24 f 36 36 half", "finish, 0 left"]
+        # The timed sample and the build after it only link.
         self.assertEqual([line for line in self.calls() if not line.startswith(("V:", "threads"))],
-                         ["mesh ff 40 40 half", "mesh f7 36 36 half", *resumed, *resumed])
+                         ["mesh ff 40 40 half", "mesh f7 36 36 half",
+                          "fullscreen depth", "fullscreen color", "effect 1f 76 76 float",
+                          "shadow24 f 40 4 half", "shadow24 f 40 8 half", "shadow24 f 40 8 float",
+                          "shadow24 f 40 12 half", "shadow24 f 40 40 half", "shadow24 f 36 36 half"]
+                         + ["finish, 0 left"] * 3)
 
-    def test_radeon_finishes_draws_before_reporting_progress(self):
-        rows = [(f"slow{i}", "f", "in_POSITION0") for i in range(67)]
-        child = self.start(library(rows), "", "ATI Technologies Inc.")
-        child.stdout.readline()
-        self.assertRegex(child.stdout.readline(), r"^sample \d+ 67\n$")
-        sample = self.calls()
-        child.stdin.write("build 3\n")
-        lines = child.stdout.readlines()
-        self.assertEqual((child.wait(10), lines[-1]), (0, "done 0\n"))
-        self.assertEqual(lines[:-1], [f"built {n}\n" for n in (16, 32, 48, 64)])
-
-        def batches(calls):
-            programs = 0
-            result = []
-            for line in calls:
-                if line == "fullscreen color":
-                    programs += 1
-                if line.startswith("finish"):
-                    self.assertEqual(line, "finish, 0 left")
-                    result.append(programs)
-                    programs = 0
-            self.assertEqual(programs, 0)
-            return result
-
-        self.assertEqual(batches(sample), [16] * 4)
-        self.assertEqual(batches(self.calls()[len(sample):]), [13, 16, 16, 16, 3])
-
-    def test_radeon_normal_input_is_shared_by_shadow_and_color_passes(self):
+    def test_normal_input_is_shared_by_shadow_and_color_passes(self):
         names = "in_POSITION0 in_NORMAL0 in_COLOR0 in_TEXCOORD0 in_TEXCOORD2 in_TEXCOORD3"
         data = library([("v", "SV_TARGET0", names), ("v", "SV_Target0", names)])
-        child = self.start(data, "", "ATI Technologies Inc.")
+        child = self.start(data, "", "draw")
         child.communicate()
         self.assertEqual(child.returncode, 0)
         draws = [line for line in self.calls() if line.startswith(("mesh", "shadow"))]
@@ -135,12 +109,31 @@ class ShaderBuild(unittest.TestCase):
         self.assertIn("mesh 3f 40 40 byte", draws)
 
     def test_missing_draw_function_keeps_link_only_preparation(self):
-        child = self.start(library([("first", "f", "in_POSITION0 in_TEXCOORD2")]), "glDrawArrays", "ATI Technologies Inc.")
-        self.assertEqual(child.stdout.readline(), "driver ATI Technologies Inc. | Card | 4.5\n")
+        child = self.start(library([("first", "f", "in_POSITION0 in_TEXCOORD2")]), "glDrawArrays", "draw")
+        self.assertEqual(child.stdout.readline(), "driver Vendor | Card | 4.5\n")
         child.stdin.write("build 0\n")
         self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
         self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
         self.assertFalse(any(line.startswith("effect") for line in self.calls()))
+
+    def test_programs_are_built_as_new_ones_and_kept(self):
+        rows = [(f"#version 450\nvertex{n}", "#version 450\nfragment", "") for n in range(12)]
+        rows[7] = ("#version 450\nrefuse", "#version 450\nfragment", "")
+        child = self.start(library(rows), "", "store")
+        # Progress of a version that only filled the driver's cache does not count.
+        self.assertEqual(child.stdout.readline(), "driver Vendor | Card | 4.5 | complete programs 1\n")
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 12\n$")
+        sample = self.calls()
+        child.stdin.write("build 6\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 1\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        kept = lambda calls: [int(line.split()[1]) for line in calls if line.startswith("kept")]
+        # The driver is not asked for the ones that are there, and one it refuses is not kept.
+        self.assertEqual(kept(sample), [1, 2, 3, 4, 6, 8, 9, 11])
+        self.assertEqual(kept(self.calls()[len(sample):]), [6, 8, 9, 11])
+        text = (self.folder/"calls").read_text()
+        self.assertIn("V:#version 450\nnew\nvertex1 F:#version 450\nnew\nfragment ", text)
+        self.assertNotIn("450\nvertex", text)
 
     def test_it_stops_when_its_input_closes(self):
         child = self.start(library([(f"slow{n}", "fragment", "") for n in range(2000)]))

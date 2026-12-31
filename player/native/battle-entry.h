@@ -432,4 +432,16 @@ static Memory *lateUpdate(State &s, addr_t pc, Memory *memory) {
     s.gpr.x1.qword = 1;
     return runBatch(batch, s, memory);
 }
+
+static void install() {
+    recomp::AddGuestDirectEntry(GAME_PC(83a05030), activate);
+    recomp::AddGuestDirectEntry(GAME_PC(83a0523c), activateConductor);
+    recomp::AddGuestDirectEntry(GAME_PC(83a04b64), update);
+    recomp::AddGuestDirectEntry(GAME_PC(83a04d3c), lateUpdate);
+    recomp::AddGuestDirectEntry(GAME_PC(830ccdc0), beginSound);
+    recomp::AddGuestDirectEntry(GAME_PC(82c04ff8), setupTimelines);
+    recomp::AddGuestDirectEntry(GAME_PC(82eeceec), registerOne);
+    recomp::AddGuestDirectEntry(GAME_PC(83249080), registerComponents);
+    recomp::AddGuestDirectEntry(GAME_PC(833cd744), requestMover);
+}
 } // namespace battle_entry

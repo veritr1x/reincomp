@@ -16,7 +16,9 @@ class NonlocalJumps {
  public:
   static constexpr size_t kJmpBytes=256,kSigJmpBytes=264,kWrittenBytes=200;
   struct Thread {uint64_t token=0,generation=0;addr_t stack_low=0,stack_high=0;};
-  struct Region {addr_t low=0,high=0;uint64_t generation=0;};
+  // no_jump: the owner only wants the registers written to its buffer. Nothing is
+  // recorded, so saving allocates and locks nothing.
+  struct Region {addr_t low=0,high=0;uint64_t generation=0;bool no_jump=false;};
   using Current=std::function<Thread()>;
   // Must return an owning region lifetime generation, not merely a VirtualQuery
   // mapping identity. Owner revokes/changes it on reuse. A custom arena mapping

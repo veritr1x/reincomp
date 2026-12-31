@@ -65,6 +65,20 @@ g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native/tests/frame-limit.cpp" -o "
 g++ -std=c++17 -O2 -Wall -Wextra "$here/test_load_gc.cpp" -o "$out/load_gc"
 REINCOMP_DECK=0 "$out/load_gc"
 REINCOMP_DECK=1 "$out/load_gc"
+g++ -std=c++17 -Wall -Wextra "$here/test_memory_room.cpp" -o "$out/memory_room"
+"$out/memory_room"
+# The memory collector and the search for unused assets, which stop the game while they run.
+g++ -std=c++17 -O2 -pthread -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
+    "$here/../../native/tests/gc-mark.cpp" -o "$out/gc_mark"
+"$out/gc_mark"
+g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native/tests/live-objects.cpp" -o "$out/live_objects"
+"$out/live_objects"
+for region in -UREINCOMP_JP -DREINCOMP_JP; do
+    g++ -std=c++17 -O2 -w -pthread "$region" -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
+        -I"$here/../../../runtime" -I"$here/../../../host" "$here/test_gc_registers.cpp" \
+        "$here/../../../host/nonlocal_jmp.cpp" "$here/../../../runtime/runtime.cpp" -latomic -o "$out/gc_registers"
+    "$out/gc_registers"
+done
 g++ -std=c++17 -Wall -Wextra "$here/test_standard_streams.cpp" -o "$out/standard_streams"
 "$out/standard_streams"
 # Display's Supersampling: its rules, and the player builds it in and wraps the engine's calls with it.

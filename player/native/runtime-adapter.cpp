@@ -101,10 +101,14 @@ using WorldChange=void(*)();
 // Growing either list mid-walk restarts the world and then stops it again.
 static std::atomic<int> livenessReserve{};
 static const bool referenceLivenessSize=std::getenv("REINCOMP_REFERENCE_LIVENESS")!=nullptr;
+static void(*clearLivenessMarks)(P);
 extern "C" __declspec(dllexport) P il2cpp_unity_liveness_calculation_begin(P filter,int capacity,LiveObjects objects,
                                                                            P user,WorldChange started,WorldChange stopped){
     if(!referenceLivenessSize && capacity>=0)
         capacity=std::max(capacity,livenessReserve.load(std::memory_order_relaxed));
+    // Before the world stops: a stopped thread can hold the loader's lock.
+    if(!clearLivenessMarks)
+        clearLivenessMarks=reinterpret_cast<void(*)(P)>(GetProcAddress(LoadLibraryW(L"GuestRuntime.dll"),"ClearLivenessMarks"));
     frame_times::stages.scanStart=frame_times::qpcMs();
     return reinterpret_cast<P>(invoke("il2cpp_unity_liveness_calculation_begin",filter,capacity,objects,user,started,stopped));
 }
@@ -119,6 +123,7 @@ extern "C" __declspec(dllexport) void il2cpp_unity_liveness_calculation_end(P st
         auto required=static_cast<int>(std::min(limit,std::max((visitedCount+3)/4,pendingCapacity)));
         auto observed=livenessReserve.load(std::memory_order_relaxed);
         while(observed<required && !livenessReserve.compare_exchange_weak(observed,required,std::memory_order_relaxed)){}
+        if(clearLivenessMarks)clearLivenessMarks(state);
     }
     static std::atomic<uint64_t> entry{};
     bound("il2cpp_unity_liveness_calculation_end",entry,state);
@@ -698,18 +703,23 @@ static void verifyLiveness(){
     };
     auto original=visit(true);
     const auto referenceStops=stops;
+    livenessReserve=0;
+    auto grown=visit(false); // The lists grow in the middle of the walk.
+    const auto grownStops=stops-referenceStops;
     auto actual=visit(false);
-    const auto reservedStops=stops-referenceStops;
-    bool ordered=actual.visited==original.visited && actual.batches==original.batches;
+    const auto reservedStops=stops-referenceStops-grownStops;
+    // The whole walk in live-objects.h finds the same objects in another order.
+    auto sorted=[](std::vector<P> objects){std::sort(objects.begin(),objects.end());return objects;};
+    bool same=sorted(actual.visited)==sorted(original.visited) && sorted(grown.visited)==sorted(original.visited);
     std::unordered_set<P> found(actual.visited.begin(),actual.visited.end());
     bool reachable=found.count(root)&&!found.count(unrelated)&&found.size()==count+1;
     for(size_t i=0;i<count;++i)reachable=reachable&&found.count(slots(root)[i]);
-    bool passed=matchedMarks&&descriptors==512&&ordered&&reachable&&stoppedOnBegin&&!worldStopped&&starts==stops&&
-                reservedStops>0&&reservedStops<referenceStops;
+    bool passed=matchedMarks&&descriptors==512&&same&&reachable&&stoppedOnBegin&&!worldStopped&&starts==stops&&
+                reservedStops>0&&reservedStops<referenceStops&&grownStops>1;
     if(auto f=std::fopen("liveness-check.txt","w")){
-        std::fprintf(f,"Matching bitmap traversals=%u mark comparisons passed=%d reachable set matched=%d callback order matched=%d objects=%zu batches=%zu stoppedOnBegin=%d starts=%u stops=%u resumed=%d\n",
-                     descriptors,matchedMarks,reachable,ordered,found.size(),actual.batches.size(),stoppedOnBegin,starts,stops,!worldStopped);
-        std::fprintf(f,"World stops with original reserve=%u with learned reserve=%u\n",referenceStops,reservedStops);
+        std::fprintf(f,"Matching bitmap traversals=%u mark comparisons passed=%d reachable set matched=%d same objects found=%d objects=%zu batches=%zu stoppedOnBegin=%d starts=%u stops=%u resumed=%d\n",
+                     descriptors,matchedMarks,reachable,same,found.size(),actual.batches.size(),stoppedOnBegin,starts,stops,!worldStopped);
+        std::fprintf(f,"World stops with original reserve=%u growing=%u with learned reserve=%u\n",referenceStops,grownStops,reservedStops);
         std::fclose(f);
     }
     ExitProcess(passed?0:1);

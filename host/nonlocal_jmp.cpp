@@ -76,7 +76,7 @@ void NonlocalJumps::Save(State &s,addr_t env,int flag,size_t size){
   w[24]=Checksum(w);
   // All validation and callback work precedes publication; no host lock is
   // held across any owner callback or tracked guest-memory operation.
-  {std::lock_guard<std::mutex> lock(mutex_);saved_[env]={t,r,size};}
+  if(!r.no_jump){std::lock_guard<std::mutex> lock(mutex_);saved_[env]={t,r,size};}
   recomp::WriteGuestMemory(env,&w[0],8);
   if(flag)recomp::WriteGuestMemory(env+8,&w[1],8);
   recomp::WriteGuestMemory(env+16,&w[2],kWrittenBytes-16);

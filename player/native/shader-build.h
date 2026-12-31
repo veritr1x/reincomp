@@ -10,7 +10,7 @@
 // Windows drivers read their store.
 //
 // It reads the file of shader_library.py and writes lines to stdout:
-//   driver VENDOR | RENDERER | VERSION [| first draw 3]
+//   driver VENDOR | RENDERER | VERSION [| complete programs 1]
 //   sample US COUNT     the time one program took on average, in microseconds,
 //                       from a few spread over the file, and how many it holds
 //   built N             the programs before number N are built
@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -97,6 +98,13 @@ struct Functions {
     }
 };
 
+// Where finished programs go when the driver's own cache is no help to the game.
+struct Store {
+    std::string line;                          // goes below the version line of every shader
+    std::function<bool(size_t)> has;           // whether a program is there and the driver still takes it
+    std::function<void(size_t, GLuint)> keep;  // a linked program
+};
+
 inline std::atomic<bool> stopped{false};
 
 // Hands programs to the driver, a few ahead of the one it waits for: the driver
@@ -104,22 +112,22 @@ inline std::atomic<bool> stopped{false};
 // on AMD and crashed NVIDIA's driver.
 struct Builder {
     static constexpr size_t ahead = 8;
-    // A linked program can still have up to six first draws queued in
-    // the Radeon driver. Bound that backlog separately from pending links.
-    static constexpr size_t drawBatch = 16;
     const Library &library;
     const Functions &gl;
     struct Pending {
         GLuint program;
+        size_t index;
         FirstDraw::Layout layout;
     };
     std::deque<Pending> waiting;
     const FirstDraw *firstDraw = nullptr;
+    const Store *store = nullptr;
     int refused = 0;
 
     GLuint shader(GLenum type, uint32_t index) {
         const GLuint id = gl.createShader(type);
-        const std::string text = library.text(index);
+        std::string text = library.text(index);
+        if (store) text.insert(text.find('\n') + 1, store->line);
         const char *from = text.data();
         const GLint length = GLint(text.size());
         gl.shaderSource(id, 1, &from, &length);
@@ -128,12 +136,12 @@ struct Builder {
     }
     // As Unity puts a program together. A driver's store also goes by these settings.
     void add(size_t index, PFNGLGETSHADERIVPROC checkStage = nullptr) {
+        if (store && store->has(index)) return;
         const auto &[vertex, fragment, attributes] = library.programs[index];
         const GLuint program = gl.createProgram();
         const GLuint parts[] = {shader(GL_VERTEX_SHADER, vertex), shader(GL_FRAGMENT_SHADER, fragment)};
         for (GLuint part : parts) {
-            // Unity waits on each stage before it attaches it. Radeon
-            // otherwise serializes a much larger binary on a warm driver.
+            // Unity waits on each stage before it attaches it.
             GLint compiled = 0;
             if (checkStage) checkStage(part, GL_COMPILE_STATUS, &compiled);
             gl.attachShader(program, part);
@@ -146,11 +154,11 @@ struct Builder {
         gl.programParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
         gl.linkProgram(program);
         for (GLuint part : parts) gl.deleteShader(part);
-        waiting.push_back({program, layout});
+        waiting.push_back({program, index, layout});
         if (waiting.size() >= ahead) finishOne();
     }
     void finishOne() {
-        const auto &[program, layout] = waiting.front();
+        const auto &[program, index, layout] = waiting.front();
         GLint linked = 0;
         gl.getProgramiv(program, GL_LINK_STATUS, &linked);
         // Mesa answers before its threads are done, and drops their work with the program.
@@ -159,6 +167,7 @@ struct Builder {
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
         refused += !linked;
         if (linked && firstDraw) firstDraw->run(gl.getProgramiv, program, layout);
+        if (linked && store) store->keep(index, program);
         gl.deleteProgram(program);
         waiting.pop_front();
     }
@@ -174,8 +183,13 @@ inline void say(const char *line) {
 }
 
 // The caller has made an OpenGL context current, of the kind the game uses.
-template<class Find, class Prepare = std::nullptr_t>
-int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
+// OPEN returns the Store to use with this driver, or one without a function
+// for the driver's own cache. PREPARE runs before the programs are timed.
+struct Nothing {
+    template<class... Arguments> Store operator()(Arguments &&...) const { return {}; }
+};
+template<class Find, class Open = Nothing, class Prepare = Nothing>
+int run(std::FILE *from, Find find, Open open = {}, Prepare prepare = {}) {
     char line[1024];
     Library library;
     Functions gl;
@@ -188,28 +202,21 @@ int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
     if (gl.maxThreads) gl.maxThreads(0xffffffffu);
     const auto name = [&](GLenum what) {
         const auto text = reinterpret_cast<const char *>(gl.getString(what));
-        return text ? text : "";
+        return std::string(text ? text : "");
     };
-    FirstDraw firstDraw{};
-    // The launcher keys progress by this line. The new order and completed
-    // draw checkpoints can't resume at a position from the old pass.
-    const bool draw = !std::strcmp(name(GL_VENDOR), "ATI Technologies Inc.") && firstDraw.prepare(get);
-    std::snprintf(line, sizeof line, "driver %s | %s | %s%s\n", name(GL_VENDOR), name(GL_RENDERER), name(GL_VERSION),
-                  draw ? " | first draw 3" : "");
+    const std::string driver = name(GL_VENDOR) + " | " + name(GL_RENDERER) + " | " + name(GL_VERSION);
+    const Store store = open(library, gl, get, driver);
+    // The launcher keys its progress by this line, so programs that only the
+    // driver's cache holds from an earlier version don't count as prepared.
+    std::snprintf(line, sizeof line, "driver %s%s\n", driver.c_str(), store.keep ? " | complete programs 1" : "");
     say(line);
+    prepare(library, gl, get);
 
-    if constexpr (!std::is_same_v<Prepare, std::nullptr_t>) {
-        // On NVIDIA the Windows helper limits draws to the battle profile.
-        if (draw || !std::strcmp(name(GL_VENDOR), "NVIDIA Corporation")) prepare(library, gl, get, draw);
-    }
-    Builder builder{library, gl, {}, draw ? &firstDraw : nullptr};
+    Builder builder{library, gl, {}, nullptr, store.keep ? &store : nullptr};
     using Clock = std::chrono::steady_clock;
     const size_t count = library.programs.size(), few = std::min<size_t>(count, 64);
     const auto start = Clock::now();
-    for (size_t i = 0; i < few; ++i) {
-        builder.add(i * count / few);
-        if (draw && (i + 1) % Builder::drawBatch == 0 && i + 1 < few) builder.finish();
-    }
+    for (size_t i = 0; i < few; ++i) builder.add(i * count / few);
     builder.finish();
     const auto took = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
     std::snprintf(line, sizeof line, "sample %lld %zu\n", static_cast<long long>(took / few), count);
@@ -226,13 +233,6 @@ int run(std::FILE *from, Find find, Prepare prepare = nullptr) {
     auto told = Clock::now();
     while (next < count && !stopped) {
         builder.add(next++);
-        if (draw) {
-            // glDeleteProgram doesn't wait for the draws. A large queue can
-            // block the helper for longer than the launcher's watchdog, and
-            // advancing the resume point then skips unfinished work.
-            if (next == count || next % Builder::drawBatch) continue;
-            builder.finish();
-        }
         if (Clock::now() - told < std::chrono::milliseconds(100)) continue;
         told = Clock::now();
         std::snprintf(line, sizeof line, "built %zu\n", next - builder.waiting.size());

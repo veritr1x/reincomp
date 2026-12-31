@@ -1,9 +1,11 @@
 #include "../../game/guest.h"
+#include "live-objects.h"
 #include <tuple>
 
 namespace liveness_walk {
 extern "C" Memory *GAME_LIVENESS(8257dde0)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_LIVENESS(8257de30)(State &,addr_t,Memory *);
+extern "C" Memory *GAME_LIVENESS(8257d610)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_LIVENESS(8257d710)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(8257d710)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(8257d9e8)(State &,addr_t,Memory *);
@@ -147,9 +149,64 @@ extern "C" bool VisitLivenessValue(State &s){
     return true;
 }
 
+// The whole walk in live-objects.h. The lifted walkers above are for an image
+// it does not know. Called before a walk stops the world, because a stopped
+// thread can hold the allocator or stderr.
+static bool wholeWalk;
+static State *walking;
+static void prepare(){
+    static bool tried;
+    if(tried)return;
+    tried=true;
+    wholeWalk=live_objects::install([](uint64_t pc,uint64_t a,uint64_t b,uint64_t c,uint64_t d)->uint64_t{
+        const auto &routines=live_objects::routines;
+        if(pc!=routines.mark && pc!=routines.visit){
+            const addr_t args[]{a,b,c,d};
+            return threads->Run(pc,args,4);
+        }
+        // To grow a list, these start the world and stop it again. The collector
+        // accepts that only at the depth of guest calls it was stopped at, so
+        // they run on the walk's own state, like the lifted walkers.
+        auto &s=*walking;
+        s.gpr.x0.qword=a;s.gpr.x1.qword=b;s.gpr.pc.qword=pc;
+        (pc==routines.mark?GAME_LIVENESS(8257d9e8):GAME_LIVENESS(8257d610))(s,pc,nullptr);
+        return s.gpr.x0.qword;
+    },[](size_t bytes){return VirtualAlloc(nullptr,bytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);});
+    if(!wholeWalk)std::fputs("Asset scan: the lifted walkers are used\n",stderr);
+}
+// Unity's own callback, which the walk's state names by its marker.
+static live_objects::Found unityCallback(addr_t state){
+    const auto slot=(read<live_objects::Walk>(state).callback-liveMarkerBase)/8;
+    return wholeWalk && slot<liveSlots?reinterpret_cast<live_objects::Found>(liveTargets[slot].load()):nullptr;
+}
+static Memory *walkRoot(State &s,addr_t,Memory *memory){
+    const auto state=s.gpr.x1.qword;
+    const auto found=unityCallback(state);
+    if(!found)return enter<GAME_PC(8257dde0),GAME_LIVENESS(8257dde0)>(s,0,memory);
+    const auto back=s.gpr.x30.qword;
+    walking=&s;
+    live_objects::Walker(state).root(s.gpr.x0.qword,found);
+    s.gpr.pc.qword=back;
+    return memory;
+}
+static Memory *walkStatics(State &s,addr_t,Memory *memory){
+    const auto state=s.gpr.x0.qword;
+    const auto found=unityCallback(state);
+    if(!found)return enter<GAME_PC(8257de30),GAME_LIVENESS(8257de30)>(s,0,memory);
+    const auto back=s.gpr.x30.qword;
+    walking=&s;
+    live_objects::Walker(state).statics(found);
+    s.gpr.pc.qword=back;
+    return memory;
+}
+// Before the original end of a walk, which clears the marks one object at a time.
+extern "C" __declspec(dllexport) void ClearLivenessMarks(addr_t state){
+    if(wholeWalk)live_objects::unmark(state);
+}
+
 static recomp::Entry publicWalker(addr_t pc){
-    if(pc==GAME_PC(8254da4c))return enter<GAME_PC(8257dde0),GAME_LIVENESS(8257dde0)>;
-    if(pc==GAME_PC(8254da50))return enter<GAME_PC(8257de30),GAME_LIVENESS(8257de30)>;
+    if(pc==GAME_PC(8254da4c))return walkRoot;
+    if(pc==GAME_PC(8254da50))return walkStatics;
     return nullptr;
 }
 static void installTestVisitors(){

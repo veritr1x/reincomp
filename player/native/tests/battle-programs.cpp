@@ -20,12 +20,12 @@ int main(int argc, char **argv) {
     assert(fs::create_directory(from) && fs::create_directory(to));
     const char *id = profile[0].name;
     std::ofstream(from / id) << "compiled";
-    installFrom(from, to);
+    installFrom(from, to, false);
     assert(!fs::exists(to / id));
     const auto version = [&](uint32_t revision, size_t count) {
         uint32_t words[5]{revision};
         std::ofstream(to / "version", std::ios::binary).write(reinterpret_cast<char *>(words), count * 4);
-        installFrom(from, to);
+        return installFrom(from, to, false);
     };
     version(2, 4);
     assert(!fs::exists(to / id));
@@ -33,6 +33,7 @@ int main(int argc, char **argv) {
     assert(!fs::exists(to / id) && next == std::size(profile));
     version(2, 5);
     assert(fs::file_size(to / id) == 8 && !fs::exists(to / profile[1].name));
+    assert(installed);
     prepareNext();
     assert(next == 1);
     static int submitted = 1;
@@ -43,9 +44,18 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i <= std::size(profile); ++i) prepareNext();
     assert(next == std::size(profile) && submitted == int(next));
     issue = nullptr;
+    // Unity's own file stays, except on Radeon, where it can be one that still compiles when it is drawn.
+    assert(DeleteFileW((from / id).c_str()));
     std::ofstream(from / id) << "different";
-    installFrom(from, to);
-    assert(fs::file_size(to / id) == 8);
+    std::ofstream(from / "driver") << "card";
+    std::ofstream(from / (std::string(id) + ".123")) << "unfinished";
+    std::ofstream(to / profile[1].name) << "by Unity";
+    assert(installFrom(from, to, false) == 0 && fs::file_size(to / id) == 8);
+    assert(installFrom(from, to, true) == 1 && fs::file_size(to / id) == 9);
+    assert(fs::equivalent(from / id, to / id));  // one file on the drive, under two names
+    assert(installFrom(from, to, true) == 0);
+    assert(fs::file_size(to / profile[1].name) == 8);
+    assert(std::distance(fs::directory_iterator(to), fs::directory_iterator()) == 3);
 
     shader_build::Library library;
     library.file = std::fopen("library", "w+b");
@@ -67,5 +77,53 @@ int main(int argc, char **argv) {
     shader_build::prioritizeBattle(library, candidates);
     assert(library.programs[0] == original[1] && library.programs[1] == original[2] &&
            library.programs[2] == original[0]);
+    // Unity's name for a file is the MD5 of both stages' text, here of "vf".
+    library.programs = original;
+    assert(shader_build::unityName(library, 0) == "6abe33f215bcc63cbd8f92c19e7cd537");
+
+    // Radeon's programs: as new ones, for this card, and only what the driver takes.
+    static std::vector<std::string> given;
+    static bool takes = true;
+    shader_build::Functions gl{};
+    gl.createProgram = []() -> GLuint { return 1; };
+    gl.deleteProgram = [](GLuint) {};
+    gl.getProgramiv = [](GLuint, GLenum what, GLint *value) { *value = what == GL_LINK_STATUS ? takes : 6; };
+    const auto get = [](auto &function, const char *name) {
+        using F = std::decay_t<decltype(function)>;
+        if (!std::strcmp(name, "glGetProgramBinary"))
+            function = reinterpret_cast<F>(reinterpret_cast<void *>(+[](GLuint, GLsizei, GLsizei *size, GLenum *format, void *out) {
+                std::memcpy(out, "binary", *size = 6);
+                *format = 7;
+            }));
+        else
+            function = reinterpret_cast<F>(reinterpret_cast<void *>(+[](GLuint, GLenum format, const void *data, GLsizei size) {
+                assert(format == 7);
+                given.emplace_back(static_cast<const char *>(data), size);
+            }));
+        return true;
+    };
+    assert(fs::create_directory("temp") && fs::create_directory("temp/reincomp-gl-0123"));
+    assert(fs::create_directory("temp/reincomp-gl-nv-0123") && fs::create_directory("temp/other"));
+    const fs::path folder = "temp/reincomp-gl-amd-4567";
+    const std::string card = "ATI Technologies Inc. | Card | 1";
+    assert(!shader_build::completePrograms(library, gl, get, "NVIDIA Corporation | Card | 1", folder).keep);
+    assert(!fs::exists(folder) && fs::exists("temp/reincomp-gl-0123"));
+    auto store = shader_build::completePrograms(library, gl, get, card, folder);
+    assert(store.keep && store.line.rfind("#define REINCOMP_NEW_", 0) == 0 && store.line.back() == '\n');
+    // What an earlier version left for this driver is gone, and nothing else is.
+    assert(!fs::exists("temp/reincomp-gl-0123") && fs::exists("temp/reincomp-gl-nv-0123") && fs::exists("temp/other"));
+    assert(!store.has(0) && given.empty());
+    store.keep(0, 1);
+    const auto file = folder / shader_build::unityName(library, 0);
+    assert(fs::file_size(file) == 18 && Binary::read(file).format == 7);
+    // Every run has a line of its own, or the driver's cache would answer.
+    Sleep(20);
+    auto again = shader_build::completePrograms(library, gl, get, card, folder);
+    assert(again.line != store.line && again.has(0) && given == std::vector<std::string>{"binary"});
+    takes = false;
+    assert(!again.has(0) && !fs::exists(file));
+    takes = true;
+    again.keep(0, 1);
+    assert(shader_build::completePrograms(library, gl, get, "ATI Technologies Inc. | Other | 1", folder).keep && !fs::exists(file));
     std::fclose(library.file);
 }
