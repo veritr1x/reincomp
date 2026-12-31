@@ -48,6 +48,10 @@ g++ -std=c++17 -Wall -Wextra -pthread "$here/test_write_barrier.cpp" -o "$out/wr
 "$out/write_barrier"
 g++ -std=c++17 -Wall -Wextra -pthread "$here/test_engine_slot.cpp" -o "$out/engine_slot"
 "$out/engine_slot"
+g++ -std=c++17 -O2 -w -pthread -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" -I"$here/../../../runtime" \
+    "$here/../../../recompiler/tests/linux-field-timing.cpp" "$here/../display_settings.cpp" \
+    "$here/../engine_bridge.cpp" "$here/../../native/scene-shadows.cpp" -o "$out/display"
+"$out/display"
 g++ -std=c++17 -Wall -Wextra "$here/test_metadata_leaves.cpp" -o "$out/metadata_leaves"
 "$out/metadata_leaves"
 g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" "$here/test_ui_vertex.cpp" -o "$out/ui_vertex"

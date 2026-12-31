@@ -2,6 +2,7 @@
 #include "hdr_linux.h"
 #include "../native/scene-shadows.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iterator>
@@ -47,6 +48,12 @@ static std::u16string packagedUrl(std::u16string_view url,const std::filesystem:
 Callback wrapLinuxDisplay(const char *name,Callback call);
 
 Callback bindUnityMethod(const char *name, void *function, unsigned assetPort, const std::filesystem::path &streaming) {
+    // Keep the launcher's window size and mode when the game requests mobile fullscreen.
+    // Live Display changes call Unity's native function directly in display_settings.cpp.
+    if (!std::strcmp(name,"UnityEngine.Screen::SetResolution")) {
+        const char *path=std::getenv("REINCOMP_DISPLAY_FILE");
+        if (path && *path) return [](State &) {};
+    }
     // Preserve the FP16 buffers before LWRP releases them at the end of
     // the same post-processing pass used on Windows.
     static thread_local P post{};

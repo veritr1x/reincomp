@@ -27,7 +27,7 @@ flags=(-std=c++17 -O2 -pthread -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-inclu
 "$cxx" "${flags[@]}" -Ihost recompiler/tests/linux-input.cpp -o "$out/test-input"
 "$out/test-input"
 "$cxx" "${flags[@]}" recompiler/tests/linux-field-timing.cpp player/linux/display_settings.cpp \
-    player/native/scene-shadows.cpp -o "$out/test-field-timing"
+    player/linux/engine_bridge.cpp player/native/scene-shadows.cpp -o "$out/test-field-timing"
 "$out/test-field-timing"
 "$cxx" "${flags[@]}" player/native/tests/scene-shadows.cpp player/native/scene-shadows.cpp -o "$out/test-shadows"
 "$out/test-shadows"
