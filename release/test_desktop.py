@@ -16,6 +16,30 @@ import desktop  # noqa: E402
 SHA = 'a' * 64
 
 
+class BrowserCompiler(unittest.TestCase):
+    def test_both_kits_take_complete_translation_tools_or_keep_the_previous_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tools = Path(tmp)/'tools'
+            tools.mkdir()
+            names = ('lift.mjs', 'lift.wasm', 'poll.mjs', 'poll.wasm')
+            for name in names:
+                (tools/name).write_bytes(b'new ' + name.encode())
+            for region in ('windows', 'windows-jp'):
+                kit = Path(tmp)/region
+                kit.mkdir()
+                for name in names:
+                    (kit/name).write_bytes(b'old')
+                desktop.refresh_browser_tools(kit, None)
+                self.assertTrue(all((kit/name).read_bytes() == b'old' for name in names))
+                desktop.refresh_browser_tools(kit, tools)
+                self.assertTrue(all((kit/name).read_bytes() == (tools/name).read_bytes() for name in names))
+            (tools/'poll.wasm').unlink()
+            (tools/'lift.wasm').write_bytes(b'partial')
+            with self.assertRaises(FileNotFoundError):
+                desktop.refresh_browser_tools(kit, tools)
+            self.assertEqual((kit/'lift.wasm').read_bytes(), b'new lift.wasm')
+
+
 class CandidateSource(unittest.TestCase):
     def test_local_notice_pack_must_match_the_launcher_digest(self):
         import portable_inputs as inputs

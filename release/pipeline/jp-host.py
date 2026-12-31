@@ -9,6 +9,7 @@ import portable_inputs as pi, portable_host as ph, game_regions
 from native_release import prepare_windows_pod_files
 from generate_abi import generate
 from check_player import check_kit
+from desktop import refresh_browser_tools
 data=json.loads((r/'machine.json').read_bytes())
 jpout=r/'japanese'
 work=jpout/'work-jp'
@@ -19,6 +20,7 @@ abi=work/'generated/abi'
 generate(a.apk,a.unity_player,a.llvm,abi,None)
 site=pi.prepare(work,'jp')
 windows=site/'windows-jp'
+refresh_browser_tools(windows, data.get('wasm_tools'))
 bunker=ph.public_bunker(work)
 release=work/'release'
 ph.dependencies(windows,release)

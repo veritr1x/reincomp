@@ -111,6 +111,8 @@ def machine(path, tools_needed=TOOLS):
             raise SystemExit(f'{name} not found: {value}')
         tools[name] = value.resolve()
     tools['work'] = Path(config.get('work', 'build-output/releases')).resolve()
+    if config.get('wasm_tools'):
+        tools['wasm_tools'] = Path(config['wasm_tools']).resolve()
     if config.get('native'):
         tools['native'] = Path(config['native']).resolve()
     if config.get('software_renderer'):
@@ -119,6 +121,19 @@ def machine(path, tools_needed=TOOLS):
     tools['shards'] = Path(config.get('shards') or tools['work']/'native-shards').resolve()
     tools['jobs'] = int(config.get('jobs', min(8, os.cpu_count() or 2)))
     return tools
+
+
+def refresh_browser_tools(windows, source):
+    """Replace both translation stages before prepare_site hashes the new kit."""
+    if not source:
+        return
+    names = ('lift.mjs', 'lift.wasm', 'poll.mjs', 'poll.wasm')
+    source = Path(source)
+    for name in names:
+        if not (source/name).is_file() or not (source/name).stat().st_size:
+            raise FileNotFoundError(f'Missing browser compiler file: {source/name}')
+    for name in names:
+        shutil.copyfile(source/name, windows/name)
 
 
 def verify_bunker_tag(pin, local=None):
@@ -220,6 +235,7 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     log('Previous kit ' + facts['previous']['kit'])
     site = prepare(work)
     windows = site/'windows'
+    refresh_browser_tools(windows, tools.get('wasm_tools'))
     log('Bunker ' + facts['bunker'])
     bunker = public_bunker(work)
     release = work/'release'

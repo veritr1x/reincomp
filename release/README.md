@@ -57,6 +57,14 @@ uses `REINCOMP_NATIVE_TOOLS`, then `build-output/native-tools`. A missing
 toolchain stops the build. Use `--browser` to opt in to browser compilation.
 Only that mode needs the `edge` path in `machine.json`.
 
+After changing the ARM64 translator or poll instrumenter, rebuild the native,
+Linux and [WebAssembly tools](../recompiler/web/build-tools.sh) together.
+Set `wasm_tools` in `machine.json` to the absolute path of the folder with
+`lift.mjs`, `lift.wasm`, `poll.mjs` and `poll.wasm`. Both regional kits take the
+four files before computing their new manifests. Omitting this option keeps
+the previous kit's browser tools. The JP native build and its browser comparison
+both use the run's `native-tools` directory, which defaults to the shared tools.
+
 `report.json` records the compiler in `exeBuilder`. If a native build stops,
 `build VERSION --resume` moves its folder aside (`<version>.stopped-<time>`)
 and starts again from an empty one. A browser build cannot resume.
