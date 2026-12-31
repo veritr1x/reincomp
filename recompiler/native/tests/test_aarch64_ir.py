@@ -110,6 +110,34 @@ class NativeInstructions(unittest.TestCase):
         self.assertNotEqual(stale.returncode, 0)
         self.assertIn('unresolved __remill_error', stale.stderr)
 
+    def test_static_scratch_slots_follow_first_use_across_lifters(self):
+        # Two lifts of the same trace can number their vector temporaries
+        # differently. Keep the named slot and each temporary's actual type.
+        def instrument(order):
+            types = ['[16 x i8]', '[16 x i8]', '<4 x float>']
+            ids = [order.index(i) for i in range(len(types))]
+            slots = ''.join(f'  %{n} = alloca {types[i]}, align 16\n' for n, i in enumerate(order))
+            (self.work / 'scratch.ll').write_text(
+                'define ptr @sub_10(ptr %s, i64 %a, ptr %m) {\nentry:\n'
+                '  %named = alloca i128, align 16\n' + slots +
+                f'  store volatile i32 7, ptr %{ids[0]}\n'
+                f'  store volatile i32 8, ptr %{ids[1]}\n'
+                '  store volatile i64 %a, ptr %named\n'
+                f'  store volatile <4 x float> zeroinitializer, ptr %{ids[2]}\n'
+                f'  %later = load volatile i32, ptr %{ids[0]}\n'
+                '  ret ptr %m\n}\n')
+            subprocess.run([self.options.tools / 'poll', '--speed', 'scratch.ll', 'ordered.ll'],
+                           cwd=self.work, check=True)
+            return (self.work / 'ordered.ll').read_text()
+
+        baseline = instrument([0, 1, 2])
+        self.assertIn('%named = alloca i128', baseline)
+        self.assertIn('alloca <4 x float>', baseline)
+        self.assertEqual(baseline, instrument([1, 2, 0]))
+        self.assertEqual(baseline, instrument([2, 0, 1]))
+
+
+
     def test_integer_vectors(self):
         self.put(V0, '4I', *([0x4040] * 4))
         self.execute('bits')

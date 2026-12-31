@@ -1,4 +1,5 @@
 // LLVM18 opt-in State escape barriers at trace entries and cycle-cut blocks.
+#include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #ifdef REINCOMP_WORKER
@@ -18,6 +19,32 @@
 #include <map>
 #include <set>
 #include <vector>
+
+// Inlining can create the same anonymous scratch allocas in different orders
+// in the native and WebAssembly lifters. LLVM uses declaration order to assign
+// stack offsets. Move the declarations in first-use order without changing the
+// operands, types or alignment of the individual allocations.
+static void orderScratchSlots(llvm::Function &function, llvm::Instruction *firstCode,
+                              llvm::ArrayRef<llvm::AllocaInst *> allocas) {
+  if (allocas.size() < 2) return;
+  llvm::SmallPtrSet<llvm::Value *, 16> pending;
+  for (auto *slot : allocas)
+    if (!slot->hasName() && !slot->isUsedWithInAlloca() && !slot->isSwiftError() && !slot->use_empty())
+      pending.insert(slot);
+  if (pending.size() < 2) return;
+
+  llvm::SmallVector<llvm::AllocaInst *, 16> ordered;
+  for (auto &block : function) {
+    for (auto &inst : block) {
+      for (auto &operand : inst.operands())
+        if (pending.erase(operand.get())) ordered.push_back(llvm::cast<llvm::AllocaInst>(operand.get()));
+      if (pending.empty()) break;
+    }
+    if (pending.empty()) break;
+  }
+  for (auto *slot : ordered) slot->moveBefore(firstCode);
+}
+
 
 // CheckedFloatBinOp pins its operands and result between two compiler fences
 // so a precise lift can collect FPSR exceptions. Once the speed profile has
@@ -539,6 +566,7 @@ int main(int argc, char **argv) {
       for (auto *alloca : allocas) if (alloca != first) alloca->moveBefore(first);
       auto position = entry_block.getFirstInsertionPt();
       while (llvm::isa<llvm::AllocaInst>(&*position)) ++position;
+      orderScratchSlots(function, &*position, allocas);
       sites.push_back(&*position);
     } else {
       sites.push_back(&*function.getEntryBlock().getFirstInsertionPt());
