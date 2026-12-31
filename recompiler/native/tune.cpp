@@ -17,12 +17,14 @@
 //    is told that the State and guest memory never overlap (registers.h);
 //  * a direct call checks once instead of twice whether the callee left early,
 //    and a loop-free function that calls nothing (a leaf) gets no call frame
-//    and no poll, because it always finishes promptly;
+//    and no poll, because it always finishes promptly. A short local leaf
+//    at the end of a trace can share registers with its caller;
 //  * a call or jump through a register looks its target up in the running
 //    context's table of entries, and enters it without going to the runtime;
 //  * -O3, with measured counts for every block, and the functions that run
 //    most side by side in one section, sharing pages.
 #include "registers.h"
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -38,7 +40,9 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>
+#include <llvm/Transforms/Scalar/EarlyCSE.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
+#include <llvm/Transforms/Utils/Cloning.h>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -105,6 +109,57 @@ static void dropPoll(Function &leaf) {
     return;
   }
   fail(leaf.getName() + " has no poll");
+}
+
+struct Analyses {
+  LoopAnalysisManager loops;
+  FunctionAnalysisManager functions;
+  CGSCCAnalysisManager components;
+  ModuleAnalysisManager modules;
+  PassBuilder passes;
+
+  explicit Analyses(TargetMachine *machine = nullptr) : passes(machine) {
+    passes.registerModuleAnalyses(modules);
+    passes.registerCGSCCAnalyses(components);
+    passes.registerFunctionAnalyses(functions);
+    passes.registerLoopAnalyses(loops);
+    passes.crossRegisterProxies(loops, functions, components, modules);
+  }
+};
+
+// Some trace boundaries were once resume points. Keep the independently
+// callable entry, but let register liveness see through a short, local tail
+// into it. Only touch existing direct edges after removing leaf polls. Calls
+// with override checks, indirect jumps and cross-shard edges keep their ABI.
+static size_t inlineLeafTails(Module &module, const Program &program) {
+  SmallVector<CallInst *, 32> sites;
+  for (auto &leaf : module) {
+    if (!isLifted(leaf) || !program.of(registers::entryOf(&leaf)).leaf ||
+        leaf.isInterposable() || !leaf.hasOneUse() || leaf.getInstructionCount() > 128) continue;
+    auto *site = dyn_cast<CallInst>(*leaf.user_begin());
+    if (!site || !site->isTailCall() || site->getCalledFunction() != &leaf ||
+        !isLifted(*site->getFunction())) continue;
+    auto *ret = dyn_cast_or_null<ReturnInst>(site->getNextNonDebugInstruction());
+    if (ret && ret->getReturnValue() == site) sites.push_back(site);
+  }
+  SmallPtrSet<Function *, 16> changed;
+  size_t count = 0;
+  for (auto *site : sites) {
+    InlineFunctionInfo info;
+    auto *caller = site->getFunction();
+    if (InlineFunction(*site, info).isSuccess()) {
+      changed.insert(caller);
+      ++count;
+    }
+  }
+  // Forward the prefix's values into the continuation before deciding
+  // which State stores are still observable at a return or poll.
+  if (count) {
+    Analyses analyses;
+    for (auto &function : module)
+      if (changed.contains(&function)) EarlyCSEPass(/*UseMemorySSA=*/true).run(function, analyses.functions);
+  }
+  return count;
 }
 
 // The cheaper calls. runtime/runtime.cpp holds the other side of this contract
@@ -614,17 +669,8 @@ static void compile(Module &module, const std::string &triple, const std::string
                                                                      CodeGenOptLevel::Default));
   module.setTargetTriple(triple);
   module.setDataLayout(machine->createDataLayout());
-  LoopAnalysisManager loops;
-  FunctionAnalysisManager functions;
-  CGSCCAnalysisManager components;
-  ModuleAnalysisManager modules;
-  PassBuilder passes(machine.get());
-  passes.registerModuleAnalyses(modules);
-  passes.registerCGSCCAnalyses(components);
-  passes.registerFunctionAnalyses(functions);
-  passes.registerLoopAnalyses(loops);
-  passes.crossRegisterProxies(loops, functions, components, modules);
-  passes.buildPerModuleDefaultPipeline(OptimizationLevel::O3).run(module, modules);
+  Analyses analyses(machine.get());
+  analyses.passes.buildPerModuleDefaultPipeline(OptimizationLevel::O3).run(module, analyses.modules);
   std::error_code code;
   raw_fd_ostream output(path, code, sys::fs::OF_None);
   if (code) fail(path + ": " + code.message());
@@ -673,13 +719,17 @@ int main(int argc, char **argv) {
   }
   GuestCalls calls(*module);
   calls.rewrite(program);
-  registers::Removed stores;
   for (auto &function : *module) {
     if (!isLifted(function)) continue;
     if (program.of(registers::entryOf(&function)).leaf) {
       if (!isLeaf(function)) fail(function.getName() + " is not a leaf: the program summary is out of date");
       dropPoll(function);
     }
+  }
+  const auto tails = inlineLeafTails(*module, program);
+  registers::Removed stores;
+  for (auto &function : *module) {
+    if (!isLifted(function)) continue;
     registers::dropUnusedAddresses(function);
     if (!registers::stateIsPlain(function)) continue;
     const auto result = registers::dropDeadStores(function, program);
@@ -690,7 +740,8 @@ int main(int argc, char **argv) {
   for (auto &function : *module) if (!function.isDeclaration()) separation.run(function, isLifted(function));
   if (verifyModule(*module, &errs())) return 1;
   outs() << "Calls: " << calls.direct << " direct, " << calls.leaf << " to leaves, " << calls.indirect << " indirect, "
-         << calls.jumps << " jumps; State stores: " << stores.removed << " of " << stores.stores << " removed\n";
+         << calls.jumps << " jumps, " << tails << " leaf tails inlined; State stores: "
+         << stores.removed << " of " << stores.stores << " removed\n";
   if (!countFile.empty()) countBlocks(*module, countFile);
   else if (!profileFile.empty()) applyProfile(*module, profileFile);
   compile(*module, triple, files[1]);

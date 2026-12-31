@@ -66,6 +66,7 @@ def lifter_sources(remill, build):
 
 def generate_lifter_sources(remill, build):
     (build / 'include/sleigh').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'recompiler/remill/AArch64IR.h', build / 'include/AArch64IR.h')
     (build / 'include/sleigh/libsleigh.hh').write_text(SLEIGH_STAND_IN)
     (build / 'OtherArchitectures.cpp').write_text(OTHER_ARCHITECTURES)
     version = (remill / 'lib/Version/Version.cpp.in').read_text()

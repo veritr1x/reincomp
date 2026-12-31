@@ -208,6 +208,37 @@ shows at which stage a reported shard differs. The build checks the EXE
 against the release's SHA-256. `release/desktop.py build VERSION` also uses
 the native compiler and shares its object cache between releases.
 
+#### AArch64 translation
+
+Rebuild the lifter and poll instrumenter together after updating either
+`recompiler/remill/AArch64IR.h` or the Remill patches. The Linux, Windows
+and WebAssembly builds share these sources. The lifter emits LLVM IR for
+the extra vector, floating-point, flag and memory operations. Execution
+continues in the same trace or through a direct call to the next trace.
+The player has no runtime AArch64 instruction decoder.
+Both desktop builds recognize single-field IL2CPP metadata getters from
+the input library at build time. Linux generates `metadata-getters.inc`
+and checks each thread's first read against the translated function.
+
+The new floating-point operations assume the default FPCR. As before,
+they leave cumulative FPSR exception flags and the saturation flag unchanged.
+The runtime still passes registers in State at ABI boundaries and resolves
+computed targets, imports and host overrides.
+
+An unknown instruction stops the lift and identifies the address and
+encoding. If a build reports `__remill_error`, rebuild the compiler tools
+and regenerate the affected objects. A first-launch package needs matching
+tools and host objects. The Global trace lists exclude six entries in ELF
+hash, read-only data and unwind tables. The startup profile is indexed
+against those lists.
+
+On Linux x86-64 with Clang 18, test the emitted instructions, direct
+continuations and build failures without an APK.
+
+```sh
+python3 recompiler/native/tests/test_aarch64_ir.py --tools native-tools --llvm /path/to/llvm-18 --semantics work/site/windows
+```
+
 #### The busiest code, compiled for speed
 
 Global releases compile about 780 of the 4,700 shards a second time with
@@ -215,7 +246,10 @@ Global releases compile about 780 of the 4,700 shards a second time with
 hold nearly all the code the game spends its time in. The functions that move
 hair and cloth are compiled as a group of their own (`spring_group.entries`),
 and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
-`tune.mjs` when it runs. It needs to know how the whole game uses the registers
+`tune.mjs` when it runs. For a short leaf with a single direct tail call
+in the same shard, `tune` can inline the body and forward register values
+without writing them to State. The leaf keeps its public entry point.
+The optimizer needs to know how the whole game uses the registers
 (one pass over all shards) and how often each block of code runs
 (`recompiler/native/block-profile-global.json`: addresses and counts, no
 code). Both results stay in the shard cache, so a later build only links
@@ -224,9 +258,10 @@ compiling on first launch use nothing else. The log says when a build is not tun
 when the tools have no `tune` or the game has no profile; the Japanese edition has none.
 
 After a change to `tune.cpp` or `registers.h`, run its tests on Linux with
-the tools and the LLVM they were built with. The second command compares shards of a real build,
-using the lifter's output for those shards. It runs every
-function of both compiles from the same random states:
+the tools and the LLVM they were built with. The second command compares
+shards of a real build by running each function from the same random states.
+Keep the original shard filenames so the comparison uses the release's
+`-O2` setting for `unity-00006.bc`, `unity-00301.bc` and `unity-00523.bc`.
 
 ```sh
 python3 recompiler/native/tests/test_tune.py --tools native-tools --llvm /path/to/llvm-18 --semantics work/site/windows
@@ -402,7 +437,8 @@ The optional final argument enables a native engine ABI test using GNU
 binutils and the module's matching `UnityPlayer_s.debug`. The following test
 exercises the exported C functions and internal-call registration of the
 staged shared library (the ABI test uses the game's translated
-`libunity.so` routine).
+`libunity.so` routine). Add `--region jp` for the Japanese edition, which
+loads 106 managed assemblies. Global loads 110.
 
 ```sh
 python3 recompiler/tests/linux-game-assembly.py build-output/linux-player build-output/linux-il2cpp/engine-calls.json
@@ -687,8 +723,8 @@ python build/add_traces.py <pack> <folder>/result.json
 ```
 
 `add_traces.py` also adds the new heads to `game/`, so the next full build
-includes them. `recompiler/tools/find_code_pointers.py` and
-`find_resume_points.py` produce seed lists for whole regions ahead of time.
+includes them. `recompiler/tools/find_code_pointers.py` produces seed lists
+for whole regions ahead of time.
 
 ## The launcher
 

@@ -127,13 +127,13 @@ static bool returnedAsAsked(uint64_t pc, uint64_t sp) { return !uint8_t(context.
 static Set lost(const registers::Use &use) { return (kLostAtCall & ~use.call) | (kLostAtCall & ~use.jump); }
 
 extern "C" {
-uint32_t test_poll_requested() {
-  if (++polls > 4000) stop("budget");
-  return 1;
-}
+uint32_t test_poll_requested() { return 1; }
 void test_poll_slow(void *, uint64_t trace, uint64_t ordinal, uint64_t) {
-  // tune takes the poll out of leaves, where no loop can need it.
-  if (!program.of(trace).leaf) events.push_back({Poll, trace << 8 | ordinal, seen(registers::kAll)});
+  // Only count observable polls. A loop calling a leaf would otherwise
+  // hit the limit earlier in the ordinary build, which still polls there.
+  if (program.of(trace).leaf) return;
+  if (++polls > 4000) stop("budget");
+  events.push_back({Poll, trace << 8 | ordinal, seen(registers::kAll)});
 }
 uint32_t test_transfer_pending(void *) { return uint8_t(context.transfer[0]) | terminal; }
 void *test_call_finish(void *, void *memory, Frame *frame) {
@@ -176,11 +176,7 @@ void *test_jump(void *s, uint64_t pc, void *memory) {
   if (useSlots) slots[((pc >> 2) * 0x9E3779B97F4A7C15ull) >> 44] = (trampoline - anchor + 0x80000000ull) << 32 | uint32_t(pc + 2);
   return test_indirect(s, pc, memory);
 }
-// A trap, or an instruction the runtime carries out itself: it needs the whole State.
-void *test_error(void *, uint64_t pc, void *) {
-  events.push_back({Trap, pc, seen(0)});
-  stop("trap");
-}
+// A breakpoint can inspect the whole State.
 void *test_sync_hyper_call(void *, void *, uint32_t what) {
   events.push_back({Trap, what, seen(0)});
   stop("trap");

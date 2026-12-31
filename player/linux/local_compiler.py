@@ -42,7 +42,7 @@ __bunker_guest_poll_slow __bunker_guest_transfer_pending __remill_aarch64_clear_
 __remill_aarch64_load_exclusive __remill_aarch64_load_exclusive_pair
 __remill_aarch64_store_exclusive __remill_aarch64_store_exclusive_pair
 __remill_atomic_begin __remill_atomic_end __remill_barrier_load_store
-__remill_barrier_store_store __remill_error __remill_jump __remill_sync_hyper_call""".split()
+__remill_barrier_store_store __remill_jump __remill_sync_hyper_call""".split()
 
 
 def sha(path):
@@ -115,7 +115,7 @@ def worker_count(background):
 def inputs(root, cache, plan):
     profile = json.loads((KIT/"profile-global.json").read_bytes())
     heads = [int(s, 16) for s in (KIT/"heads-il2cpp.txt").read_bytes().split()]
-    if len(heads) != 536477 or sorted(set(heads)) != heads:
+    if len(heads) != 536473 or sorted(set(heads)) != heads:
         raise ValueError("Unsupported Linux trace list")
     apk = root/"game.apk"
     lib = cache/"libil2cpp.bunker.so"

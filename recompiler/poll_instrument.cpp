@@ -165,6 +165,12 @@ int main(int argc, char **argv) {
   llvm::SMDiagnostic diagnostic;
   auto module = llvm::parseIRFile(input_path, diagnostic, context);
   if (!module) { diagnostic.print(argv[0], llvm::errs()); return 1; }
+  // Reject stale lift tools and cached IR before code generation, including
+  // modules that mix translated instructions with a single error edge.
+  if (auto *error = module->getFunction("__remill_error"); error && !error->use_empty()) {
+    llvm::errs() << input_path << ": unresolved __remill_error, rebuild the AArch64 lifter\n";
+    return 1;
+  }
   if (module->getFunction("__bunker_guest_poll_requested") || module->getFunction("__bunker_guest_poll_slow")) {
     llvm::errs() << "module already contains cooperative poll hooks\n"; return 1;
   }

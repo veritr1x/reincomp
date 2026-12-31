@@ -80,10 +80,13 @@ class Comparison:
 
     def ordinary(self, lifted, work):
         """coff.cpp's compile, for Linux, with the limit tune.cpp raises."""
+        # Keep compile-library.mjs's optimization level for the three Unity
+        # groups where LLVM 18's -O1 register allocation is unreliable.
+        level = '-O2' if lifted.stem in ('unity-00006', 'unity-00301', 'unity-00523') else '-O1'
         ir, optimized, obj = work / 'ordinary.ll', work / 'ordinary.bc', work / 'ordinary.o'
         self.run([self.tools / 'poll', *POLL, lifted, ir])
-        self.run([self.llvm / 'bin/opt', '-O1', '-mtriple=x86_64-unknown-linux-gnu', ir, '-o', optimized])
-        self.run([self.llvm / 'bin/llc', '-O1', '-cgpp-huge-func=4294967295', '-mtriple=x86_64-unknown-linux-gnu',
+        self.run([self.llvm / 'bin/opt', level, '-mtriple=x86_64-unknown-linux-gnu', ir, '-o', optimized])
+        self.run([self.llvm / 'bin/llc', level, '-cgpp-huge-func=4294967295', '-mtriple=x86_64-unknown-linux-gnu',
                   '-relocation-model=pic', '-filetype=obj', optimized, '-o', obj])
         return self.library(obj)
 

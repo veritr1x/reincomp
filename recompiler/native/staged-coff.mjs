@@ -8,7 +8,7 @@ const host = [...dataImports, "__bunker_guest_poll_requested", "__bunker_guest_p
   "__bunker_guest_call_finish", "__bunker_guest_transfer_pending", "___chkstk_ms",
   "fmaf","sqrt","sqrtf","NativeStopWorldForLiveness",
   ...["write_memory_8","write_memory_16","write_memory_32","write_memory_64","write_memory_f32",
-    "write_memory_f64","jump","error","atomic_begin","atomic_end","aarch64_load_exclusive",
+    "write_memory_f64","jump","atomic_begin","atomic_end","aarch64_load_exclusive",
     "aarch64_store_exclusive","aarch64_load_exclusive_pair","aarch64_store_exclusive_pair",
     "aarch64_clear_exclusive","barrier_load_store","barrier_store_store","sync_hyper_call"].map(s=>"__remill_"+s)];
 

@@ -249,7 +249,7 @@ def build(a, ap):
         # semantics, direct calls and per-thread polling.
         builder = ROOT/'recompiler/windows/build_toolchain.py'
         revision = hashlib.sha256()
-        for source in (clang, builder, ROOT/'recompiler/poll_instrument.cpp',
+        for source in (clang, builder, ROOT/'recompiler/poll_instrument.cpp', ROOT/'recompiler/remill/AArch64IR.h',
                        *sorted((ROOT/'recompiler/remill').glob('*.patch'))):
             revision.update(bytes.fromhex(sha256(source)))
         toolchain = work/('toolchain-'+revision.hexdigest()[:20])

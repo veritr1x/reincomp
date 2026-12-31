@@ -107,6 +107,19 @@ class TuneTest(unittest.TestCase):
         self.assertGreater(leaves, 5)
         self.assertEqual(indirect, 1)
 
+    def test_direct_continuation_can_share_registers(self):
+        self.assertEqual(self.use('vector_tail')[0], 1)
+        self.assertTrue(self.use('vector_tail')[1] >> V16 & 1)
+        log = self.same(self.shards[0])
+        self.assertRegex(log, r'[1-9]\d* leaf tails inlined')
+        obj = self.work / 'vector.obj'
+        self.run_tool('tune', f'--program={self.program}', self.shards[0].with_suffix('.ll'), obj)
+        code = self.check.run([self.options.llvm / 'bin/llvm-objdump', '-dr', '--no-show-raw-insn', obj])
+        prefix = code.split(f'<sub_{self.address["vector_prefix"]:x}>:')[1].split('\n\n')[0]
+        self.assertNotIn(f'sub_{self.address["vector_tail"]:x}', prefix)
+        # V16 holds an intermediate value. Its State slot is at 16 + 16 * 16.
+        self.assertNotIn('0x110(%', prefix)
+
     def test_the_summary_knows_leaves_and_bent_conventions(self):
         for name in ('sum', 'largest', 'touch', 'outlined', 'make_pair', 'variadic'):
             self.assertEqual(self.use(name)[0], 1, name)

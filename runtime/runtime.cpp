@@ -17,7 +17,6 @@
 #include "runtime.h"
 #include "fast_tls.h"
 #include "fast_fenv.h"
-#include "aarch64_fallback.h"
 #include <functional>
 #include <unordered_map>
 
@@ -1120,19 +1119,8 @@ COMPARE(eq) COMPARE(neq) COMPARE(sle) COMPARE(slt) COMPARE(sge) COMPARE(sgt)
 COMPARE(ule) COMPARE(ult) COMPARE(uge) COMPARE(ugt)
 #undef COMPARE
 
-// Lifted error blocks report the instruction after the unsupported one. Known
-// encodings are emulated on State and execution resumes at the next
-// instruction, which is lifted as its own trace head.
-Memory *__remill_error(State &s, addr_t pc, Memory *m) {
-  uint32_t word = 0;
-  std::memcpy(&word, reinterpret_cast<const void *>(pc - 4), sizeof(word));
-  if (recomp::aarch64_fallback::Emulate(s, word)) {
-    s.gpr.pc.qword = pc;
-    return dispatch(s, pc, m);
-  }
-  std::fprintf(stderr, "recomp: unsupported instruction %08x at %#llx\n", word, static_cast<unsigned long long>(pc - 4));
-  fail("unliftable instruction", pc);
-}
+// Deliberately leave __remill_error undefined. Objects from an older lifter
+// that still require instruction emulation must fail to link.
 Memory *__remill_missing_block(State &, addr_t pc, Memory *) { fail("missing block", pc); }
 Memory *__remill_function_return(State &, addr_t, Memory *m) { return m; }
 Memory *__remill_function_call(State &s, addr_t pc, Memory *m) { return dispatch(s, pc, m); }

@@ -534,18 +534,12 @@ public:
         module.initializers.assign(initializers,initializers+initCount);
         modules.Add(std::move(module));
         if (!(il2cppHandle=modules.Open("libil2cpp.so",RTLD_NOW))) fail("could not initialize original IL2CPP module");
-        // metadata_leaves.h: the exports that are one load (or ADD) and RET in the loaded image.
-        static constexpr uint32_t exports[] = {
-#define API(name, address) address,
-#include "api.inc"
-#undef API
-        };
-        for (auto pc:exports) {
-            metadata_leaves::Leaf leaf;
-            if (metadata_leaves::decode([](uint64_t address){ uint32_t word; recomp::ReadGuestMemory(&word,address,sizeof(word)); return word; },pc,leaf) &&
-                !leaves.add(leaf)) break;
-        }
-        std::fprintf(stderr,"Linux GameAssembly: %u IL2CPP metadata getters read directly\n",leaves.size());
+        constexpr unsigned getters = 0
+#define GETTER(pc, width, offset, index) + 1
+#include "metadata-getters.inc"
+#undef GETTER
+        ;
+        std::fprintf(stderr,"Linux GameAssembly: %u IL2CPP metadata getters read directly\n",getters);
         std::fprintf(stderr,"Linux GameAssembly: initialized %zu game constructors\n",initCount);
     }
     GuestThread &guestThread() {
@@ -573,7 +567,6 @@ public:
         if (firebase) firebase->CloseAfterManagedShutdown();
         threads.retireCurrent();
     }
-    metadata_leaves::Table leaves;
     class_hierarchy::Cache subclassChecks;
     std::atomic<pthread_t> subclassOwner{};
     static inline thread_local uint64_t checkedLeaves = 0;
@@ -583,15 +576,24 @@ public:
 #include "api.inc"
 #undef API
         };
-        if (auto *leaf=leaves.find(pc); leaf && args[0]) {
-            const auto value=metadata_leaves::read(*leaf,uintptr_t(args[0]));
-            const auto bit=uint64_t(1)<<leaf->index;
-            if (!(checkedLeaves & bit)) {
-                // Each thread's first read of each getter is checked against the original.
-                if (run(pc,args)!=value) fail("IL2CPP metadata getter differs from the original at "+std::to_string(pc));
-                checkedLeaves|=bit;
+        if (args[0]) {
+            uint64_t value, bit;
+            switch (pc) {
+#define GETTER(address, width, offset, index) case address: \
+                value = metadata_leaves::read<width>(uintptr_t(args[0]), offset); \
+                bit = uint64_t(1) << index; break;
+#include "metadata-getters.inc"
+#undef GETTER
+                default: bit = 0; break;
             }
-            return value;
+            if (bit) {
+                // Each thread's first read of each getter is checked against the original.
+                if (!(checkedLeaves & bit)) {
+                    if (run(pc,args)!=value) fail("IL2CPP metadata getter differs from the original at "+std::to_string(pc));
+                    checkedLeaves|=bit;
+                }
+                return value;
+            }
         }
         if ((pc == il2cpp_class_is_subclass_of || pc == il2cpp_class_has_parent) &&
             pthread_equal(pthread_self(),subclassOwner.load(std::memory_order_relaxed))) {

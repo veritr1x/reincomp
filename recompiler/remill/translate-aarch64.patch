@@ -1,0 +1,56 @@
+--- a/lib/Arch/AArch64/Arch.cpp
++++ b/lib/Arch/AArch64/Arch.cpp
+@@ -3293,4 +3293,5 @@
+     case SystemReg::kTPIDR_EL0: ss << "TPIDR_EL0"; break;
+     case SystemReg::kTPIDRRO_EL0: ss << "TPIDRRO_EL0"; break;
++    case 0xDA10: return false;  // NZCV is lowered in AArch64IR.
+     default:
+       LOG(ERROR) << "Unrecognized system register " << std::hex << bits.flat
+--- a/lib/BC/TraceLifter.cpp
++++ b/lib/BC/TraceLifter.cpp
+@@ -26,5 +26,6 @@
+ #include <sstream>
+ 
+ #include "InstructionLifter.h"
++#include "AArch64IR.h"
+ 
+ namespace remill {
+@@ -357,11 +358,38 @@
+         auto *delta = llvm::ConstantInt::get(word_type, inst_addr - trace_addr);
+         auto *pc = ir.CreateAdd(LoadProgramCounterArg(func), delta);
+         ir.CreateStore(pc, LoadNextProgramCounterRef(block));
++
++        // A decoder stub marks the instruction invalid even when it has
++        // identified the opcode. Emit its IR before the invalid semantics
++        // can insert a hypercall or terminate the trace.
++        if (!inst.IsValid() || inst.IsError()) {
++          const uint32_t word = inst_bytes.size() == 4
++              ? llvm::support::endian::read32le(inst_bytes.data()) : 0;
++          StoreProgramCounter(block, pc);
++          if (inst_bytes.size() != 4 || (inst_addr & 3) || inst.function.empty() ||
++              !reincomp::AArch64IR(ir, state_ptr, *intrinsics, word).emit()) {
++            llvm::errs() << "Unsupported AArch64 instruction "
++                         << llvm::format_hex(word, 10) << " at "
++                         << llvm::format_hex(inst_addr, 10) << " in "
++                         << func->getName() << " " << inst.function << "\n";
++            return false;
++          }
++          StoreNextProgramCounter(block, ir.CreateAdd(pc, ir.getInt64(4)));
++          inst_work_list.insert(inst_addr + 4);
++          ir.CreateBr(GetOrCreateBlock(inst_addr + 4));
++          continue;
++        }
+       }
+ 
+       auto lift_status =
+           inst.GetLifter()->LiftIntoBlock(inst, block, state_ptr);
+       if (kLiftedInstruction != lift_status) {
++        if (arch->IsAArch64()) {
++          llvm::errs() << "Failed to lift AArch64 instruction at "
++                       << llvm::format_hex(inst_addr, 10) << " in "
++                       << func->getName() << " " << inst.function << "\n";
++          return false;
++        }
+         AddTerminatingTailCall(block, intrinsics->error, *intrinsics);
+         continue;
+       }

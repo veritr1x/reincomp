@@ -65,7 +65,6 @@
 #include "logging.h"
 #include "server_profile.h"
 #include "bunker_ports.h"
-#include "lift_gap_overrides.h"
 #include "guest_probes.h"
 #include "absent_sdk_overrides.h"
 #include "grpc_native_service.h"
@@ -623,8 +622,6 @@ int main(int argc,char **argv){
       files.MountDirectory("/sys/devices/system/cpu",cpu_dir);files.MountFile("/proc/cpuinfo",cpuinfo);
       std::fprintf(stderr,"Game bootstrap: /sys/devices/system/cpu and /proc/cpuinfo describe %u cores\n",bunker::windows::cpu_topology::Count());
     }
-    // Guest function overrides: lift gaps always, client changes with --server-profile.
-    bunker::windows::lift_gaps::AddOverrides();
     bunker::windows::absent_sdks::AddOverrides();
     if(GameServerProfile())bunker::windows::server_profile::InstallEntryOverrides();
     bunker::windows::guest_probes::AddFromEnvironment();

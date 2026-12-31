@@ -202,7 +202,7 @@ const beforeTitle = 0x82b4f768;
 const relaunch = new Map([
   0x8412d3ac,0x83e52ff8,0x83e8743c,0x845461bc,0x84555f8c,0x842014f8,
   0x8413da74,0x846863e8,0x849a8118,0x8536d11c,0x8255d82c,0x8257dd60,
-  0x70fe4868,0x8258fea0,0x8256b50c,0x8457bf50,0x83c16ef4,0x83e994dc,
+  0x70e77d44,0x8258fea0,0x8256b50c,0x8457bf50,0x83c16ef4,0x83e994dc,
   0x844a58e8,0x84767294,0x847864bc,0x823c6c0c,0x84e1c5f8,0x84cdf720,
   0x83f366b4,0x8473b64c,0x843e36f0,0x837cda70,0x825b5d04,
 ].map((pc,index)=>[pc,index]));
@@ -363,7 +363,8 @@ export async function buildModules(ctx) {
     }
     const modules = partition(libraries,inflateSync(Buffer.from(profile.tiers,"base64")),recipe.arguments,profile);
     const positions = bindings(modules);
-    if (positions.size !== 607729+cuts.length) throw Error("Incorrect startup directory");
+    if (positions.size !== libraries.reduce((n, lib) => n + lib.heads.length, cuts.length))
+      throw Error("Incorrect startup directory");
     log("Local modules",generation,modules.length,"startup entries",modules[0].entries.length);
     Object.assign(ctx,{generation,modules,positions,folder,loader});
     if (!background) return await build(modules[0],ctx,()=>pool.workers);

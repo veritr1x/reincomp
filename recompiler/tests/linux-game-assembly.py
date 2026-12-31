@@ -67,7 +67,7 @@ def check_native_worker(export, domain):
     print("PASS a collection on the preload worker can suspend and resume the native main thread")
 
 
-def check(stage, calls):
+def check(stage, calls, region="global"):
     assembly = c.CDLL(str(stage / "GameAssembly.so"))
     unity = c.CDLL(str(stage / "UnityPlayer.so"))
 
@@ -136,8 +136,9 @@ def check(stage, calls):
         for i in range(count.value):
             managed_image = image_of(assemblies[i])
             images[name_of(managed_image).decode()] = managed_image
-        if count.value != 110 or not {"mscorlib.dll", "Assembly-CSharp.dll", "UnityEngine.CoreModule.dll"} <= images.keys():
-            raise ValueError("original game assembly inventory is incomplete")
+        expected = {"global": 110, "jp": 106}[region]
+        if count.value != expected or not {"mscorlib.dll", "Assembly-CSharp.dll", "UnityEngine.CoreModule.dll"} <= images.keys():
+            raise ValueError(f"unexpected {region} game assembly inventory ({count.value} assemblies, expected {expected})")
         find_class = export("class_from_name", c.c_void_p, c.c_void_p, c.c_char_p, c.c_char_p)
         title = find_class(images["Assembly-CSharp.dll"], b"Dark.View.Title", b"TitleScreen")
         get_method = export("class_get_method_from_name", c.c_void_p, c.c_void_p, c.c_char_p, c.c_int)
@@ -160,7 +161,7 @@ def check(stage, calls):
         unbox = export("object_unbox", c.POINTER(c.c_int32), c.c_void_p)
         if unbox(result)[0] != 5:
             raise ValueError("the managed invoker returned the wrong boxed length")
-        print("PASS original managed domain, 110 assemblies, title-screen metadata and live System.String allocation")
+        print(f"PASS original managed domain, {count.value} assemblies, title-screen metadata and live System.String allocation")
         print("PASS reflection invocation and boxed return from the original System.String.Length getter")
         obj = find_class(images["mscorlib.dll"], b"System", b"Object")
         allocate = export("array_new", c.c_void_p, c.c_void_p, c.c_size_t)
@@ -201,5 +202,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path)
     parser.add_argument("engine_calls", type=Path)
+    parser.add_argument("--region", choices=("global", "jp"), default="global")
     args = parser.parse_args()
-    check(args.stage.resolve(), args.engine_calls)
+    check(args.stage.resolve(), args.engine_calls, args.region)

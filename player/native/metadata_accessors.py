@@ -4,7 +4,8 @@ import re
 import struct
 
 
-def lower(source, library, inventory):
+def accessors(library, exports):
+    """Identify field reads in executable ELF segments while building either desktop player."""
     with library.open('rb') as stream:
         header = stream.read(64)
         if header[:6] != b'\x7fELF\x02\x01' or struct.unpack_from('<H', header, 18)[0] != 183:
@@ -37,22 +38,21 @@ def lower(source, library, inventory):
             offset = word >> 10 & 4095
             opcode = word & 0xffc003ff
             if opcode == 0x91000000:  # ADD x0,x0,#imm12
-                return '0', offset
+                return 0, offset
             widths = {0xf9400000: 8, 0xb9400000: 4, 0x79400000: 2, 0x39400000: 1}
             if opcode in widths:  # LDR x0/w0, LDRH w0 or LDRB w0 from [x0,#imm]
                 width = widths[opcode]
-                return str(width), offset * width
+                return width, offset * width
             return None
 
-        lowered = {}
-        with inventory.open() as records:
-            for row in csv.DictReader(records):
-                if row['translated_entry'] == 'True':
-                    name = row['windows_player_name']
-                    leaf = accessor(int(row['arm_export_rva'], 16))
-                    if leaf:
-                        lowered[name] = leaf
+        return {key: leaf for key, address in exports.items() if (leaf := accessor(address))}
 
+
+def lower(source, library, inventory):
+    with inventory.open() as records:
+        exports = {row['windows_player_name']: int(row['arm_export_rva'], 16)
+                   for row in csv.DictReader(records) if row['translated_entry'] == 'True'}
+    lowered = accessors(library, exports)
     indices = {name: i for i, name in enumerate(sorted(lowered))}
     if len(indices) > 64:
         raise ValueError('More accessors than validation mask bits')

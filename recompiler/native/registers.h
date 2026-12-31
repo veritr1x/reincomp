@@ -148,6 +148,9 @@ inline bool stateIsPlain(llvm::Function &function) {
         auto *slot = llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand());
         if (!slot) return false;
         for (auto *other : slot->users()) {
+          // Inlining emits lifetime markers for the callee's private
+          // State pointer slot. Neither marker observes the stored pointer.
+          if (auto *i = llvm::dyn_cast<llvm::Instruction>(other); i && i->isLifetimeStartOrEnd()) continue;
           const bool harmless = llvm::isa<llvm::StoreInst>(other) ||
               (llvm::isa<llvm::LoadInst, llvm::PtrToIntInst>(other) && other->use_empty());
           if (!harmless) return false;
@@ -247,7 +250,7 @@ class Liveness {
 
  private:
   // How a call instruction can hand the State on.
-  enum class Transfer { None, Poll, Return, Call, Jump, IndirectCall, IndirectJump, Emulated, Unknown };
+  enum class Transfer { None, Poll, Return, Call, Jump, IndirectCall, IndirectJump, Trap, Unknown };
 
   llvm::Function &function;
   const Program &program;
@@ -301,7 +304,7 @@ class Liveness {
       if (!further) return Transfer::None;
     }
     if (!takesState(call)) return Transfer::None;
-    return name == "__remill_error" || name == "__remill_sync_hyper_call" ? Transfer::Emulated : Transfer::Unknown;
+    return name == "__remill_sync_hyper_call" ? Transfer::Trap : Transfer::Unknown;
   }
 
   Set readAtCall(uint64_t callee) const { return (possible ? kArguments : 0) | (own ? 0 : program.of(callee).call); }
@@ -335,9 +338,8 @@ class Liveness {
         case Transfer::IndirectCall: live |= others | bytesOf(possible ? kArguments : 0); break;
         case Transfer::Jump: live = others | bytesOf(readAtJump(callee)); break;
         case Transfer::IndirectJump: live = others | bytesOf(possible ? kAll : 0); break;
-        // A trap, or an instruction the runtime carries out with the whole State. That is this
-        // function's business: its callers' registers mean nothing there.
-        case Transfer::Emulated: live = others | bytesOf(possible ? kAll : 0); break;
+        // A breakpoint can inspect the entire State and never returns.
+        case Transfer::Trap: live = others | bytesOf(possible ? kAll : 0); break;
         case Transfer::Unknown: live.set(); break;
       }
     } else if (auto *end = llvm::dyn_cast<llvm::ReturnInst>(&instruction)) {

@@ -19,6 +19,16 @@ sys.path.insert(0, str(ROOT / "player/native"))
 sys.path.insert(0, str(ROOT / "build"))
 import game_regions
 from generate_abi import ArmImage
+from metadata_accessors import accessors
+
+
+def metadata_getters(library, exports, names):
+    # Aliases for the same entry share one switch case and validation bit.
+    getters = accessors(library, {BIAS + exports[name]: exports[name] for name in names})
+    if len(getters) > 64:
+        raise ValueError("More metadata getters than validation mask bits")
+    return "".join(f"GETTER({pc:#x}, {width}, {offset}, {i})\n"
+                   for i, (pc, (width, offset)) in enumerate(getters.items()))
 
 
 def relocated_pointers(arm, slots):
@@ -325,6 +335,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
     generate("unlinked.inc", "".join(f"UNLINKED({pc:x})\n" for pc in sorted(unresolved.difference(entries))))
     generate("engine-names.inc", "".join(json.dumps(name) + ",\n" for name in sorted(registrations(unity))))
     generate("api.inc", "".join(f"API({name}, {BIAS + exports[name]:#x})\n" for name in names))
+    generate("metadata-getters.inc", metadata_getters(patched_library, exports, names))
     generate("init.inc", f"constexpr uintptr_t initOffset = {init[3]:#x}, initCount = {init[5] // 8};\n")
     generate("game-region.txt", region + "\n")
     generate("objects.txt", "".join(str(obj) + "\n" for obj in objects))

@@ -7,6 +7,14 @@ sum:
   add x0, x0, x1
   ret
 
+// An independently callable continuation. Its caller can forward V16
+// directly into the shift even though both labels must remain exported.
+vector_prefix:
+  neg v16.4s, v1.4s
+vector_tail:
+  sshl v0.4s, v16.4s, v2.4s
+  ret
+
 largest:
   cmp x0, x1
   csel x9, x0, x1, gt
@@ -33,6 +41,18 @@ touch:
   ret
 
 // --- Loops, which have to stop for the collector.
+// The ordinary build polls inside sum as well. Those extra polls must
+// not exhaust the comparison budget before this loop returns.
+repeat_sum:
+  stp x19, x30, [sp, #-16]!
+  mov w19, #2500
+1:
+  bl sum
+  subs w19, w19, #1
+  b.ne 1b
+  ldp x19, x30, [sp], #16
+  ret
+
 total:
   mov x8, xzr
   and x1, x1, #15

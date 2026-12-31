@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
 import {inflateSync} from "node:zlib";
 import {partition, cuts, backgroundOrder, runStartupJobs} from "../staged.mjs";
 import {firstLaunchWorkers} from "../worker-pool.mjs";
@@ -137,12 +138,12 @@ test("unseen battle branches rank by distinct targets, with a stable cold order"
 });
 
 test("saved-game title modules follow the prologue in first-use order, even after battle ranking",()=>{
-  const modules = [[0],[1],[2],[3],[4,5,6],[0x8361e18c],[0x70fe4868],
+  const modules = [[0],[1],[2],[3],[4,5,6],[0x8361e18c],[0x70e77d44],
     [7,0x83e52ff8],[0x8412d3ac],[0x82b4f768]].map((entries,id)=>({
     id,entries,tier:[0,1,4,5][id] ?? 6,
   }));
   const before = structuredClone(modules);
-  for (const calls of [new Set(),new Set([4,5,6,0x70fe4868])]) {
+  for (const calls of [new Set(),new Set([4,5,6,0x70e77d44])]) {
     const order = backgroundOrder(modules,calls);
     assert.deepEqual(order.map(m=>m.id),[9,1,8,7,6,2,3,5,4]);
   }
@@ -150,10 +151,14 @@ test("saved-game title modules follow the prologue in first-use order, even afte
 });
 
 test("the entire Global profile partitions exactly once at stock optimization levels",()=>{
-  assert.equal(tiers.length,607729);
-  const heads = (n,pc)=>Array.from({length:n},(_,i)=>pc+4*i);
-  const unity = heads(71252,0x70000000);
-  const il2cpp = heads(tiers.length-unity.length,0x80000000);
+  const heads = name => {
+    const text = fs.readFileSync(new URL(`../../../game/heads-${name}.txt`,import.meta.url),"utf8").replaceAll("\r\n","\n");
+    assert.equal(createHash("sha256").update(text).digest("hex"),profile.heads[name]);
+    return text.trim().split("\n").map(Number);
+  };
+  const unity = heads("unity"), il2cpp = heads("il2cpp");
+  assert.equal(tiers.length,unity.length + il2cpp.length);
+  const optimized = new Set([6,301,523].flatMap(i=>unity.slice(i*128,(i+1)*128)));
   const libraries = [{name:"unity",heads:unity},{name:"il2cpp",heads:il2cpp}];
   const wrapped = il2cpp.at(-1);
   const modules = partition(libraries,tiers,["--wrap=sub_"+wrapped.toString(16)]);
@@ -175,7 +180,7 @@ test("the entire Global profile partitions exactly once at stock optimization le
     for (const job of m.jobs) {
       assert.ok(job.entries.length<=128);
       for (const pc of job.entries) {
-        const o2 = job.lib.name==="unity" && [6,301,523].includes((pc-0x70000000)>>9);
+        const o2 = optimized.has(pc);
         assert.equal(job.level,o2?"-O2":"-O1");
         ++total;
       }
