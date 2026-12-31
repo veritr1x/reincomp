@@ -13,6 +13,7 @@ using namespace bunker::battle;
 extern "C" Memory *GAME_SUB(82a5f604)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(832852c4)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(82bb1d8c)(State &,addr_t,Memory *);
+extern "C" Memory *GAME_SUB(82c84454)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(832852d4)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(82c96430)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(8324bb4c)(State &,addr_t,Memory *);
@@ -99,14 +100,14 @@ static Memory *chooseAttacker(State &s,addr_t pc,Memory *memory) {
 
 // The native default-skill table has parallel attack and probability slots,
 // ordered by hit count. Start immediately with one hit and extend only
-// after the player has held through the preceding motion.
+// after a hold or a timed press at the preceding contact.
 static Memory *basicVariant(State &s,addr_t pc,Memory *memory) {
     const auto slots=s.gpr.x1.qword;
     const bool manual=scheduled && dequeued && slots && hash(scheduled)==fight.control;
     const int size=manual ? field_metadata::read<int>(slots+0x18) : 0;
     int index=-1;
     if (size>0 && size<=32) {
-        index=std::min(fight.chain,size-1);
+        index=std::min(fight.nextVariant(),size-1);
         while (index>=0 && !field_metadata::read<addr_t>(slots+32+index*8)) --index;
     }
     // Consume the ordinary roll to keep the game's random sequence intact.
@@ -183,6 +184,59 @@ static void rewardEvade(Id player,int share=10) {
     }
 }
 
+// CalculateAbnormal can attach poison before CalculateAttack has even
+// prepared its damage record. Keep the rolled effect alive until its own
+// impact. Never enumerate or remove effects already on the fighter.
+struct PendingStatus {
+    addr_t token=0;
+    Id from=0, to=0;
+    uint32_t root=0;
+};
+static std::array<PendingStatus,32> pendingStatus{};
+
+static Memory *attachStatus(State &s,addr_t pc,Memory *memory) {
+    auto original=[&] {return GAME_SUB(82c84454)(s,pc,memory);};
+    if (GetCurrentThreadId()!=owner || !enabled || s.gpr.x30.qword!=GAME_PC(83242ad8))
+        return original();
+    // At this call x25 holds the successful abnormal hit just appended to
+    // the list, and x1 is its ParameterAbnormal (both regional builds).
+    const auto info=s.gpr.x25.qword, effect=s.gpr.x1.qword;
+    using field_metadata::read;
+    if (!info || !effect || !s.gpr.x0.qword || read<int>(info+0x1c)!=1 ||
+        !read<uint8_t>(info+0x18) || read<addr_t>(info+0x28)!=effect) return original();
+    const auto from=read<Id>(info+0x10), to=read<Id>(info+0x14);
+    if (!fight.hostileFlow(from,to) || hash(s.gpr.x0.qword)!=to) return original();
+    auto data=field(GAME_PC(83e6b5d0),effect);
+    if (!data || read<int>(data+0x14)!=2) return original(); // negative polarity only
+    for (auto &entry:pendingStatus) if (!entry.root) {
+        auto ref=uint32_t(threads->Run(modules->Symbol(handle,"il2cpp_gchandle_new"),{effect,0}));
+        if (!ref) return original();
+        entry={info,from,to,ref};
+        trace("status-pending",from,to);
+        return returnValue(s,memory,0);
+    }
+    return original();
+}
+
+static void resolveStatus(PendingStatus &entry,bool apply) {
+    const auto pending=entry;
+    entry={}; // listeners can re-enter while the original attachment runs
+    if (apply) {
+        auto map=get(GAME_PC(8327fa5c));
+        auto actor=map ? threads->Run(GAME_PC(8328395c),{map,pending.to,0}) : 0;
+        auto effect=threads->Run(modules->Symbol(handle,"il2cpp_gchandle_get_target"),{pending.root});
+        if (actor && effect) {
+            threads->Run(GAME_PC(82c84454),{actor,effect,0});
+            trace("status-land",pending.from,pending.to);
+        }
+    }
+    threads->Run(modules->Symbol(handle,"il2cpp_gchandle_free"),{pending.root});
+}
+
+static void clearStatuses() {
+    for (auto &entry:pendingStatus) if (entry.root) resolveStatus(entry,false);
+}
+
 // The animation publishes one list per impact. Consume each hit once,
 // even when multiple listeners ask for the action key in the same frame.
 static void impactList(addr_t action) {
@@ -192,6 +246,25 @@ static void impactList(addr_t action) {
     auto n=field_metadata::read<int>(list+0x18);
     auto items=field_metadata::read<addr_t>(list+0x10);
     if (!items || n<=0 || n>256 || field_metadata::read<int>(items+0x18)<n) return;
+    // Inspect before take() so either ordering of the two records works.
+    // A standalone effect, a different impact or another victim still lands.
+    for (auto &entry:pendingStatus) if (entry.root) {
+        bool present=false, avoided=false;
+        for (int i=0;i<n;++i) {
+            auto info=field_metadata::read<addr_t>(items+32+i*8);
+            if (!info || field_metadata::read<Id>(info+0x10)!=entry.from ||
+                field_metadata::read<Id>(info+0x14)!=entry.to) continue;
+            const auto kind=field_metadata::read<int>(info+0x1c);
+            if (info==entry.token && kind==1) present=true;
+            else if (kind==2 && fight.dodgedContact(info,entry.from,entry.to)) avoided=true;
+        }
+        if (!present) continue;
+        if (avoided) {
+            std::memset(reinterpret_cast<void *>(entry.token+0x18),0,1);
+            trace("status-evade",entry.from,entry.to);
+        }
+        resolveStatus(entry,!avoided);
+    }
     for (int i=0;i<n;++i) {
         const auto info=field_metadata::read<addr_t>(items+32+i*8);
         if (!info) continue;
@@ -234,6 +307,7 @@ static void flowChanged(State &s) {
     } else if (!actor && s.gpr.x30.qword==GAME_PC(833cf354)) {
         const Id id = hash(field(GAME_PC(8315c1cc),s.gpr.x0.qword));
         // Some nonvisual flows don't dispatch a timeline event.
+        for (auto &entry:pendingStatus) if (entry.root && entry.from==id) resolveStatus(entry,true);
         for (auto &h:fight.hits) if (h.token && h.from==id) {
             trace("fallback",id,h.to);
             land(fight.take(h.token));
@@ -259,6 +333,10 @@ static void playing(State &s) {
     const Id move=c && !c->ally && s.gpr.x1.qword ?
         Id(field(GAME_PC(83b127c0),s.gpr.x1.qword)) : 0;
     fight.playing(id,shot,move);
+    // Calculation has finished. A standalone ailment has no damage
+    // contact to dodge, so don't hold it for the length of the animation.
+    for (auto &entry:pendingStatus)
+        if (entry.root && entry.from==id && !fight.hasContact(id,entry.to)) resolveStatus(entry,true);
     trace("play",id,int(shot));
 }
 
@@ -453,6 +531,7 @@ static void hide() {
     if (draw) draw(nullptr,nullptr);
     lastTarget = 0;
     fight.bufferedUntil = 0;
+    fight.clearLink();
     fight.shot = SkillShot::None;
 }
 
@@ -460,6 +539,7 @@ static bool configured();
 
 static void begin(addr_t instance, addr_t battle, unsigned number, int frame) {
     hide();
+    clearStatuses();
     nextWaveUntil=0;
     waveCleared=false;
     conductor = instance;
@@ -631,6 +711,10 @@ static Memory *update(State &s,addr_t pc,Memory *memory) {
     scheduled = 0;
     if (dequeued) {
         tactics().started(fight,*r.find(choice));
+        if (choice==fight.control) {
+            const auto *actor=fight.clock(choice);
+            trace("stage",choice,actor->stage,actor->linked,actor->riposte);
+        }
         trace("attack",choice,fight.control,running,request,int(fight.clock(choice)->kind));
     }
     return memory;
@@ -663,6 +747,7 @@ static bool configured() {
 static void destroyed(State &s) {
     if (GetCurrentThreadId()!=owner || s.gpr.x0.qword!=conductor) return;
     trace("end");
+    clearStatuses();
     if (enabled && waveCleared && wave<fight.capacity) nextWaveUntil=GetTickCount64()+8000;
     enabled = false;
     conductor = 0;
@@ -688,6 +773,7 @@ static constexpr bunker_events::Adaptation adaptations[] = {
     {GAME_PC(832852c4),"battleAttacker",chooseAttacker,nullptr},
     {GAME_PC(82bb1d8c),"battleVariant",basicVariant,nullptr},
     {GAME_PC(832478e4),"battlePrepareHit",nullptr,prepareHit},
+    {GAME_PC(82c84454),"battleAttachStatus",attachStatus,nullptr},
     {GAME_PC(832ccfe8),"battleImpact",nullptr,impactKey},
     {GAME_PC(8386ea64),"battleHitListener",nullptr,impactListener},
     {GAME_PC(832852d4),"battleImmediate",peekImmediate,nullptr},

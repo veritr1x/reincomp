@@ -29,11 +29,15 @@ On open battlefields, hold a direction to start walking and then run. Within 3.6
 
 Tap for a quick opener. Hold for a three-stage combo that loops back to the opener. Fighters with fewer moves reuse their last available variant. Every swing hurries to its first contact and then plays at its usual pace. A tap recovers quickly after the last hit. Release and steer to shorten recovery during a combo. You can queue one tap in the last 0.4 seconds of an attack.
 
+On desktop, tap again when **Link** lights up after the final hit of the opener or second swing. You have a third of a second at normal speed. **Linked** confirms that the next stage is queued. Watch the attack strip or the tag above your fighter. Incoming attack and dodge prompts take priority over the tag. Each linked swing adds 10 extra stagger before weapon and affinity bonuses. Time both taps to reach the finisher. Getting hit, switching fighters, or dodging cancels a queued link.
+
 Switching or dodging clears the queue. If you were holding attack, release it and press again to resume. Keep steering through a switch to start moving as soon as the incoming fighter is free. A teammate finishing a basic attack completes it at a faster rate. Skills keep their usual timing.
 
 **INCOMING** means a strike is aimed at your fighter. **ATTACK** marks its source, even if you have another target selected. Wait for **DODGE** during the swing. Steer and dodge to step in that direction, or dodge without steering to backstep away from the selected enemy. At an edge the step shortens. If there is no room, the fighter can evade in place when the animation is available. Protection starts immediately even if a skill is still finishing and the fighter cannot move. **EVADED** confirms a miss.
 
 Each enemy opens with a plain attack and then mixes in two other kinds. A **QUICK** attack plays a quarter faster, deals a quarter less damage to your fighter and lets the enemy act again sooner. A **HEAVY** attack plays a fifth slower, deals one and a half times as much damage to your fighter and leaves the enemy resting longer. The enemy you have locked on to attacks a little more often than the others. In a quest with several waves, enemies rest less and strike sooner in the second wave, and again in the third.
+
+On desktop, dodging a damaging hit also prevents negative effects such as poison attached to that same impact. A later hit can still poison you. Dodging leaves existing effects, status-only moves and effects on other fighters alone.
 
 Dodge just before contact for **PERFECT**. This adds 10% of a full charge to your active skills and opens a one-second counter window at normal speed. Press attack to counter. One dodge earns the bonus once, even if it avoids several hits. A perfect dodge of a heavy attack also fills a third of that enemy's stagger bar.
 
@@ -50,6 +54,8 @@ Your companions wait longer between attacks while you are attacking yourself, an
 A short sound plays when **DODGE** appears, on an assist and when an enemy breaks. A stronger blow pauses the picture longer, and a break pushes the camera hardest.
 
 Your two weapon skills sweep the camera in opposite directions. The ultimate starts with a closer, lower shot and pulls back to show the impact. The camera eases out for incoming hits and dodges. Switching characters or ending the skill returns you to the arena view. Free camera keeps priority.
+
+On desktop the arena camera measures the enemies once per wave. For a tall enemy it aims higher, lowers the viewing angle and pulls back to fit the enemy and your fighter above the party bar. It leaves room for a giant even when you target a smaller enemy, then gives the giant more space when it attacks you. The range depends on the window shape and field of view. Walls and pillars still limit how far it can pull back.
 
 On Bunker for Android and iOS, drag on the left to steer. Tap or hold **Attack** on the right. Use **Dodge**, **Target** and **Switch** above the party bar.
 

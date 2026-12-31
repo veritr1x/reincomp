@@ -2,6 +2,7 @@
 // points at the enemy centroid and spins when the player runs through it.
 #pragma once
 #include "real_time_view.h"
+#include <cstdlib>
 
 namespace bunker::battle {
 struct CameraRig {
@@ -17,6 +18,49 @@ struct CameraRig {
     bool posed=false;
     int lastImpact=-1, lastPerfect=-1;
     float recoil=0;
+    static constexpr float ordinary = 2.2f;
+    unsigned measuredWave=0;
+    struct Size { Id id=0; float height=ordinary; };
+    std::array<Size,maxActors> measured{};
+
+    static float boundedHeight(float value) {
+        return std::isfinite(value) ? std::clamp(value,ordinary,12.f) : ordinary;
+    }
+    // Remember only the measurement. Never hold an actor across Unity frames.
+    template<class Find>
+    float measure(unsigned number, Id id, Find actor, Object method) {
+        if (!id || !method) return ordinary;
+        if (measuredWave!=number) { measured={}; measuredWave=number; }
+        for (auto &entry:measured) {
+            if (entry.id==id) return entry.height;
+            if (entry.id) continue;
+            auto goal=actor(id);
+            if (!goal) return ordinary;
+            Unity optional=u;
+            const float value=optional.value<float>(optional.call(method,goal));
+            entry={id,boundedHeight(value)};
+            if (u.report && std::getenv("REINCOMP_TRACE_REAL_TIME")) {
+                char message[128];
+                std::snprintf(message,sizeof message,"Real-time target %u height %.2f framed %.2f",
+                              unsigned(id),value,entry.height);
+                u.report(message);
+            }
+            return entry.height;
+        }
+        return ordinary;
+    }
+
+    // Leave headroom for a large attacker beside the lock-on. The height
+    // floor keeps switching targets from repeatedly zooming in and out.
+    template<class Find>
+    float encounterHeight(const Display &d, Object goal, Find actor, Object method) {
+        float size=goal ? measure(d.wave,d.target,[&](Id){return goal;},method) : ordinary;
+        for (auto id:d.enemies) if (id && id!=d.target) {
+            const float other=measure(d.wave,id,actor,method);
+            if (other>=4.f) size=std::max(size,other*(id==d.threat ? 1.f : .90f));
+        }
+        return size;
+    }
     bool init(Resolve resolve,Log log) {
         if (prepared) return !u.failed;
         prepared = true;
@@ -59,14 +103,15 @@ struct CameraRig {
 
     // A near fighter's feet need clearance from the portrait bar. Fit
     // the upper body of the far fighter below the action strip as well.
-    float framing(Vec3 actor,Vec3 axis,float pitch,float tanHalfFov,float aspect) const {
+    float framing(Vec3 actor,Vec3 axis,float pitch,float tanHalfFov,float aspect,
+                  float size=ordinary) const {
         const float forward=(actor.x-centre.x)*axis.x+(actor.z-centre.z)*axis.z;
         const float side=(actor.x-centre.x)*axis.z-(actor.z-centre.z)*axis.x;
         const float s=std::sin(pitch), c=std::cos(pitch);
-        const float foot=actor.y-centre.y, head=foot+2.2f;
+        const float foot=actor.y-centre.y, head=foot+size;
         const float low=-(forward*s+foot*c)/(.58f*tanHalfFov) - (forward*c-foot*s);
         const float high=(forward*s+head*c)/(.64f*tanHalfFov) - (forward*c-head*s);
-        const float across=(std::abs(side)+.55f)/(.8f*tanHalfFov*aspect) - (forward*c-head*s);
+        const float across=(std::abs(side)+size*.25f)/(.8f*tanHalfFov*aspect) - (forward*c-head*s);
         return std::max({low,high,across});
     }
 
@@ -79,7 +124,10 @@ struct CameraRig {
 
     // Choreography follows battle time, including double speed. Smooth the
     // camera on render time so a cancelled cast eases back between ticks.
-    Frame compose(const Display &d,Vec3 me,Vec3 target,float degrees,float aspect,float seconds,bool start) {
+    Frame compose(const Display &d,Vec3 me,Vec3 target,float degrees,float aspect,float seconds,bool start,
+                  float targetHeight=ordinary) {
+        const float size=boundedHeight(targetHeight), extra=size-ordinary;
+        if (!std::isfinite(aspect) || aspect<=0) aspect=16.f/9;
         const bool ultimate=d.shot==SkillShot::Ultimate, second=d.shot==SkillShot::Second;
         const float age=d.shotAge;
         const float duration=ultimate ? 84.f : 54.f;
@@ -122,7 +170,9 @@ struct CameraRig {
         // Start close to the caster, then open up to show the impact.
         const float weight=std::clamp(.43f-ahead*.017f,.30f,.54f)*(1.f-.74f*focus);
         Vec3 aim=add(me,delta,weight);
-        aim.y=me.y+.73f+.33f*focus;
+        // Aim between the player's feet and the enemy's crown. A skill
+        // close-up follows its caster, then opens back out onto the pair.
+        aim.y=me.y+.73f+.33f*focus+.50f*extra*(1-focus);
         // A distant lock-on can legitimately put the player over five
         // units from the centre. Never snap to the aim point on that basis.
         const float lag=length(add(aim,centre,-1));
@@ -131,12 +181,13 @@ struct CameraRig {
         centre=add(centre,add(aim,centre,-1),track);
         const float zoom=std::clamp(44.f/std::clamp(degrees,30.f,78.f),.80f,1.24f);
         const float tangent=std::tan(std::clamp(degrees,30.f,78.f)*.0087266463f);
-        const float pitch=.55f+std::clamp(-ahead*.042f,0.f,.18f)-.43f*focus;
+        const float pitch=.55f+std::clamp(-ahead*.042f,0.f,.18f)-.43f*focus
+                          -std::min(.24f,extra*.05f)*(1-focus);
         const float wide=(7.9f+spacing*.31f)*zoom;
-        const float pair=std::max(wide,framing(target,axis,pitch,tangent,aspect));
+        const float pair=std::max(wide,framing(target,axis,pitch,tangent,aspect,size));
         const float range=std::max(pair+(4.4f*zoom-pair)*focus,
                                    framing(me,axis,pitch,tangent,aspect));
-        return {axis,pitch,std::clamp(range,7.5f-3.2f*focus,14.8f)};
+        return {axis,pitch,std::clamp(range,7.5f-3.2f*focus,14.8f+2.8f*extra)};
     }
 
     float handoff(bool start,bool cleared,float seconds) {
@@ -200,12 +251,14 @@ struct CameraRig {
             axis.y=0;
             if (length(axis)<.2f || !valid(axis)) return false;
             heading=add({},axis,1.f/length(axis));
+            measuredWave=0;
             wave=d.wave;
             if (u.report) u.report("Real-time battles: arena camera active");
         }
         const float seconds=std::clamp(u.value<float>(u.call(dt)),.001f,.08f);
         const float aspect=view.v.h ? float(view.v.w)/view.v.h : 16.f/9.f;
-        const auto frame=compose(d,me,target,u.value<float>(u.call(fov,cam)),aspect,seconds,start);
+        const auto frame=compose(d,me,target,u.value<float>(u.call(fov,cam)),aspect,seconds,start,
+                                 encounterHeight(d,goal,actor,view.actorHeight));
         float desired=frame.pitch;
         const float range=start ? frame.range :
             distance+(frame.range-distance)*(1-std::exp(-seconds*(6.f+6.f*focus)));

@@ -3,6 +3,14 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Real-time battles on Windows
+
+- The camera leaves room for a giant even when you target a smaller enemy.
+- Tap attack when **LINK** appears above your fighter to chain the next swing and deal extra stagger. **LINKED** confirms the timing. Dodge warnings take priority.
+- Dodging a damaging hit also avoids poison and other negative effects attached to that impact. Poison already on your fighter keeps ticking.
+
 ## 1.16.3 (2026-12-30)
 
 ### Memoirs in Global and JP

@@ -213,6 +213,32 @@ static void dodges() {
     b.release(97);
 }
 
+static void statusContacts() {
+    const auto r=party();
+    Battle b;
+    b.advance(r,17,1);
+    assert(!b.hostileFlow(97,17));
+    b.reserve(97);
+    b.started(*r.find(97));
+    assert(b.hostileFlow(97,17) && !b.hostileFlow(97,18));
+    assert(!b.hasContact(97,17)); // standalone ailment
+    assert(b.defer(1,97,17,100) && b.defer(2,97,17,101));
+    b.playing(97);
+    assert(b.hasContact(97,17) && !b.hasContact(97,18));
+    assert(!b.dodgedContact(1,97,17));
+    assert(b.input({false,false,true}));
+    assert(b.dodgedContact(1,97,17) && !b.dodgedContact(1,98,17));
+    assert(!b.dodgedContact(1,97,18) && !b.dodgedContact(3,97,17));
+    assert(b.take(1).token && !b.dodgedContact(1,97,17));
+    b.advance(r,17,invulnerable);
+    assert(!b.dodgedContact(2,97,17) && b.take(2).token);
+    assert(!b.hasContact(97,17));
+    b.reserve(97);
+    assert(!b.hostileFlow(97,17)); // ambiguous overlapping flows
+    b.reserve(18);
+    assert(!b.hostileFlow(18,17)); // friendly effects pass through
+}
+
 static void chains() {
     const auto r=party();
     Battle b;
@@ -246,6 +272,68 @@ static void chains() {
     assert(b.choose(r,1,0,98)==17); // free to retarget during a special
     b.release(97);
     assert(b.choose(r,0,0,97)==17);
+}
+
+static void timedLinks() {
+    auto r=party();
+    Battle b;
+    b.advance(r,17,1);
+    auto opener=[&] {
+        b.reserve(17);
+        b.started(*r.find(17));
+        b.playing(17);
+        b.track(1,17,97);
+        b.track(2,17,97);
+        assert(b.contact(1,17,97));
+        assert(!b.display(r,1).linkReady); // wait for the final contact
+        assert(b.contact(2,17,97));
+        b.release(17);
+    };
+    opener();
+    assert(b.display(r,1).linkReady && b.clock(97)->stagger==15);
+    const auto contact=b;
+    b.advance(r,17,linkWindow-1);
+    b.input({true,true});
+    b.input({}); // releasing the button does not abandon the committed link
+    assert(b.nextVariant()==1 && b.display(r,1).linkQueued);
+    b.advance(r,17,manualRecovery);
+    assert(b.choose(r,0)==17);
+    b.reserve(17);
+    assert(b.nextVariant()==1);
+    b.started(*r.find(17));
+    assert(b.clock(17)->stage==2 && b.clock(17)->linked);
+    b.playing(17);
+    b.track(3,17,97);
+    assert(b.contact(3,17,97) && b.clock(97)->stagger==50);
+    b.input({true});
+    assert(b.nextVariant()==2 && b.display(r,1).recover);
+    b.release(17);
+    b.advance(r,17,manualRecovery);
+    b.reserve(17);
+    b.started(*r.find(17));
+    b.playing(17);
+    b.track(4,17,97);
+    assert(b.contact(4,17,97) && b.clock(97)->brokenUntil>b.tick);
+    assert(b.clock(17)->stage==3 && !b.display(r,1).linkReady);
+
+    b=contact;
+    b.advance(r,17,linkWindow);
+    assert(!b.display(r,1).linkReady);
+    b.input({true});
+    assert(!b.nextVariant() && b.buffered());
+    for (int stop=0;stop<7;++stop) {
+        b=contact;
+        b.input({true});
+        assert(b.nextVariant()==1);
+        if (stop==0) b.select(18);
+        if (stop==1) b.input({false,false,true});
+        if (stop==2) b.input({false,false,false,true});
+        if (stop==3) b.struck(17);
+        if (stop==4) b.advance(r,17,linkBuffer+1);
+        if (stop==5) b.started(*r.find(17),false);
+        if (stop==6) b.playing(17,SkillShot::First);
+        assert(!b.buffered() && !b.nextVariant() && !b.display(r,1).linkQueued);
+    }
 }
 
 static void pressure() {
@@ -365,7 +453,7 @@ static void pressure() {
     a.advance(r,18,cueLead+assistLead);
     assert(a.evading(17) && !a.evading(18));
     a.advance(r,18,assistGuard);
-    assert(!a.evading(17) && a.take(1).spared);
+    assert(!a.evading(17) && a.dodgedContact(1,97,17) && a.take(1).spared);
 
     // Every fighter may answer a break once, and each answer keeps it open.
     Battle c;
@@ -870,6 +958,68 @@ static void cinematics() {
     }
 }
 
+static void targetFraming() {
+    Display d{};
+    d.target=97;
+    d.wave=1;
+    CameraRig rig;
+    static int calls;
+    static float sample;
+    rig.u.runtime_invoke=[](Object,Object,Object *,Object *) -> Object { ++calls; return &sample; };
+    rig.u.object_unbox=[](Object box) { return box; };
+    auto actor=[&](Id) -> Object { return &d; };
+    sample=8;
+    assert(rig.encounterHeight(d,&d,actor,nullptr)==2.2f);
+    assert(rig.encounterHeight(d,&d,actor,&sample)==8 && rig.encounterHeight(d,&d,actor,&sample)==8 && calls==1);
+    ++d.target;
+    sample=1.7f;
+    assert(rig.encounterHeight(d,&d,actor,&sample)==2.2f && calls==2);
+    d.enemies={97,98,0};
+    assert(std::abs(rig.encounterHeight(d,&d,actor,&sample)-7.2f)<.001f && calls==2);
+    d.threat=97;
+    assert(rig.encounterHeight(d,&d,actor,&sample)==8 && calls==2);
+    d.enemies={};
+    d.threat=0;
+    ++d.wave;
+    sample=6;
+    assert(rig.encounterHeight(d,&d,actor,&sample)==6 && calls==3);
+    assert(rig.encounterHeight(d,nullptr,actor,&sample)==2.2f);
+    assert(CameraRig::boundedHeight(NAN)==2.2f && CameraRig::boundedHeight(INFINITY)==2.2f);
+    assert(CameraRig::boundedHeight(-1)==2.2f && CameraRig::boundedHeight(1000)==12);
+
+    rig.heading={0,0,1};
+    Vec3 me{};
+    for (float aspect:{9.f/16,4.f/3,16.f/9,21.f/9}) {
+        for (float height:{4.f,8.f,12.f}) for (float fov:{36.f,44.f,60.f}) {
+            for (auto target:{Vec3{0,0,4},Vec3{2,0,2},Vec3{-1,0,-2}}) {
+                const auto f=rig.compose(d,me,target,fov,aspect,1.f/60,true,height);
+                const float tangent=std::tan(fov*.0087266463f);
+                // Independently project the player's feet and the target's
+                // crown into the space between the two HUD bands.
+                for (auto p:{me,target,Vec3{target.x,height,target.z}}) {
+                    const Vec3 v=CameraRig::add(p,rig.centre,-1);
+                    const float depth=f.range+v.z*std::cos(f.pitch)-v.y*std::sin(f.pitch);
+                    const float y=(v.z*std::sin(f.pitch)+v.y*std::cos(f.pitch))/(depth*tangent);
+                    assert(depth>0 && y>=-.581f && y<=.641f);
+                    assert(std::abs(v.x)/(depth*tangent*aspect)<.801f);
+                }
+            }
+        }
+    }
+    auto step=[&](float size,bool start) {
+        return rig.compose(d,me,{0,0,4},44,16.f/9,1.f/60,start,size);
+    };
+    const auto plain=step(1.8f,true);
+    assert(plain.range==step(NAN,true).range);
+    const auto giant=step(9,true);
+    assert(giant.range>plain.range && giant.pitch<plain.pitch);
+    const float high=rig.centre.y;
+    step(2,false);
+    assert(rig.centre.y<high && rig.centre.y>2);
+    for (int i=0;i<90;++i) step(2,false);
+    assert(std::abs(rig.centre.y-.73f)<.01f);
+}
+
 static void footwork() {
     Footwork f;
     MotionSample s{1,17,97,{0,0,6},6};
@@ -1068,11 +1218,14 @@ int main() {
     manualPlayback();
     timelineSpeed();
     dodges();
+    statusContacts();
     chains();
+    timedLinks();
     pressure();
     combatFeel();
     feedback();
     cinematics();
+    targetFraming();
     footwork();
     devices();
     simulation();

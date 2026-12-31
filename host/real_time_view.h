@@ -37,7 +37,7 @@ struct View {
     Object create{}, add{}, parent{}, active{}, transform{}, position{}, size{}, angles{};
     Object destroy{}, builtin{}, renderMode{}, order{}, text{}, align{}, font{}, fontSize{}, style{};
     Object colour{}, raycast{}, width{}, height{}, main{}, project{}, world{}, actorMap{}, lookup{};
-    Object controller{}, accessor{}, head{}, chest{}, actorPos{};
+    Object controller{}, accessor{}, head{}, chest{}, actorPos{}, actorHeight{};
     Object presenters{}, find{}, loss{}, componentTr{};
     Object waveViews{}, readFace{}, tmp{}, tmpColour{}, tmpText{}, tmpSize{}, tmpFont{}, tmpAlign{}, wrapping{}, spacing{};
     size_t waveCount{};
@@ -108,6 +108,8 @@ struct View {
         auto rig = u.klass("Dark.Animation.Actor","ActorAccessor");
         accessor = u.method(ctrl,"get_Accessor");
         actorPos = u.method(ctrl,"get_Position");
+        // Optional. A missing height must not disable the HUD or camera.
+        if (ctrl) actorHeight = u.class_get_method_from_name(ctrl,"GetActorHeight",0);
         head = u.method(rig,"get_BoneHead");
         chest = u.method(rig,"get_MiddleLocator");
         return !u.failed;
@@ -585,17 +587,19 @@ struct View {
         Mark me = locate(camera,map,d.player,true), enemy = locate(camera,map,d.target,false);
         const bool cue = d.dodgeCue && !d.guarded && !d.dodgeLeft;
         const bool warning=d.warning>=0 || d.evadeLeft || d.guarded || d.dashLeft || d.assist;
+        const bool link=!warning && (d.linkReady || d.linkQueued);
         if (me.valid && enemy.valid && std::abs(me.at.x-enemy.at.x)<110 &&
-            std::abs(me.at.y-enemy.at.y)<(warning ? 75.f : 50.f)) {
-            float above=me.at.y+(warning ? 80.f : 60.f);
+            std::abs(me.at.y-enemy.at.y)<(warning || link ? 75.f : 50.f)) {
+            float above=me.at.y+(warning || link ? 80.f : 60.f);
             enemy.at.y=above<halfY-79 ? above : me.at.y-60;
         }
         marker(v.self,me,d.health,true);
-        show(v.alert,me.valid && warning);
+        show(v.alert,me.valid && (warning || link));
         if (v.alert.on) {
             const bool success=d.evadeLeft || d.guarded || d.dashLeft || d.assist;
-            paint(v.alert,success ? ivory : cue ? neutral : brass);
-            write(v.cue,d.assist ? "ASSIST" : d.perfect ? "PERFECT" : d.evadeLeft ? "EVADED" :
+            paint(v.alert,success || (link && d.linkQueued) ? ivory : cue ? neutral : brass);
+            write(v.cue,link ? (d.linkQueued ? "LINKED" : "LINK") :
+                  d.assist ? "ASSIST" : d.perfect ? "PERFECT" : d.evadeLeft ? "EVADED" :
                   success ? "DODGING" : !cue ? (d.threatKind==Strike::Heavy ? "HEAVY" : "INCOMING") :
                   !touch && d.pad ? padPrompts.cue : "DODGE");
             // Only prompt a dodge once it can actually cover the strike.
@@ -660,11 +664,13 @@ struct View {
         }
         const bool queued = d.buffered && !d.ready && !d.attacking;
         write(v.attack.status,d.counterReady ? "Counter" : d.riposte ? "Riposte" :
+              d.linkQueued ? "Linked" : d.linkReady ? "Link" :
               d.stage==3 ? "Finisher" : d.extending ? (d.stage==2 ? "Chain II" : "Chain I") :
               d.attacking ? "Attacking" : queued ? "Queued" : d.ready ? "Ready" : "Cooldown");
-        paint(v.attack.button,d.ready || (touched & Controls::Attack) ? neutral : grey);
-        if (!touch) paint(v.attack.key,d.ready ? paper : grey);
-        paint(v.attack.status,d.ready || queued ? ivory : grey);
+        const bool inviting=d.ready || d.linkReady;
+        paint(v.attack.button,inviting || (touched & Controls::Attack) ? neutral : grey);
+        if (!touch) paint(v.attack.key,inviting ? paper : grey);
+        paint(v.attack.status,d.linkReady ? brass : d.ready || queued || d.linkQueued ? ivory : grey);
         write(v.dodge.status,cue ? "Now" : d.dodgeLeft ? "Recovering" : "Ready");
         paint(v.dodge.button,d.dodgeLeft && !(touched & Controls::Dodge) ? grey : neutral);
         if (!touch) paint(v.dodge.key,d.dodgeLeft ? grey : paper);

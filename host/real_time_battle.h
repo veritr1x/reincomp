@@ -18,6 +18,7 @@ constexpr int cueLead = 13, basicCueDelay = 31-cueLead, skillCueDelay = 47-cueLe
 constexpr int perfectTicks = 4, counterWindow = 30, breakDuration = 75;
 constexpr int manualRecovery = 24, allyRecovery = 150, enemyRecovery = 166;
 constexpr int startGap = 16, warningGap = 22, inputBuffer = 12;
+constexpr int linkWindow = 10, linkBuffer = 36;
 // A switch this close to the dodge cue covers the fighter who leaves.
 constexpr int assistLead = 6, assistGuard = 26, chainExtend = 20;
 constexpr int comboGap = 90, supportWindow = 75;
@@ -161,6 +162,8 @@ struct Display {
     Strike pacedKind = Strike::Normal, threatKind = Strike::Normal;
     int combo = 0, chain = 0, edge = 0;
     bool assist = false;
+    bool linkReady = false, linkQueued = false;
+    std::array<Id,3> enemies{};
 };
 
 struct Actor {
@@ -231,7 +234,7 @@ struct Clock {
     bool ally = false, basic = false;
     int readyAt = 0, manualAt = 0, dodgeAt = -dodgeRecovery, evadedAt = -60;
     int perfectAt = -60, counterUntil = 0, stagger = 0, brokenUntil = 0;
-    bool riposte = false;
+    bool riposte = false, linked = false;
     // Each fighter may answer one break with a switch attack.
     std::array<Id,3> tags{};
     int attacks = 0, guardUntil = 0;
@@ -250,6 +253,11 @@ struct Battle {
     Id control = 0, incoming = 0, preparing = 0;
     int strikeAt = 0, nextWarning = 0, nextStart = 0, bufferedUntil = 0;
     int chain = 0;
+    // A fresh press just after contact can advance a tap through the
+    // same variants as holding. Keep it through release and recovery.
+    int linkUntil = 0, linkVariant = 0, queuedVariant = 0;
+    void clearLink() { linkVariant=queuedVariant=0; }
+    int nextVariant() const { return queuedVariant && buffered() ? queuedVariant : chain; }
     int handoffUntil = 0;
     bool held = false;
     bool moving = false, requireRelease = false;
@@ -313,9 +321,14 @@ struct Battle {
             // Award once per target on its final strike, even for an area skill.
             for (auto &other:outgoing)
                 if (other.token && other.from==from && other.to==to) return true;
+            if (c->basic && !c->riposte && c->stage>0 && c->stage<3 && !evading(from)) {
+                linkVariant=c->stage;
+                linkUntil=tick+linkWindow;
+            }
             if (enemy->brokenUntil>tick) return true;
             int gain=c->skill==SkillShot::Ultimate ? 70 : c->riposte ? 40 :
                 !c->basic ? 30 : c->stage==3 ? 60 : c->stage==2 ? 25 : 15;
+            if (c->linked) gain+=10;
             // The game's own affinities and weapons shape the stagger.
             if (to==focus && edge) gain=edge>0 ? gain*3/2 : gain*3/4;
             if (weapon==Weapon::Greatsword) gain=gain*13/10;
@@ -374,7 +387,13 @@ struct Battle {
         return true;
     }
     // A hit on the controlled fighter ends the run of hits.
-    void struck(Id id) { if (id==control) combo=0; }
+    void struck(Id id) {
+        if (id==control) {
+            combo=0;
+            if (queuedVariant) bufferedUntil=0;
+            clearLink();
+        }
+    }
     int chained(Id target) {
         auto *enemy=clock(target);
         int used=0;
@@ -409,10 +428,24 @@ struct Battle {
         timings[timingIndex++%timings.size()]={c->move,h.ordinal,delay};
     }
 
-    bool defer(uintptr_t token,Id from,Id to,int damage) {
+    Clock *hostileFlow(Id from,Id to) {
         auto *attacker=clock(from);
-        if (!token || !attacker || attacker->ally || attacker->flows!=1 ||
-            to!=control || damage<=0) return false;
+        return to && to==control && attacker && !attacker->ally && attacker->flows==1 ? attacker : nullptr;
+    }
+    bool hasContact(Id from,Id to) const {
+        for (const auto &h:hits) if (h.token && h.from==from && h.to==to) return true;
+        return false;
+    }
+    // A status can share the impact list with several victims. Only an
+    // evaded damage record for the same attacker and victim protects it.
+    bool dodgedContact(uintptr_t token,Id from,Id to) {
+        for (const auto &h:hits) if (token && h.token==token && h.from==from && h.to==to)
+            return h.spared || evading(to);
+        return false;
+    }
+    bool defer(uintptr_t token,Id from,Id to,int damage) {
+        auto *attacker=hostileFlow(from,to);
+        if (!token || !attacker || damage<=0) return false;
         int ordinal=0;
         for (const auto &h:hits) if (h.token && h.from==from) ++ordinal;
         for (auto &h:hits) if (!h.token) {
@@ -453,6 +486,7 @@ struct Battle {
             moving=held=false;
             followUp=0;
             chain=0;
+            clearLink();
             shot = SkillShot::None;
         }
     }
@@ -469,6 +503,7 @@ struct Battle {
             c->move=0;
             c->skill=SkillShot::None;
             c->riposte=false;
+            c->linked=false;
             c->kind=Strike::Normal;
             c->rolling=false;
             ++c->flows;
@@ -496,10 +531,11 @@ struct Battle {
             }
         }
         if (id == control) {
-            // A manually queued skill can take the place of the tag attack.
+            // A manually queued skill can take the place of a tag or link.
             // Don't dispatch another automatic basic when the skill ends.
-            if (followUp && skill!=SkillShot::None) {
-                bufferedUntil=0;
+            if (skill!=SkillShot::None) {
+                if (followUp || queuedVariant) bufferedUntil=0;
+                clearLink();
                 followUp=0;
             }
             shot = skill;
@@ -595,18 +631,23 @@ struct Battle {
         if (!keys.held || keys.attack) requireRelease=false;
         held=keys.held && !requireRelease && !keys.cancel && c;
         moving=keys.moving && !keys.cancel && c;
-        if (tick>bufferedUntil) followUp=0;
+        if (tick>bufferedUntil) {
+            followUp=0;
+            queuedVariant=0;
+        }
         if (followUp && keys.cycle) {
             followUp=0;
             bufferedUntil=0;
         }
         if (!held || keys.attack) chain=0;
         if (keys.cancel || !c) {
+            clearLink();
             followUp=0;
             bufferedUntil = 0;
             return false;
         }
         if (keys.dodge && tick - c->dodgeAt >= dodgeRecovery) {
+            clearLink();
             followUp=0;
             requireRelease=keys.held;
             held=false;
@@ -619,7 +660,13 @@ struct Battle {
             bufferedUntil = 0;
             return true;
         }
-        if (keys.attack && !followUp) bufferedUntil = std::max(tick+inputBuffer,c->counterUntil-1);
+        if (keys.attack && !followUp && !queuedVariant) {
+            if (linkVariant && tick<linkUntil && c->counterUntil<=tick) {
+                queuedVariant=linkVariant;
+                linkVariant=0;
+                bufferedUntil=tick+linkBuffer;
+            } else bufferedUntil=std::max(tick+inputBuffer,c->counterUntil-1);
+        }
         if (held) bufferedUntil = std::max(bufferedUntil,tick);
         return false;
     }
@@ -692,12 +739,14 @@ struct Battle {
         c->manualAt = tick + manualRecovery*1000/agility;
         nextStart = tick + startGap;
         if (a.id == control) {
-            bufferedUntil = 0;
-            c->stage=basic ? chain+1 : 0;
+            c->stage=basic ? nextVariant()+1 : 0;
             c->riposte=basic && (followUp || c->counterUntil>tick);
+            c->linked=basic && !c->riposte && queuedVariant && buffered();
+            clearLink();
+            bufferedUntil = 0;
             followUp=0;
             c->counterUntil=0;
-            chain=basic && held ? (chain+1)%3 : 0;
+            chain=basic && held ? c->stage%3 : 0;
         }
         if (a.id == incoming) {
             incoming = 0;
@@ -735,6 +784,11 @@ struct Battle {
                 d.pacedKind=enemy.kind;
             }
         d.combo=tick-comboAt<=comboGap ? combo : 0;
+        size_t foes=0;
+        for (int i=0; i<r.count && foes<d.enemies.size(); ++i) {
+            const auto &opponent=r.members[i];
+            if (!opponent.ally && opponent.active) d.enemies[foes++]=opponent.id;
+        }
         d.chain=chained(target);
         d.edge=target && target==focus ? edge : 0;
         d.assist=tick-assistAt<18;
@@ -761,13 +815,15 @@ struct Battle {
         d.extending=d.quickBasic && held && tick-shotAt>=3;
         d.riposte=d.quickBasic && c->riposte;
         d.counterReady=c->counterUntil>tick || followUp;
+        d.linkQueued=queuedVariant && buffered();
+        d.linkReady=!d.counterReady && !d.linkQueued && !held && linkVariant && tick<linkUntil;
         d.perfectAt=c->perfectAt;
         d.perfect=tick-c->perfectAt<18;
         d.impactAge=tick-impactAt;
         d.impactStrength=impactStrength;
         d.contactAt=c->flows ? c->lastContact : -1;
         d.recover=d.quickBasic && c->lastContact>=0 &&
-                  ((!held && (moving || c->stage==1)) || since<dashDuration);
+                  ((!held && (moving || c->stage==1 || d.linkQueued)) || since<dashDuration);
         for (auto &h:outgoing) if (h.token && h.from==control) d.recover=false;
         if (const auto *enemy=clock(target)) {
             d.broken=std::clamp(enemy->brokenUntil-tick,0,breakDuration);

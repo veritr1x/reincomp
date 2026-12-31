@@ -41,6 +41,7 @@ CASES = (
     ("-O2 -static " + PLAYER + "dlss-sharpen.cpp",),
     ("-O2 -static " + PLAYER + "frame-times.cpp",),
     ("-O2 -static " + PLAYER + "script-lookup.cpp",),
+    ("-O2 -static " + PLAYER + "real-time-battle.cpp",),
     ("-O2 -static " + PLAYER + "hdr-output.cpp -lopengl32 -lgdi32 -ldxgi -ld3d11 -ldcomp",),
     ("-O2 -static " + PLAYER + "hdr-vulkan.cpp -lopengl32 -lgdi32",),
     ("-O2 -static " + PLAYER + "gpu-choice.cpp -lopengl32 -lgdi32",),
