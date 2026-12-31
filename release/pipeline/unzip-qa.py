@@ -4,8 +4,7 @@ reg,mode,path=sys.argv[1:]
 assert mode in ('trial','official') and reg in ('global','jp')
 r=Path(__file__).resolve().parents[1]
 p=Path(path)
-suffix='-jp' if reg=='jp' else ''
-assert p.stem==f'reincomp-builder{suffix}-@VERSION@'
+assert p.stem==('@JP_BUILDER@' if reg=='jp' else '@GLOBAL_BUILDER@')
 out=r/'private-tests'/f'tools-{mode}-{reg}'
 out.mkdir(exist_ok=False)
 assert not (out/p.stem).exists()

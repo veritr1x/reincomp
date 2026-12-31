@@ -17,7 +17,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "build"))
-from desktop_release import VERSION, WEB, desktop_release
+from desktop_release import VERSION, WEB, desktop_release, offline_builder_name
 from portable_inputs import NOTICES, PORTABLE, digest
 
 
@@ -98,7 +98,7 @@ def stage(builder, jp, out, bunker, template=None):
     import build_site
 
     check_workers(bunker / "web", jp)
-    if builder.name != f"reincomp-builder-jp-{VERSION}.zip" or digest(builder) != jp["offline"]["sha256"]:
+    if builder.name != offline_builder_name("jp") + ".zip" or digest(builder) != jp["offline"]["sha256"]:
         raise ValueError("Expected the verified JP-only offline builder")
     if out.exists() and any(out.iterdir()):
         raise ValueError("Choose an empty output directory")
@@ -107,6 +107,9 @@ def stage(builder, jp, out, bunker, template=None):
     info = feed(jp)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp, ZipFile(builder) as archive:
         work = Path(tmp)
+        # The 1.16.x ZIPs were renamed on GitHub. Their inner folders kept the old names.
+        if base + "builder.json" not in archive.namelist():
+            base = builder.stem.removesuffix("-devel") + "/"
         package = json.loads(archive.read(base + "builder.json"))
         if (package["version"] != VERSION or package["bunkerVersion"] != PORTABLE["bunkerVersion"]
                 or package["jp"] != {key: info[key] for key in ("windowsRuntime", "linuxRelease")}

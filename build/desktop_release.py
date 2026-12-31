@@ -15,6 +15,13 @@ ORIGINALS = ("originals/global.bin", "originals/jp.bin")
 WEB = ("windows-worker.js", "linux-worker.js", "desktop-inputs.js", "game-apk.js", "linux-play.sh", *ORIGINALS)
 
 
+def offline_builder_name(region):
+    # Keep matching cached RecompLauncher patterns (including reincomp-builder-jp-*.zip).
+    # "devel" tells its picker to fall back to the platform archive with Easy Setup.
+    suffix = "" if region == "global" else "-" + region
+    return f"reincomp-builder{suffix}-{VERSION}-devel"
+
+
 def web_file(name, bunker=None):
     """A file of Bunker's web folder at the pinned commit."""
     commit = BUNKER["commit"]

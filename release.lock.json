@@ -600,7 +600,7 @@
       "originals/jp.bin": "99c04c28449f913f22e2c12af53dc8878659c4154647b012ccbfa0581953b552"
     },
     "offline": {
-      "file": "reincomp-builder-jp-1.16.3.zip",
+      "file": "reincomp-builder-jp-1.16.3-devel.zip",
       "sha256": "ec408c77780961d8529ce9f2ab30f318af01dd20eb53f77ddb88177cf56466c9"
     },
     "switchRelease": {

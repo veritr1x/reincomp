@@ -64,6 +64,10 @@ The `devel` word marks this file as a development tool, so the launcher
 selects the game archive. Removing every matching file can make it skip the
 release entirely ([#60](https://github.com/veritr1x/reincomp/issues/60)).
 
+Keep `-devel.zip` on both offline builders too. A Windows catalog entry
+matching `reincomp-builder-jp-*.zip` otherwise installs the Japanese offline
+builder for both editions. It lacks the Python program that Easy Setup runs.
+
 ## Checking a kit before publishing
 
 `assemble_kit.py` refuses a player package whose emblem recipe and

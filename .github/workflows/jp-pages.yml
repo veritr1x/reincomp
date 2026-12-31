@@ -35,12 +35,19 @@ jobs:
         run: |
           version=$(cat launcher/VERSION)
           test "v$version" = "$TAG"
-          asset="reincomp-builder-jp-$version.zip"
-          test "$asset" = "$(jq -er .jp.offline.file release.lock.json)"
+          asset=$(jq -er .jp.offline.file release.lock.json)
+          published="reincomp-builder-jp-$version-devel.zip"
+          [[ "$asset" == "$published" || "$asset" == "reincomp-builder-jp-$version.zip" ]]
           bunker=$(jq -er .jp.portable.bunkerVersion release.lock.json)
           [[ "$bunker" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "$TAG" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
-          gh release download "$TAG" --pattern "$asset"
+          release=$(gh release view "$TAG" --json isDraft,isPrerelease,assets)
+          jq -e '(.isDraft or .isPrerelease) | not' <<< "$release"
+          # For renamed 1.16.x assets, restore the filename expected by the
+          # tag's original script. It checks the pinned SHA-256 and ZIP root.
+          if ! jq -e --arg name "$published" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
+            published="$asset"
+          fi
+          gh release download "$TAG" --pattern "$published" --output "$asset"
           template="reincomp-switch-jp-template-$version.nro.bin"
           sha=$(jq -er '.jp.switchRelease | select(.format == 3 and .region == "jp") | .sha256' release.lock.json)
           [[ "$sha" =~ ^[0-9a-f]{64}$ ]]

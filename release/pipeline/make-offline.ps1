@@ -12,13 +12,13 @@ $env:PYTHONDONTWRITEBYTECODE='1'
 $opts=@("--regions",$Region,"--go",$go,"--cache","$R/cache","--out","$R/offline","--site",$site,"--notices",(Get-Item "$root/work/bunker-notices-*.zip").FullName,"--bunker",$B)
 if($Region -eq "jp"){
   $opts+=@("--jp-lock","$R/candidate/jp.lock.json","--jp-kit",(Get-Item "$R/candidate/bunker-windows-jp-browser-*.zip").FullName,"--jp-linux-runtime",(Get-Item "$R/japanese/linux/reincomp-linux-jp-x86_64-@VERSION@.tar.gz").FullName)
-  $suf="-jp"
+  $builder="@JP_BUILDER@"
 }else{
   $opts+=@("--kit",(Get-Item "$root/publish/bunker-windows-browser-*.zip").FullName,"--linux-runtime",(Get-Item "$root/linux/reincomp-linux-x86_64-@VERSION@.tar.gz").FullName)
-  $suf=""
+  $builder="@GLOBAL_BUILDER@"
 }
 if (!(Test-Path -LiteralPath "$site/desktop-inputs.js")) {throw 'Build the local Bunker site first'}
-if(Test-Path "$R/offline/reincomp-builder$suf-@VERSION@.zip"){throw "Existing $Region builder"}
+if(Test-Path "$R/offline/$builder.zip"){throw "Existing $Region builder"}
 python -Bu build/offline_builder/package.py @opts *> "$h/pkg-$Region.log"
 Get-Content "$h/pkg-$Region.log" -Tail 5
 if($LASTEXITCODE){throw "Builder packaging failed"}

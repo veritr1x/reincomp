@@ -172,6 +172,15 @@ def archive_name(platform, region):
     return f"reincomp-{VERSION}-{platform}-x64.{suffix}"
 
 
+def check_windows_programs(folder, profile):
+    for action in ("prepare", "start"):
+        programs = profile[action]["program"]
+        if not any((folder / name).is_file() for name in programs):
+            raise ValueError(f"Windows {action} program missing: {', '.join(programs)}")
+    if not (folder / "setup/prepare.py").is_file():
+        raise ValueError("Windows setup script missing: setup/prepare.py")
+
+
 def setup_recipe(platform, region, plan, combined=False):
     game = PROFILES[region]
     other = "global" if region == "jp" else "jp"
@@ -259,6 +268,7 @@ def package(args):
         name = archive_name(args.platform, region)
         result = work / name
         if args.platform == "windows":
+            check_windows_programs(folder, profile)
             with ZipFile(result, "w", compression=ZIP_DEFLATED, compresslevel=4) as out:
                 for file in sorted(folder.rglob("*")):
                     if file.is_file():

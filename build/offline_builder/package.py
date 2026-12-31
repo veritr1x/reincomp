@@ -1,4 +1,4 @@
-"""Package the offline builder: reincomp-builder-<version>.zip (issue 24).
+"""Package the offline builder: reincomp-builder-<version>-devel.zip (issue 24).
 
     python build/offline_builder/package.py --cache DIR --out DIR [--go GO]
 
@@ -27,7 +27,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "recomplauncher"))
 from portable_inputs import NOTICES, PORTABLE, RELEASE, digest
-from desktop_release import VERSION, WEB, check_region, desktop_release, local_runtime, web_file
+from desktop_release import VERSION, WEB, check_region, desktop_release, local_runtime, offline_builder_name, web_file
 from package import public_file
 README = """reincomp {version} offline builder (Bunker {bunker})
 
@@ -149,8 +149,7 @@ def programs(args, folder, manifest):
 def package(args):
     args.cache.mkdir(parents=True, exist_ok=True)
     args.out.mkdir(parents=True, exist_ok=True)
-    suffix = "" if args.regions == "global" else "-" + args.regions
-    name = f"reincomp-builder{suffix}-{VERSION}"
+    name = offline_builder_name(args.regions)
     with tempfile.TemporaryDirectory(dir=args.out) as tmp:
         folder = Path(tmp) / name
         folder.mkdir()

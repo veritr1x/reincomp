@@ -69,6 +69,12 @@ jobs:
           python3 build/offline_builder/package.py --cache cache --out dist
       - name: Attach packages to the release
         run: |
+          # A manual rebuild checks out the requested tag, which can predate
+          # the devel marker. Never reintroduce an unmarked builder on 1.16.x.
+          version="$(cat launcher/VERSION)"
+          if [[ -f "dist/reincomp-builder-$version.zip" ]]; then
+            mv "dist/reincomp-builder-$version.zip" "dist/reincomp-builder-$version-devel.zip"
+          fi
           for file in dist/*.zip dist/*.tar.gz; do
             name="$(basename "$file")"
             if ! gh release view "$TAG" --json assets | jq -e --arg n "$name" 'any(.assets[]; .name == $n)' >/dev/null; then

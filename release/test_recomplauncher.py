@@ -7,13 +7,16 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 from unittest.mock import patch
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
 from game_regions import PROFILES
 from recomplauncher import package, prepare
+from offline_builder import package as builder
 
 PLATFORMS = ("windows", "linux")
 EDITIONS = (("global", "jp"), ("jp", "global"))
@@ -107,6 +110,42 @@ class EasySetup(unittest.TestCase):
         self.assertTrue(fnmatchcase(launcher, "reincomp-*.exe"))
         self.assertIn("devel", re.split("[^a-z0-9]+", launcher.lower()))
         self.assertIn(package.archive_name("windows", "both"), publish.replace("$version", package.VERSION))
+
+    def test_offline_builders_trigger_the_catalog_fallback(self):
+        # The 1.16.3 catalog chose reincomp-builder-jp-*.zip for Windows.
+        # Keep matching stale patterns, but only with files the picker skips.
+        def stage(args, folder):
+            (folder / "builder.json").write_text("{}")
+
+        for region, pattern in (("global", "reincomp-builder-?.*.zip"), ("jp", "reincomp-builder-jp-*.zip")):
+            with self.subTest(region=region), tempfile.TemporaryDirectory() as tmp:
+                args = SimpleNamespace(cache=Path(tmp, "cache"), out=Path(tmp, "out"), regions=region)
+                with patch.object(builder, "stage", stage), patch.object(builder, "programs"), redirect_stdout(io.StringIO()):
+                    builder.package(args)
+                archive, = args.out.glob("*.zip")
+                self.assertTrue(fnmatchcase(archive.name, pattern))
+                self.assertTrue(fnmatchcase(archive.name, "reincomp-builder-*.zip"))
+                self.assertIn("devel", re.split("[^a-z0-9]+", archive.name))
+                with ZipFile(archive) as files:
+                    self.assertIn(archive.stem + "/builder.json", files.namelist())
+                if region == "jp":
+                    self.assertEqual(archive.name, f"reincomp-builder-jp-{package.VERSION}-devel.zip")
+
+    def test_windows_archive_must_include_the_programs_easy_setup_uses(self):
+        profile = package.launcher_profile("windows", "both")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            required = ("pods/python/python.exe", "setup/prepare.py", "launcher.exe")
+            for name in required:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).touch()
+            package.check_windows_programs(root, profile)
+            for name in required:
+                with self.subTest(name=name):
+                    (root / name).unlink()
+                    with self.assertRaisesRegex(ValueError, re.escape(name)):
+                        package.check_windows_programs(root, profile)
+                    (root / name).touch()
 
     def test_wrong_region_rejected_before_import_or_reusing_ready_state(self):
         with tempfile.TemporaryDirectory() as tmp:

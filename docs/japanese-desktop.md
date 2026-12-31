@@ -57,8 +57,8 @@ use `./Play.sh --dump "/path/to/resource_dump_android.7z"`. See the
 
 ## Offline builder and RecompLauncher
 
-Extract `reincomp-builder-jp-<version>.zip` (Japanese only) or
-`reincomp-builder-both-<version>.zip` (both editions). Open
+Extract `reincomp-builder-jp-<version>-devel.zip` (Japanese only) or
+`reincomp-builder-both-<version>-devel.zip` (both editions, built locally). Open
 `reincomp-builder.exe` or `./reincomp-builder`. The builder writes the two-file
 Windows player or Linux TAR under `output`. For a headless build with Edge,
 Chrome or Chromium installed, run the following from the extracted folder.

@@ -60,8 +60,9 @@ For offline setup and system requirements, see [Native Linux setup](linux-web-bu
 ## Offline builder
 
 Download the [release](https://github.com/veritr1x/reincomp/releases/latest)
-that matches your files. Choose `reincomp-builder-<version>.zip` for Global
-or `reincomp-builder-jp-<version>.zip` for Japanese.
+that matches your files. Choose `reincomp-builder-<version>-devel.zip` for Global
+or `reincomp-builder-jp-<version>-devel.zip` for Japanese. Releases before
+1.16.0 omit `-devel` from these names.
 
 1. Extract the ZIP and open `reincomp-builder.exe` on Windows or `./reincomp-builder` on Linux.
 2. Select your APK and master data in the local browser window.
@@ -104,25 +105,38 @@ Setup runs locally. RecompLauncher can back up and restore the Bunker save.
 Its game settings include frame rate and sound on Windows and window mode on Linux.
 On Linux, choose **On launch → Open Bunker** to use the graphical setup window.
 
+### RecompLauncher says the setup program is missing on Windows
+
+If **Easy Setup** says “Its setup program is missing” after all three files
+have checkmarks, look in the game's installation folder. If you see
+`reincomp-builder.exe` or `builder.json` without `pods/python/python.exe`,
+RecompLauncher downloaded the offline builder. Keep the same three inputs.
+
+Back up your saves, restart RecompLauncher and choose **Reinstall** for
+Re[in]comp. If the error persists, follow the Windows ZIP steps below.
+For version 1.16.3, use [the Windows ZIP for both editions](https://github.com/veritr1x/reincomp/releases/download/v1.16.3/reincomp-1.16.3-windows-x64.zip).
+
 ### RecompLauncher says a PAK is missing on Windows
 
 If the message names `reincomp-<version>.pak`, RecompLauncher downloaded
 only the launcher. There is no separate PAK for that EXE.
 
-1. Close the game and exit RecompLauncher. Back up the folder shown in the
-   error message, including any saves.
-2. From the [matching release](https://github.com/veritr1x/reincomp/releases),
-   download `reincomp-<version>-windows-x64.zip`. For example, for
-   `reincomp-1.16.0.pak`, use [the 1.16.0 Windows ZIP](https://github.com/veritr1x/reincomp/releases/download/v1.16.0/reincomp-1.16.0-windows-x64.zip).
-3. Extract the entire ZIP directly into the folder from the error message.
-   You should see `recomplauncher.json`, `launcher.exe` and the `game` folder
-   together there, without an extra folder in between.
-4. Restart RecompLauncher, open your edition and run **Easy Setup**. If it
-   doesn't appear, turn on **Manage → Easy Setup**.
-
 If the missing file is `NierReincarnation.pak` or `NierReincarnationJP.pak`
 from the [Windows web builder](windows-web-builder.md), put it beside the
 EXE from the same build.
+
+### Repair a RecompLauncher installation with the Windows ZIP
+
+1. Close the game and exit RecompLauncher. Back up the game's installation
+   folder, including any saves.
+2. From the [matching release](https://github.com/veritr1x/reincomp/releases),
+   download `reincomp-<version>-windows-x64.zip`. For example, for
+   `reincomp-1.16.0.pak`, use [the 1.16.0 Windows ZIP](https://github.com/veritr1x/reincomp/releases/download/v1.16.0/reincomp-1.16.0-windows-x64.zip).
+3. Extract the entire ZIP directly into the game's installation folder.
+   Check that `recomplauncher.json`, `launcher.exe`, `setup/prepare.py` and
+   `pods/python/python.exe` are there, without an extra folder in between.
+4. Restart RecompLauncher, open your edition and run **Easy Setup**. If it
+   doesn't appear, turn on **Manage → Easy Setup**.
 
 ### Add a local build
 

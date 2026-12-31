@@ -43,6 +43,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE = ROOT/'release/pipeline'
+sys.path.insert(0, str(ROOT/'build'))
+from desktop_release import offline_builder_name
 
 
 def read(path):
@@ -132,6 +134,7 @@ class Release:
             'DRIVE': self.drive.as_posix(), 'PREV': self.previous.as_posix(), 'PREV_NAME': self.previous.name,
             'BUNKER_REPO': self.bunker_repo.as_posix(), 'GO': str(Path(self.machine['go'])),
             'CHROME': str(Path(self.machine['edge'])), 'CONTAINER': self.container,
+            'GLOBAL_BUILDER': offline_builder_name('global'), 'JP_BUILDER': offline_builder_name('jp'),
         }
         for source in sorted(PIPELINE.iterdir()):
             if not source.is_file():        # __pycache__ from running a script in place
@@ -210,13 +213,13 @@ class Release:
 
     def offline_test(self, stage):
         hashes = {'global': read(self.out/'report.json')['exe']['sha256'], 'jp': self.jp_hash()}
-        for region, suffix in (('global', ''), ('jp', '-jp')):
+        for region in ('global', 'jp'):
             self.powershell(stage, 'offline-qa.ps1', '-Region', region, '-Mode', 'official', '-Archive',
-                            self.run/'offline'/f'reincomp-builder{suffix}-{self.version}.zip', '-ExeHash', hashes[region])
+                            self.run/'offline'/(offline_builder_name(region) + '.zip'), '-ExeHash', hashes[region])
 
     def jp_pages(self, stage):
         jp = self.run/'japanese'
-        self.python(stage, 'release/jp_pages.py', self.run/'offline'/f'reincomp-builder-jp-{self.version}.zip',
+        self.python(stage, 'release/jp_pages.py', self.run/'offline'/(offline_builder_name('jp') + '.zip'),
                     '--bunker', self.bunker_repo, '--jp-lock', self.run/'candidate/jp.lock.json',
                     '--out', self.run/'staged/reincomp',
                     '--linux-runtime', jp/'linux'/f'reincomp-linux-jp-x86_64-{self.version}.tar.gz',
