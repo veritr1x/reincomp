@@ -152,9 +152,9 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
         region = ['-DBUNKER_GAME_REGION'] if '-DREINCOMP_JP' in flags else []
         run(cxx,'-x','c','-std=gnu11','-O2',*region,'-I'+str(mobile),'-c',adapted,'-o',obj)
         modules.append(obj)
-    adapted_module('battle_mods_settings',{
+    compile_module('battle_mods_settings', adapted_source(work, 'battle_mods_settings', {
         'rename(temp, path) != 0': '!MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)',
-    },'#include <windows.h>\n')
+    }, '#include <windows.h>\n'))
     for name in ('battle_mods', 'battle_mods_ui'):
         compile_module(name, (work/(name+'.c')).read_text(encoding='utf-8'))
     # The frame drives the voice step (desktopVoiceFrame): it never starts the phones' thread and hook.

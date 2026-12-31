@@ -110,6 +110,30 @@ class DesktopAssets(unittest.TestCase):
             controller = (root / "native/input/controller_actions.c").read_text(encoding="utf-8")
             self.assertEqual(controller.count("hide_sale_notifications(time);"), 1)
 
+    def test_mobile_battle_mods_stage_once(self):
+        from prepare_mobile_mods import stage_mobile_battle_mods
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            template = Path("overlays/python/web/templates/mods.html")
+            script = Path("overlays/python/web/static/js/mods.js")
+            labels = Path("translations/bunker/en.json")
+            battle = Path("native/battle")
+            for path in (template, script, labels, Path("app/android_mods.py"), battle / "battle_mods.c",
+                         battle / "battle_mods_ui.c", battle / "battle_mods_settings.c", battle / "battle_mods_settings.h"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(Path(CHECKOUT) / path, root / path)
+            self.assertTrue(stage_mobile_battle_mods(root))
+            pages = root / "app" / native_release.PAGES
+            for source, output in ((template, pages / "templates/mods.html"), (script, pages / "static/js/mods.js"),
+                                   (labels, root / "app/bunker_en.json")):
+                output.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / source, output)
+            self.assertFalse(stage_mobile_battle_mods(root))
+            self.assertEqual((root / template).read_text(encoding="utf-8").count('name="battleMods"'), 1)
+            self.assertIn("fit_round_text(", (root / battle / "battle_mods_ui.c").read_text(encoding="utf-8"))
+            self.assertIn("mods.disabled", (root / battle / "battle_mods.c").read_text(encoding="utf-8"))
+
     def test_launcher_pages_have_their_texts(self):
         # A text Bunker no longer has would show as its name, as the save import question once did.
         labels = json.loads((Path(CHECKOUT) / "translations/bunker/en.json").read_bytes())
@@ -156,6 +180,8 @@ class DesktopAssets(unittest.TestCase):
                 native_release.add_mod_pages(app)
             mods = (app / "lunar_base/web/templates/mods.html").read_text(encoding="utf-8")
             self.assertEqual(mods.count('name="hideSaleNotifications"'), 1)
+            self.assertEqual(mods.count('name="battleMods"'), 1)
+            self.assertIn("pods.mods.mod.battle_mods_info", json.loads((app / "bunker_en.json").read_bytes()))
             self.assertEqual(mods.count('name="unlockAllStories"'), 1)
             self.assertIn("unlock_all_stories", (app / "android_mods.py").read_text(encoding="utf-8"))
             self.assertIn("pods.mods.mod.unlock_all_stories_info", json.loads((app / "bunker_en.json").read_bytes()))

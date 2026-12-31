@@ -339,6 +339,8 @@ def add_mod_pages(app):
     # Bunker 2.16.0 predates the limited-time sale switch.
     if 'hideSaleNotifications' not in (app/'android_mods.py').read_text(encoding='utf-8'):
         controller_patch(app, 'sale-notifications-ui.patch')
+    if 'def save_battle_mods(' not in (app/'android_mods.py').read_text(encoding='utf-8'):
+        controller_patch(app, 'battle-mods-ui.patch')
     if '<nav class="mod-sources"' not in (app/PAGES/'templates/base.html').read_text(encoding='utf-8'):
         raise ValueError('The prepared Bunker app lacks the shared Mods navigation')
 

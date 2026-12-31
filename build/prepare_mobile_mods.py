@@ -72,6 +72,22 @@ def stage_mobile_notifications(bunker):
                for page in outputs)
 
 
+def stage_mobile_battle_mods(bunker):
+    """Apply the same HUD and settings changes before generating the phone app."""
+    battle = bunker / "native/battle"
+    if "read_battle_preferences(" not in (battle / "battle_mods.c").read_text(encoding="utf-8"):
+        controller_patch(battle, "battle-hud.patch")
+    if "def save_battle_mods(" not in (bunker / "app/android_mods.py").read_text(encoding="utf-8"):
+        controller_patch(bunker, "battle-mods-ui.patch", {
+            "android_mods.py": "app/android_mods.py",
+            "bunker_en.json": "translations/bunker/en.json",
+            "lunar_base/web/": "overlays/python/web/",
+        })
+    outputs = (bunker / "app" / PAGES / "templates/mods.html", bunker / "app/bunker_en.json")
+    return any(not page.is_file() or "pods.mods.mod.battle_mods" not in page.read_text(encoding="utf-8")
+               for page in outputs)
+
+
 def stage_mobile_library(bunker):
     """Keep the setting in Bunker's source so regenerating the app retains it."""
     app = bunker / "app"
@@ -92,6 +108,7 @@ def prepare(bunker):
     require_shared(bunker, "native/external-program.h", "native/host/fields/game_vm.h", "native/input/mobile-pad.h",
                    "native/ui/in_game_filter.h", "app/external_mods/bundles.py")
     refresh = stage_mobile_notifications(bunker)
+    refresh = stage_mobile_battle_mods(bunker) or refresh
     refresh = stage_mobile_library(bunker) or refresh
     prepare_display(app, bunker / "translations/bunker/en.json")
     refresh = refresh or "pods.display.option.fps_45" not in (app / "bunker_en.json").read_text(encoding="utf-8")

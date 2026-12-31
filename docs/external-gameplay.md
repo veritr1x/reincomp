@@ -1,6 +1,6 @@
 # Gameplay packs and camera profiles
 
-A local pack can configure **all 23 controls on the Mods page and the three Battle Mods controls**. The player implements the underlying switches. A pack can also describe independent numeric edits, incoming item conversions, challenge bonuses and a third-person camera. This gives authors two ways to build Weakness Only, for example. They can set the existing switch or write their own damage curve and bonus.
+A local pack can configure **23 general settings and the three Battle Mods options**. The player implements the underlying switches. A pack can also describe independent numeric edits, incoming item conversions, challenge bonuses and a third-person camera. This gives authors two ways to build Weakness Only, for example. They can set the existing switch or write their own damage curve and bonus.
 
 ## Try a pack
 
@@ -140,6 +140,8 @@ Use the right stick, right mouse drag or a right-half touch drag to orbit. Home 
 Pod Programs validates the selection and publishes derived `external-gameplay.json` and `external-player.conf` files beside the local save. The server reads gameplay overrides on its normal settings check. Startup and battle controls are read during initialization. The manager rebuilds affected master data from kept clean copies. If publishing fails, it restores the previous index and derived files. Apply again to repair missing derived settings.
 
 The original `mods.json` and device settings remain the player's preferences. The built-in Mods page shows which controls a pack owns. Changes there are saved for later. A switch owned by a pack can be changed temporarily in the in-game Battle Mods menu. Unclaimed switches still save normally.
+
+Under **Pod Programs › Mods › Battle**, the player can turn off **Enable Battle Mods** to hide **MODS** and pause all three effects, including those set by packs. This keeps the saved choices. Changes from Pod Programs apply in the next battle.
 
 ## Standalone hosts
 

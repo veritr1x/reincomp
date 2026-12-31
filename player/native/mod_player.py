@@ -177,12 +177,14 @@ def stage_desktop(mobile, work):
     if "static void look_screen(" not in controller.read_text(encoding="utf-8"):
         apply(work, "--include=controller_actions.c", SOURCE/"controller-pacing.patch")
     for name in ('free_cam.c', 'free_cam.h', 'free_cam_pose.c', 'free_cam_pose.h', 'free_cam_ui.c',
-                 'battle_mods.c', 'battle_mods_ui.c'):
+                 'battle_mods.c', 'battle_mods_ui.c', 'battle_mods.h', 'battle_mods_settings.c', 'battle_mods_settings.h'):
         (work/name).write_text((mobile/name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     add_player_support(work)
     if 'hide_sale_notifications' not in controller.read_text(encoding='utf-8'):
         apply(work, '--include=controller_actions.c', SOURCE/'sale-notifications.patch')
     mods_in_every_battle(work)
+    if 'read_battle_preferences(' not in (work/'battle_mods.c').read_text(encoding='utf-8'):
+        apply(work, '--include=battle_mods*', SOURCE/'battle-hud.patch')
     skip_destroyed_badges(work)
     back_closes_menu(work)
     use_key_in_field(work)

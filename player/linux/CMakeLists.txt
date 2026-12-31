@@ -31,20 +31,23 @@ set(controller_source "${CMAKE_CURRENT_BINARY_DIR}/controller_actions.c")
 set(mod_src "${root}/player/native")
 set(mod_driver_sources "${controller_source}" "${CMAKE_CURRENT_BINARY_DIR}/free_cam.c"
     "${CMAKE_CURRENT_BINARY_DIR}/free_cam_ui.c" "${CMAKE_CURRENT_BINARY_DIR}/free_cam_pose.c"
-    "${CMAKE_CURRENT_BINARY_DIR}/battle_mods.c" "${CMAKE_CURRENT_BINARY_DIR}/battle_mods_ui.c")
+    "${CMAKE_CURRENT_BINARY_DIR}/battle_mods.c" "${CMAKE_CURRENT_BINARY_DIR}/battle_mods_ui.c"
+    "${CMAKE_CURRENT_BINARY_DIR}/battle_mods_settings.c")
 add_custom_command(OUTPUT ${mod_driver_sources}
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/external-player.h" "${CMAKE_CURRENT_BINARY_DIR}/external-follow.h"
         "${CMAKE_CURRENT_BINARY_DIR}/external-follow.inc" "${CMAKE_CURRENT_BINARY_DIR}/external-inertia.h"
         "${CMAKE_CURRENT_BINARY_DIR}/external-program.h"
+        "${CMAKE_CURRENT_BINARY_DIR}/battle_mods.h" "${CMAKE_CURRENT_BINARY_DIR}/battle_mods_settings.h"
     COMMAND "${Python3_EXECUTABLE}" "${mod_src}/mod_player.py" "${bunker_core}" "${CMAKE_CURRENT_BINARY_DIR}"
     DEPENDS "${startup_builder}" "${header_builder}" "${mod_src}/bunker-1.17.3-startup.patch"
-            "${mod_src}/real-time-battle.patch" "${mod_src}/controller-pacing.patch"
+            "${mod_src}/real-time-battle.patch" "${mod_src}/battle-hud.patch" "${mod_src}/controller-pacing.patch"
             "${mod_src}/mod_player.py" "${mod_src}/external-player.patch" "${mod_src}/sale-notifications.patch"
             "${mod_src}/external-player.h" "${mod_src}/external-follow.h" "${mod_src}/external-follow.inc"
             "${mod_src}/external-stick.patch" "${mod_src}/external-inertia.h" "${mod_src}/external-program.h"
             "${bunker_core}/controller_actions.c" "${bunker_core}/free_cam.c" "${bunker_core}/battle_mods.c"
             "${bunker_core}/free_cam_ui.c" "${bunker_core}/free_cam_pose.c" "${bunker_core}/free_cam_pose.h" "${bunker_core}/free_cam.h"
-            "${bunker_core}/battle_mods_ui.c" VERBATIM)
+            "${bunker_core}/battle_mods_ui.c" "${bunker_core}/battle_mods.h"
+            "${bunker_core}/battle_mods_settings.c" "${bunker_core}/battle_mods_settings.h" VERBATIM)
 add_custom_command(OUTPUT "${header_source}"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/in_game_filter.h" "${CMAKE_CURRENT_BINARY_DIR}/filter_unity.h"
     COMMAND "${Python3_EXECUTABLE}" "${header_builder}" "${bunker_core}" "${header_source}"
@@ -52,7 +55,7 @@ add_custom_command(OUTPUT "${header_source}"
             "${bunker_core}/in_game_filter.h" "${bunker_core}/filter_unity.h" VERBATIM)
 set(bunker_sources
     "${header_source}" "${bunker_core}/bunker_button_layout.c" "${bunker_core}/arena_season.c" "${bunker_core}/big_hunt_season.c"
-    "${bunker_core}/controller_rules.c" ${mod_driver_sources} "${bunker_core}/battle_mods_settings.c"
+    "${bunker_core}/controller_rules.c" ${mod_driver_sources}
     "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" "${bunker_core}/roulette_ads.c" "${bunker_core}/title_now.c")
 # The frame rate overlay (Bunker 2.9 and later), fed by display_settings.cpp.
 if(EXISTS "${bunker_core}/frame_stats.c")

@@ -141,6 +141,9 @@ g++ -std=c++17 -Wall -Wextra "$here/../../native/tests/free-cam-controls.cpp" -o
 "$out/free_cam_controls"
 python3 "$here/../../native/mod_player.py" "$core" "$out"
 gcc -std=gnu11 -Wall -Wextra -Werror -I"$core" -fsyntax-only "$out/free_cam.c" "$out/free_cam_ui.c" "$out/free_cam_pose.c" "$out/controller_actions.c" "$out/battle_mods.c" "$out/battle_mods_ui.c"
+# Only the HUD layout runs in this test. Drop the unrelated Unity callbacks.
+gcc -std=gnu11 -Wall -Wextra -Werror -O2 -fwhole-program -I"$out" -I"$core" "$here/../../native/tests/battle-hud.c" -o "$out/battle_hud"
+"$out/battle_hud"
 gcc -std=gnu11 -Wall -Wextra -Werror -I"$core" "$here/../../native/tests/external-follow.c" -lm -o "$out/external_follow"
 "$out/external_follow"
 # The staged camera links the same WASM interpreter as the game.
@@ -150,7 +153,7 @@ if [ -z "$field_lib" ]; then
     field_lib="$out/field-vm/release/libreincomp_field.a"
 fi
 gcc -std=gnu11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -I"$out" -I"$core" \
-    "$here/../../native/tests/external-player.c" "$out/battle_mods.c" "$core/battle_mods_settings.c" \
+    "$here/../../native/tests/external-player.c" "$out/battle_mods.c" "$out/battle_mods_settings.c" \
     "$out/free_cam.c" "$out/free_cam_pose.c" "$out/free_cam_ui.c" "$field_lib" -Wl,--gc-sections -pthread -ldl -lm -o "$out/external_player"
 (cd "$out" && ./external_player)
 gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only "$core/free_cam.c" "$core/free_cam_pose.c" "$core/free_cam_ui.c"

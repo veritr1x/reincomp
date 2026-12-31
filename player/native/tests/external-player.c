@@ -56,6 +56,15 @@ int main(void) {
     load_config();
     now=battle_mods_get();
     assert(!now.no_death && now.one_hit && now.zero_cooldown);
+    // Pod Programs disabled the button and changed One Hit during this battle.
+    // Tapping No Death in the still-open HUD must not undo either edit.
+    write_config("battle_mods.conf","disabled=on\nzero_cooldown=on\n");
+    now.no_death=1;
+    battle_mods_set(now);
+    assert(!battle_mods_get().disabled && battle_mods_get().one_hit);
+    load_config();
+    now=battle_mods_get();
+    assert(now.disabled && now.no_death && !now.one_hit && now.zero_cooldown);
     assert(startup.splash && startup.movies && !startup.news && !startup.hide_counts && startup.hide_roulette);
     assert(startup.hide_sales);
     puts("PASS startup, optional profile and battle menu preference isolation");
