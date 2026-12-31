@@ -5,6 +5,7 @@
 #include "registry-file.h"
 #include "shader-build-windows.h"
 #include "unity-semaphores.h"
+#include "script-lookup-windows.h"
 
 // Match the GPU selection exports of Unity's Windows standalone entry point.
 extern "C" {
@@ -35,6 +36,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
     }
     // Unity's settings go to a file of this installation, not to the registry all of them share.
     registry_file::install(unity);
+    if (!script_lookup::install(unity))
+        std::fprintf(stderr, "Unity keeps its original script search\n");
     if (!unity_semaphores::install(unity))
         std::fprintf(stderr, "Unity keeps the semaphores of Windows\n");
     return start(instance, previous, commandLine, show);
