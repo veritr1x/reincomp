@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_regions
+import hook_check
 import native_release
 from game_apk import complete_apk
 
@@ -279,6 +280,7 @@ def build(a, ap):
         stamp.update(bytes.fromhex(sha256(item)))
     lifted = work/('lift-'+stamp.hexdigest()[:20])
     for key,name,bias,heads in LIBRARIES:
+        hook_check.check((stage_dir/'data/native'/name).read_bytes(), 'global', key)
         source = patched if key=='il2cpp' else stage_dir/'data/native'/name
         if not (lifted/key/'result.json').exists():
             step(f'Recompiling {name}', [sys.executable, ROOT/'recompiler/lift_all.py','--lib',source,'--bias',bias,

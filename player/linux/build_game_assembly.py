@@ -18,6 +18,7 @@ BIAS = 0x80000000
 sys.path.insert(0, str(ROOT / "player/native"))
 sys.path.insert(0, str(ROOT / "build"))
 import game_regions
+import hook_check
 from generate_abi import ArmImage
 from metadata_accessors import accessors
 
@@ -178,6 +179,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
         raise ValueError("--jobs must be positive")
     image = image_path.read_bytes()
     region = game_regions.identify(hashlib.sha256(image).hexdigest(), "il2cpp")
+    hook_check.check(image, region)
     game = game_regions.directory(region)
     if region == "jp":
         # The small bootstrap below uses Global-only type indices. Always

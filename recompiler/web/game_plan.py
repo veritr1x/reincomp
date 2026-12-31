@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'build'))
 import from_apk
 import game_regions
+import hook_check
 import native_release
 sys.path.insert(0,str(ROOT/'player/native'))
 from generate_abi import ArmImage
@@ -61,6 +62,7 @@ def prepare(apk, bunker, cxx, out):
         for key, name, bias, heads in from_apk.LIBRARIES:
             path = 'lib/arm64-v8a/' + name
             source = il2cpp if key == 'il2cpp' else archive.read(path)
+            hook_check.check(source, region, key)
             patched = native_release.patch_runtime_library(
                 patch.patch_library(source, profile, 30000), bunker, Path(work), cxx, region) if key == 'il2cpp' else source
             shutil.copyfile(game / Path(heads).name, out / Path(heads).name)
