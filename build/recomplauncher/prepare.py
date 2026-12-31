@@ -140,7 +140,14 @@ def check_inputs(recipe, apk, master):
     if apk_hash != recipe["apkSHA256"]:
         expected.append(f"the original {edition} 3.7.1 ARM64 APK")
     if master_hash != recipe["masterSHA256"]:
-        expected.append(master_name)
+        size = recipe.get("masterSize")
+        if not other_master:
+            message += "The master file's checksum doesn't match. "
+            if size and Path(master).is_file():
+                actual = Path(master).stat().st_size
+                if actual != size:
+                    message += f"The file you chose is {actual:,} bytes. "
+        expected.append(f"the original {master_name}" + (f" ({size:,} bytes)" if size else ""))
     raise ValueError(message + "Choose " + " and ".join(expected) + ".")
 
 

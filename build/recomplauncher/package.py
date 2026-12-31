@@ -187,8 +187,8 @@ def setup_recipe(platform, region, plan, combined=False):
     # The bundled script runs in isolation. Include the other fingerprints for diagnostics only.
     alternative = {"apkSHA256": PROFILES[other]["apkSHA256"], "masterSHA256": PROFILES[other]["masterSHA256"]}
     recipe = {"version": VERSION, "region": region, "apkSHA256": plan["apkSHA256"],
-              "masterSHA256": game["masterSHA256"], "masterName": game["masterName"], "metadata": plan["metadata"],
-              "alternative": alternative}
+              "masterSHA256": game["masterSHA256"], "masterName": game["masterName"], "masterSize": game["masterSize"],
+              "metadata": plan["metadata"], "alternative": alternative}
     if combined:
         recipe["editions"] = ["global", "jp"]
     else:

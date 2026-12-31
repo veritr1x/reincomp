@@ -98,6 +98,22 @@ class EasySetup(unittest.TestCase):
                 self.assertIn(platform, words)
                 self.assertFalse({"x64", "amd64", "win64", "64bit"}.intersection(words))
 
+    def test_same_named_master_must_match_the_original_contents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for region, game in PROFILES.items():
+                recipe = package.setup_recipe("windows", region, dict(game, metadata={}), True)
+                master = Path(tmp, game["masterName"])
+                for size in (game["masterSize"], 7_806_864):
+                    with self.subTest(region=region, size=size):
+                        with master.open("wb") as f:
+                            f.truncate(size)
+                        with (patch.object(prepare, "digest", side_effect=[game["apkSHA256"], "wrong"]),
+                              self.assertRaisesRegex(ValueError, "checksum") as error):
+                            prepare.check_inputs(recipe, "game.apk", master)
+                        message = str(error.exception)
+                        self.assertIn(f"{game['masterName']} ({game['masterSize']:,} bytes)", message)
+                        self.assertEqual(f"chose is {size:,} bytes" in message, size != game["masterSize"])
+
     def test_bare_launcher_cannot_win_the_windows_catalog_pattern(self):
         # Issue 60: if the catalog names only a development file, RecompLauncher
         # scores the archives. If nothing matches at all it skips this version.

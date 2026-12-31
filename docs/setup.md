@@ -105,6 +105,18 @@ Setup runs locally. RecompLauncher can back up and restore the Bunker save.
 Its game settings include frame rate and sound on Windows and window mode on Linux.
 On Linux, choose **On launch → Open Bunker** to use the graphical setup window.
 
+### Easy Setup asks for the master file I already chose
+
+The checkmarks show which files you selected. Setup also checks their
+contents. If it asks for the same filename again, choose an original copy
+of the master data for your edition. A file from a previous installation
+can have the same name and different contents.
+
+| Edition | Original file | Size in bytes | CRC32 |
+| --- | --- | ---: | --- |
+| Global | `20240404193219.bin.e` | 7,801,104 | `95cdf8d9` |
+| Japanese | `20240405123139.bin.e` | 7,584,512 | `a6d4f22d` |
+
 ### RecompLauncher says the setup program is missing on Windows
 
 If **Easy Setup** says “Its setup program is missing” after all three files
