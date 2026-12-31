@@ -3,7 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.17.0 (2027-01-01)
+
+### Battle Mods and Eco Mode
+
+- Open **Pod Programs › Mods › Battle** to set **No Death**, **One Hit** and **Zero Cooldown** for the next fight. Turn off **Enable Battle Mods** to hide **MODS** without losing your choices. You can still change the effects mid-fight by tapping **MODS** while the button is enabled.
+- Eco Mode now fits the battle controls to the screen and keeps the Auto Round label and lap count on one line.
 
 ### Real-time battles on Windows
 
@@ -21,10 +26,20 @@ above the dated sections it holds.
 
 ### Linux and Steam Deck
 
+- The player keeps the resolution you selected in Bunker when Linux starts.
 - Fights and Subjugation waves start with much shorter pauses. The game searches all of its memory for unused files at these moments, and stood still for up to 0.6 seconds each time on a Steam Deck. In the same test fight on a desktop processor, each search now takes 0.06 to 0.16 seconds instead of 0.6 to 0.8.
 - Collecting the game's memory uses several processor cores, as on Windows.
 - Turn-based fights prepare their code, results and memory behind the loading screens, like the Windows player.
 - Fixed a rare hang while the game collected its memory.
+
+### Easy Setup and desktop builds
+
+- Windows Easy Setup picks the player package even when an offline builder is available. The two offline builder ZIPs now end in `-devel.zip`. If a master data file fails verification, Easy Setup explains what went wrong and reports the expected and selected file sizes when they differ.
+- The desktop compiler now translates the remaining supported ARM64 instructions ahead of time. It also optimizes frequently used calls and jumps. Windows reuses validated Unity script lookups.
+
+### Updating
+
+Global and JP include [Bunker 2.18.0](https://github.com/veritr1x/bunker/releases/tag/v2.18.0), which protects purchases and inventory changes when the game retries a request. Use the [web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files for Windows, Linux, Android, iOS or Switch. Keep your finished builds private. On Switch, back up your folder and replace only the NRO. Leave your saves and `revision/0` in place.
 
 ## 1.16.3 (2026-12-30)
 
