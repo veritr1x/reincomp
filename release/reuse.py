@@ -13,9 +13,10 @@ them. This module decides whether they may be taken from the previous release:
 - On Windows the kit is rebuilt as always. Each file the translated runtime is
   made from must come out byte for byte as in the previous kit.
 
-ADAPTER lists the sources of the player's own code around the game. On Windows that is GameAssembly.dll,
-which is built with every kit, so they may change there. On Linux it is linked into the translated game:
-when they change, GameAssembly.so has to be built again, and only the rest is taken from the previous release.
+ADAPTER lists the sources of the player's own code around the game. On Windows that is GameAssembly.dll
+and EngineCalls.dll, which are built with every kit, so they may change there. On Linux it is linked into
+the translated game: when they change, GameAssembly.so has to be built again, and only the rest is taken
+from the previous release. WINDOW does the same for the Linux Bunker window. A file in both needs both.
 
 The Japanese player has no stage of its own in desktop.py:
 
@@ -53,10 +54,21 @@ OUTSIDE = {
                'windows/*', '*/tests/*',
                'android/tools/build_native.sh'),      # only the APK's own libraries, by scripts/build.py and CI
 }
-# Compiled into GameAssembly only. Everything else of a release stays as it is when these change.
+# Compiled into GameAssembly (and EngineCalls.dll) only. Everything else of a release stays as it is when these change.
 ADAPTER = {
-    'reincomp': ('player/linux/CMakeLists.txt', 'player/native/compile_player.py'),
+    'reincomp': ('player/linux/CMakeLists.txt', 'player/native/compile_player.py',
+                 # the controller and the mouse, and the Bunker's page over the game on Windows (bunker_view.cpp is
+                 # also in GuestRuntime.dll, whose objects the build compares: what it adds there is refused)
+                 'player/native/desktop-input.h', 'player/native/mouse-cursor.h', 'player/native/player-window.h',
+                 'player/native/pointer-aside.h', 'host/web_controller.h', 'host/bunker_navigation.h',
+                 'host/bunker_view.cpp',
+                 'player/linux/desktop_input.h', 'player/linux/play_controller.h'),
     'bunker': ('native/ui/story_*',),
+}
+# Compiled into bunker-window, the program that shows the Bunker over the game on Linux.
+WINDOW = {
+    'reincomp': ('player/linux/bunker_window/*', 'player/linux/bundle_webkit.py', 'player/native/pointer-aside.h'),
+    'bunker': (),
 }
 # Kit files that do not reach GuestRuntime.dll: the player package, the compiler offered as a
 # fallback, and the scripts that assemble the EXE around the runtime.
@@ -97,14 +109,20 @@ def changed_sources(checkout, tag, outside):
     return sorted(name for name in names if name and not any(fnmatchcase(name, pattern) for pattern in outside))
 
 
-def check_sources(bunker, root=ROOT, adapter=False):
+def check_sources(bunker, root=ROOT, adapter=False, window=False):
     """Stop unless the game code's sources are those of the previous release. Returns its versions.
 
-    With ADAPTER the caller has GameAssembly built from this checkout, so its own sources may differ."""
+    With ADAPTER the caller has GameAssembly built from this checkout, so its own sources may differ.
+    With WINDOW it has the Linux Bunker window built from it, or takes nothing of Linux."""
     versions = previous_release(root)
+
+    def rebuilt(name, path):
+        parts = [given for lists, given in ((ADAPTER, adapter), (WINDOW, window))
+                 if any(fnmatchcase(path, pattern) for pattern in lists[name])]
+        return parts and all(parts)
     found = [f'{name}/{path}' for name, checkout, version in
              (('bunker', bunker, versions[0]), ('reincomp', root, versions[1]))
-             for path in changed_sources(checkout, 'v'+version, OUTSIDE[name] + (ADAPTER[name] if adapter else ()))]
+             for path in changed_sources(checkout, 'v'+version, OUTSIDE[name]) if not rebuilt(name, path)]
     if found:
         raise SystemExit(f'Build the game code: these changed since reincomp {versions[1]} and may be part of it.\n- '
                          + '\n- '.join(found[:40]) + (f'\n... and {len(found) - 40} more' if len(found) > 40 else ''))
@@ -143,20 +161,21 @@ def player(node, site, apk, master, exe, runtime):
     return digest(exe)
 
 
-def unpack_linux(archive, region, bunker, out, root=ROOT, assembly=None):
+def unpack_linux(archive, region, bunker, out, root=ROOT, assembly=None, window=None):
     """Unpack the game code of the previous Linux runtime, after every check.
 
-    ASSEMBLY is a GameAssembly.so built from this checkout, to go in place of the previous one."""
+    ASSEMBLY is a GameAssembly.so and WINDOW a folder with the Bunker window, both built from this checkout,
+    to go in place of the previous ones."""
     lock = read(root/'release.lock.json')
     pin = (lock['jp'] if region == 'jp' else lock)['linuxRuntime']
     if archive.name != pin['asset'] or archive.stat().st_size != pin['size'] or digest(archive) != pin['sha256']:
         raise SystemExit(f'{archive} is not the {region} runtime that release.lock.json pins ({pin["asset"]})')
-    versions = check_sources(bunker, root, adapter=assembly is not None)
+    versions = check_sources(bunker, root, adapter=assembly is not None, window=window is not None)
     if out.exists():
         raise SystemExit(f'Choose a new folder for the previous runtime: {out}')
     out.mkdir(parents=True)
     wanted = ('GameAssembly.so', 'UnityPlayer.so', 'Reincarnation.x86_64', 'Reincarnation_Data/*', 'licenses/firebase/*',
-              'licenses/grpc/*', 'licenses/Remill-LICENSE', 'bunker-window', 'webkit/*',
+              'licenses/grpc/*', 'licenses/Remill-LICENSE', *(() if window else ('bunker-window', 'webkit/*')),
               *('tools/'+name for name in LINUX_TOOLS), *('licenses/'+name for name in LINUX_LICENSES))
     with tarfile.open(archive, 'r|gz') as package:
         for member in package:
@@ -189,7 +208,7 @@ def build_jp(args):
     tools = machine(args.machine, ('unity_player', 'llvm', 'cxx', 'go', 'node'))
     work = args.out/'work-jp'
     work.mkdir(parents=True)
-    _, previous = check_sources(pinned_bunker(work), adapter=True)     # build_kit makes GameAssembly.dll
+    _, previous = check_sources(pinned_bunker(work), adapter=True, window=True)     # build_kit makes GameAssembly.dll
     report = build_kit(tools, args.apk, args.master, work)
     windows = work/'site/windows-jp'
     count = check_kit(windows, args.previous_kit)

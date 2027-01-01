@@ -103,10 +103,12 @@ Switch templates.
 Test the result like any other release.
 
 The `ADAPTER` list names the sources of the player's own code around the game,
-such as the story's LOG. On Windows they go into `GameAssembly.dll`, which every
-kit builds again, so a change there doesn't stop the reuse. On Linux they are
-linked into the translated game. Build `GameAssembly.so` again for such a release
-and give it to the packager, which takes only the rest from the previous one.
+such as the story's LOG and the controller. On Windows they go into
+`GameAssembly.dll` and `EngineCalls.dll`, which every kit builds again, so a
+change there doesn't stop the reuse. On Linux they are linked into the translated
+game. Build `GameAssembly.so` again for such a release and give it to the
+packager, which takes only the rest from the previous one. The `WINDOW` list does
+the same for the Linux Bunker window.
 
 For Windows, give the folder with the previous prepared runtime
 (`runtime.json` and its parts). The Global one is in the private repository.
@@ -137,6 +139,9 @@ you tested:
 ```sh
   --assembly assembly-global/GameAssembly.so --assembly-sha256 "$tested_sha"
 ```
+
+When a `WINDOW` source changed, build the window as below (`in-build.sh`), unpack
+its `window.tar` and add `--window <folder>`.
 
 The Linux Python is python-build-standalone's `install_only_stripped` build of
 CPython 3.12.14 (20260929).

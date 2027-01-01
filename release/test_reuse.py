@@ -107,6 +107,13 @@ class Sources(Folder):
         self.assertEqual(check(own, adapter=True), ('2.0.0', '1.0.0'))
         with self.assertRaisesRegex(SystemExit, 'story_hud'):
             check(own)
+        # The Linux window is built apart, and one file is part of both.
+        window, both = {'v1.0.0': ['player/linux/bunker_window/game.c', 'player/linux/bundle_webkit.py']}, {'v1.0.0': ['player/native/pointer-aside.h']}
+        self.assertEqual(check(window, window=True), ('2.0.0', '1.0.0'))
+        self.assertEqual(check({**own, **both}, adapter=True, window=True), ('2.0.0', '1.0.0'))
+        for changed, options in ((window, {'adapter': True}), (both, {'adapter': True}), (both, {'window': True}), (own, {'window': True})):
+            with self.assertRaises(SystemExit):
+                check(changed, **options)
         for tag, name in (('v2.0.0', 'native/ui/in_game_filter.h'), ('v2.0.0', 'native/input/text_buffer.c'),
                           ('v1.0.0', 'player/linux/bunker_window/window.c'), ('v1.0.0', 'player/linux/upscaler.cpp'),
                           ('v1.0.0', 'host/game_bootstrap.cpp'), ('v1.0.0', 'game/patches.json')):
@@ -207,12 +214,20 @@ class Linux(Folder):
         new = self.put('built.so', b'new library')
         with patch.object(reuse, 'check_sources', return_value=('2.0.0', '1.0.0')) as check:
             reuse.unpack_linux(self.archive, 'global', None, self.tmp/'old', self.tmp, assembly=new)
-            self.assertEqual(check.call_args.kwargs, {'adapter': True})
+            self.assertEqual(check.call_args.kwargs, {'adapter': True, 'window': False})
             reuse.unpack_linux(self.archive, 'global', None, self.tmp/'older', self.tmp)
-            self.assertEqual(check.call_args.kwargs, {'adapter': False})
+            self.assertEqual(check.call_args.kwargs, {'adapter': False, 'window': False})
         self.assertEqual((self.tmp/'old/GameAssembly.so').read_bytes(), b'new library')
         self.assertEqual((self.tmp/'older/GameAssembly.so').read_bytes(), b'GameAssembly.so')
         self.assertEqual((self.tmp/'old/UnityPlayer.so').read_bytes(), b'UnityPlayer.so')
+        self.assertTrue((self.tmp/'old/webkit/SOURCE').is_file())
+
+    def test_leaves_the_previous_window_when_there_is_a_new_one(self):
+        with patch.object(reuse, 'check_sources', return_value=('2.0.0', '1.0.0')) as check:
+            reuse.unpack_linux(self.archive, 'global', None, self.tmp/'old', self.tmp, window=self.tmp/'window')
+        self.assertEqual(check.call_args.kwargs, {'adapter': False, 'window': True})
+        self.assertFalse((self.tmp/'old/webkit').exists() or (self.tmp/'old/bunker-window').exists())
+        self.assertTrue((self.tmp/'old/GameAssembly.so').is_file())
 
     def test_refuses_another_archive_and_changed_sources(self):
         with patch.object(reuse, 'check_sources', side_effect=SystemExit('changed')):
