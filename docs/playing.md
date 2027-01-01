@@ -1,6 +1,6 @@
 # Playing on desktop
 
-[Setup](setup.md) · [Archive](#archive) · [Controls](#controls) · [Display](#display) · [Saves](#saves) · [Known issues](#known-issues)
+[Setup](setup.md) · [Archive](#archive) · [Mama’s Room](#continuing-the-story-from-mamas-room) · [Controls](#controls) · [Display](#display) · [Saves](#saves) · [Known issues](#known-issues)
 
 Bunker 2.0 opens the new overview by default, even before you sign in.
 Press **Esc** to close a preview or go back one step. For the original
@@ -73,6 +73,46 @@ for the current loop. The red line marks game time. **Today** brings it back
 into view. The clock with a count filters to runs ending within seven days.
 Browsing the chart leaves game time unchanged. Pod Programs remembers the
 category choices.
+
+## Continuing the story from Mama’s Room
+
+If you finish a chapter and the center door stays dark, check the in-game
+calendar. Press **Ctrl+B** and open **Pod Programs → Content**. If
+**Follow the calendar** is active, open it and check **Schedule** for the
+current week and the **Original** date. On the first loop, new chapters
+open when the calendar reaches their original release time.
+
+On **Global**, Bunker counts the prologue and interlude as chapters. If
+you just finished *Ch. 9 Flaming Sands* on the map, you’ve cleared Bunker’s
+Chapter 11. Your next chapter is *The Reluctant Hero*. All three chapters
+below open at **02:00 UTC** on the listed date.
+
+| Bunker | In-game map | Original date | Calendar week |
+| --- | --- | --- | --- |
+| 12 · The Reluctant Hero | Ch. 10 Flickers of Light | Aug 11, 2021 | 3 |
+| 13 · Echoes in the Heart | Ch. 11 Mist on the Water | Aug 19, 2021 | 4 |
+| 14 · Redemption: White | Ch. 12 White Autumn | Oct 14, 2021 | 12 |
+
+You can wait for the unlock or move the calendar forward.
+
+1. If the chapter opens in a later week, choose **Schedule → Jump to…**,
+   enter the week and select **Inspect week**. Review the arrival date and
+   any events or rewards you’ll miss. You can only jump forward within a loop.
+2. Confirm **Jump** if the preview looks right. A week jump keeps your
+   weekday and time. For example, arriving on August 18 in Week 4 still
+   leaves *Echoes in the Heart* locked until August 19 at 02:00 UTC.
+3. If you’re in the right week but still early, wait or use **Next day**
+   to advance one day. This also starts a new daily reset. If the date
+   already matches, you may only need to wait until 02:00 UTC.
+
+Restart the game after advancing the calendar. Once the center door in
+Mama’s Room lights up, walk up to it, press **E** or tap the diamond,
+then choose **Yes**.
+
+To play without release dates, choose **Switch to everything open** in
+**Content**, then **Everything open → Apply everything** and restart.
+This also changes the event and summon schedule. You don’t need to use
+**Story Jump**, which marks earlier quests as cleared.
 
 ## Spending monthly Mama Medals
 
