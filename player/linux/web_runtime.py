@@ -127,12 +127,11 @@ def package(args):
                         scripts / "unity-common-strings.json"], check=True)
         # The launcher, Pod Programs with its packages, and the Archive helper.
         add_bunker(runtime, args.bunker, work / "bunker-build", args.wheels, args.go, args.window, args.game_plan)
+        build_shader_builder(scripts / "shader-builder")
         if args.reuse:
             reuse.copy_graphics(args.stage, runtime)
-        else:
-            build_shader_builder(scripts / "shader-builder")
-            if not args.without_upscalers:
-                build_upscalers(runtime, args.upscaler_work.resolve())
+        elif not args.without_upscalers:
+            build_upscalers(runtime, args.upscaler_work.resolve())
         check(runtime)
         packed = work / "download"
         with packed.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=5) as gz, tarfile.open(fileobj=gz, mode="w|") as tar:

@@ -72,9 +72,17 @@ class Sources(Folder):
         for name in ('host/game_bootstrap.cpp', 'runtime/a.cpp', 'game/heads-il2cpp.txt', 'game/regions.json',
                      'recompiler/native/compile.mjs', 'recompiler/native/profile-global.json', 'recompiler/web/translate.mjs',
                      'recompiler/lift_all.py', 'player/native/engine-calls.cpp', 'player/native/fsr31.cpp', 'build/build.py',
-                     'player/linux/build_game_assembly.py', 'player/linux/native_gc.cpp', 'player/linux/shader-builder.cpp',
-                     'player/linux/upscalers.py', 'player/linux/bunker_window/window.c', 'third_party/dlss/LICENSE.txt'):
+                     'player/linux/build_game_assembly.py', 'player/linux/native_gc.cpp', 'player/native/battle-programs.h',
+                     'player/native/player-entry.cpp', 'player/linux/upscalers.py', 'player/linux/bunker_window/window.c',
+                     'third_party/dlss/LICENSE.txt'):
             self.assertTrue(inside('reincomp', name), name)
+        for name in ('player/linux/shader-builder.cpp', 'player/native/shader-build.h', 'player/native/shader-build-windows.h',
+                     'player/native/shader-draw.h'):
+            self.assertFalse(inside('reincomp', name), name)
+        # Only the two programs that every release builds may use them.
+        users = {path.name for path in (reuse.ROOT/'player').glob('*/*') if path.suffix in ('.h', '.cpp', '.c', '.inc') and
+                 any(f'shader-{name}.h"' in path.read_text(encoding='utf-8') for name in ('build', 'build-windows', 'draw'))}
+        self.assertEqual(users, {'shader-build.h', 'shader-build-windows.h', 'player-entry.cpp', 'shader-builder.cpp'})
         for name in ('native/display_patch.c', 'field_vm/src/lib.rs', 'android/tools/game_patch.py', 'scripts/flat_native.py',
                      'android/summon-search.json', 'patches/110-lunar-tear-guerrilla.patch'):
             self.assertTrue(inside('bunker', name), name)
@@ -166,9 +174,10 @@ class Windows(Folder):
 class Linux(Folder):
     FILES = ('GameAssembly.so', 'UnityPlayer.so', 'Reincarnation.x86_64', 'Reincarnation_Data/Native/grpc.so', 'bunker-window',
              'webkit/SOURCE', 'licenses/Remill-LICENSE', 'licenses/grpc/LICENSE', 'licenses/LICENSE.nvidia-dlss.txt',
-             'licenses/LICENSE.fidelityfx-linux.txt', 'tools/shader-builder', 'tools/Fsr31.so', 'tools/libffx_backend_vk_x64.so',
+             'licenses/LICENSE.fidelityfx-linux.txt', 'tools/Fsr31.so', 'tools/libffx_backend_vk_x64.so',
              'tools/libnvidia-ngx-dlss.so.1.2')
-    REBUILT = ('launcher', 'bunker-server', 'pods/app/main.py', 'tools/web_launch.py', 'tools/archive-media', 'python/bin/python3')
+    REBUILT = ('launcher', 'bunker-server', 'pods/app/main.py', 'tools/web_launch.py', 'tools/archive-media',
+               'tools/shader-builder', 'python/bin/python3')
 
     def setUp(self):
         super().setUp()
@@ -189,7 +198,7 @@ class Linux(Folder):
         for folder in ('new/tools', 'new/licenses'):
             (self.tmp/folder).mkdir(parents=True)
         reuse.copy_graphics(self.tmp/'old', self.tmp/'new')
-        self.assertEqual(len([p for p in (self.tmp/'new').rglob('*') if p.is_file()]), 6)
+        self.assertEqual(len([p for p in (self.tmp/'new').rglob('*') if p.is_file()]), 5)
         (self.tmp/'old/tools/Fsr31.so').unlink()
         with self.assertRaisesRegex(SystemExit, 'Fsr31.so'):
             reuse.copy_graphics(self.tmp/'old', self.tmp/'new')

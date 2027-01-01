@@ -98,7 +98,8 @@ decides whether that is allowed and stops otherwise:
   identical to the previous kit's.
 
 Everything else is rebuilt: the launcher, the server, the Archive helper, Pod
-Programs, the setup page, the kits, the Linux Python and the Switch templates.
+Programs, the setup page, the shader builder, the kits, the Linux Python and the
+Switch templates.
 Test the result like any other release.
 
 The `ADAPTER` list names the sources of the player's own code around the game,

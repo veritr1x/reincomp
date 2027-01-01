@@ -38,13 +38,17 @@ sys.path[:0] = [str(ROOT/'build'), str(ROOT/'player/native'), str(ROOT/'recompil
 
 # Not part of the game code. Patterns match whole paths, and * crosses folders.
 OUTSIDE = {
+    # The last two lines are the program that hands the game's shaders to the driver, which every release builds
+    # again: in WindowsPlayer.exe on Windows, and tools/shader-builder on Linux.
     'reincomp': ('*.md', '.github/*', 'docs/*', 'release/*', 'launcher/*', 'switch/*', '*/tests/*',
                  'release.lock.json', 'bunker.lock.json',
                  'build/offline_builder/*', 'build/recomplauncher/*', 'build/desktop_release.py',
                  'build/first_launch.py', 'build/portable*',
                  'player/linux/web_runtime.py', 'player/linux/bunker_runtime.py', 'player/linux/web_launch.py',
                  'player/native/resource-setup.*', 'player/native/resource_setup.py',
-                 'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs'),
+                 'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs',
+                 'player/native/shader-build.h', 'player/native/shader-build-windows.h', 'player/native/shader-draw.h',
+                 'player/linux/shader-builder.cpp'),
     'bunker': ('*.md', 'VERSION', '.github/*', 'docs/*', 'app/*', 'ios/*', 'overlays/*', 'translations/*', 'web/*',
                'windows/*', '*/tests/*',
                'android/tools/build_native.sh'),      # only the APK's own libraries, by scripts/build.py and CI
@@ -59,7 +63,7 @@ ADAPTER = {
 PACKAGING = ('player.json', 'player.part*', 'compiler.*', 'package-exe.mjs', 'master-worker.js', 'master_digest.py',
              'patch_masterdata.py')
 # The Linux files that are compiled from the sources above or downloaded for them.
-LINUX_TOOLS = ('shader-builder', 'Fsr31.so', 'libffx_backend_vk_x64.so', 'libnvidia-ngx-dlss.so.*')
+LINUX_TOOLS = ('Fsr31.so', 'libffx_backend_vk_x64.so', 'libnvidia-ngx-dlss.so.*')
 LINUX_LICENSES = ('LICENSE.fidelityfx-linux.txt', 'LICENSE.nvidia-dlss.txt')
 
 
@@ -164,7 +168,7 @@ def unpack_linux(archive, region, bunker, out, root=ROOT, assembly=None):
 
 
 def copy_graphics(previous, runtime):
-    """The shader builder and the upscalers, in place of compiling them."""
+    """The upscalers, in place of compiling them."""
     for folder, patterns in (('tools', LINUX_TOOLS), ('licenses', LINUX_LICENSES)):
         for pattern in patterns:
             found = sorted((previous/folder).glob(pattern))
