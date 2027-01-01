@@ -42,16 +42,17 @@ OUTSIDE = {
     # The last two lines are the program that hands the game's shaders to the driver, which every release builds
     # again: in WindowsPlayer.exe on Windows, and tools/shader-builder on Linux.
     'reincomp': ('*.md', '.github/*', 'docs/*', 'release/*', 'launcher/*', 'switch/*', '*/tests/*',
-                 'release.lock.json', 'bunker.lock.json',
+                 'release.lock.json', 'bunker.lock.json', 'bunker.shared.json',
                  'build/offline_builder/*', 'build/recomplauncher/*', 'build/desktop_release.py',
                  'build/first_launch.py', 'build/portable*',
                  'player/linux/web_runtime.py', 'player/linux/bunker_runtime.py', 'player/linux/web_launch.py',
                  'player/native/resource-setup.*', 'player/native/resource_setup.py',
                  'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs',
                  'player/native/shader-build.h', 'player/native/shader-build-windows.h', 'player/native/shader-draw.h',
-                 'player/linux/shader-builder.cpp'),
+                 'player/linux/shader-builder.cpp',
+                 'player/native/automate.py'),         # drives a running player; no player contains it
     'bunker': ('*.md', 'VERSION', '.github/*', 'docs/*', 'app/*', 'ios/*', 'overlays/*', 'translations/*', 'web/*',
-               'windows/*', '*/tests/*',
+               'windows/*', '*/tests/*', 'android/app/*',
                'android/tools/build_native.sh'),      # only the APK's own libraries, by scripts/build.py and CI
 }
 # Compiled into GameAssembly (and EngineCalls.dll) only. Everything else of a release stays as it is when these change.
@@ -62,8 +63,14 @@ ADAPTER = {
                  'player/native/desktop-input.h', 'player/native/mouse-cursor.h', 'player/native/player-window.h',
                  'player/native/pointer-aside.h', 'host/web_controller.h', 'host/bunker_navigation.h',
                  'host/bunker_view.cpp',
-                 'player/linux/desktop_input.h', 'player/linux/play_controller.h'),
-    'bunker': ('native/ui/story_*',),
+                 'player/linux/desktop_input.h', 'player/linux/play_controller.h', 'player/linux/linux_pad.h',
+                 'player/native/pad-native.h', 'player/native/desktop-focus.h', 'player/native/desktop-skip.h',
+                 # what the player draws and does in a real-time battle, and the calls into it each frame
+                 'host/real_time_art.h', 'host/real_time_camera.h', 'host/real_time_scene.h', 'host/real_time_view.h',
+                 'player/native/native-frame-log.h', 'player/linux/play_core.cpp', 'player/linux/header_button.cpp'),
+    'bunker': ('native/ui/story_*', 'native/battle/battle_mods*', 'native/real_time/*',
+               'native/input/controller_*', 'native/input/mobile_bindings.h', 'native/input/pad-native.h',
+               'native/input/desktop-focus.h', 'native/input/desktop-skip.h'),
 }
 # Compiled into bunker-window, the program that shows the Bunker over the game on Linux.
 WINDOW = {

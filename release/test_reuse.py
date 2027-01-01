@@ -102,8 +102,9 @@ class Sources(Folder):
             with patch.object(reuse, 'previous_release', return_value=('2.0.0', '1.0.0')), \
                     patch.object(reuse, 'changed_sources', side_effect=differ):
                 return reuse.check_sources(self.tmp, **options)
-        own = {'v2.0.0': ['native/ui/story_hud.c', 'native/ui/story_voice.h'],
-               'v1.0.0': ['player/linux/CMakeLists.txt', 'player/native/compile_player.py']}
+        own = {'v2.0.0': ['native/ui/story_hud.c', 'native/ui/story_voice.h', 'native/battle/battle_mods.c',
+                          'native/input/controller_actions.c'],
+               'v1.0.0': ['player/linux/CMakeLists.txt', 'player/native/compile_player.py', 'host/real_time_camera.h']}
         self.assertEqual(check(own, adapter=True), ('2.0.0', '1.0.0'))
         with self.assertRaisesRegex(SystemExit, 'story_hud'):
             check(own)
