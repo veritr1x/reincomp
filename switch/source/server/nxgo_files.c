@@ -101,6 +101,10 @@ static int resolve(char *out, int dir, const char *path, int writing) {
       under(path, "/dev") || under(path, "/usr")) return -2;
   if (under(path, asset_prefix))
     return writing ? -30 : path_copy(out, bundles, path + strlen(asset_prefix));
+  /* The Switch builder fills this RomFS slot. Keep one copy and let a
+   * replaced NRO take effect even if an older manual pack remains on SD. */
+  if (!strcmp(path, "/game/notices/notices.zip"))
+    return writing ? -30 : path_copy(out, "romfs:/notices.zip", "");
   /* The server looks for the desktop Pod Programs catalogs beside its
    * data folder. Switch extracts the same tables inside that folder. */
   static const char name_prefix[] = "/pods/names";

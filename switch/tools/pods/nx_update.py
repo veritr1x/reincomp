@@ -37,6 +37,7 @@ LATEST = "https://api.github.com/repos/veritr1x/reincomp/releases/latest"
 SOURCE = "https://raw.githubusercontent.com/veritr1x/reincomp/v{version}/{name}"
 TEMPLATE = ("https://github.com/veritr1x/reincomp/releases/download/v{version}/"
             "reincomp-switch-{region}-template-{version}.nro.bin")
+NOTICES = "https://github.com/veritr1x/bunker/releases/download/v{version}/bunker-notices-{prefix}.zip"
 BUILDER = "Use the web builder for this update."
 # A console that has never been online can have a clock that predates the certificates.
 OFFLINE = "Could not check for updates. Check the internet connection and the console's date."
@@ -45,6 +46,7 @@ DIGEST = re.compile("[0-9a-f]{64}")
 SLOT = b"BUNKER_NX_INPUT/"
 BLOCK = 256 * 1024
 TEMPLATE_LIMIT = 256 * 1024 * 1024
+NOTICE_LIMIT = 256 * 1024 * 1024
 TIMEOUT = 5
 ATTEMPTS = 5
 CACHE_SECONDS = 600
@@ -218,6 +220,24 @@ class Template:
             elif size < 256 and self.file(name).startswith(SLOT):
                 raise UpdateError("The downloaded player is invalid. " + BUILDER)
         return found
+
+    def notice_pack(self):
+        """Only trust the Bunker version and pack pin inside the verified template."""
+        if "notices.zip" not in self.files and "notice-pack.json" not in self.files:
+            return None
+        try:
+            if ("notices.zip" not in self.slots() or self.files["notice-pack.json"][2] > 256
+                    or self.files["bunker.txt"][2] > 32):
+                raise ValueError
+            version = self.file("bunker.txt").decode("ascii")
+            pin = json.loads(self.file("notice-pack.json"))
+            size, sha = pin["size"], pin["sha256"]
+            if (not VERSION.fullmatch(version) or type(size) is not int or not 0 < size <= NOTICE_LIMIT
+                    or not DIGEST.fullmatch(sha)):
+                raise ValueError
+        except (ValueError, KeyError, TypeError) as exc:
+            raise UpdateError("Invalid notice pack information. " + BUILDER) from exc
+        return NOTICES.format(version=version, prefix=sha[:12]), size, sha
 
     def check(self, marker: str, apk: str):
         """This edition's console player, which accepts the game file already installed."""
@@ -532,53 +552,82 @@ class Updates:
     def discard(self):
         if not self.enabled:
             return
-        for suffix in (".download", ".part", ".master"):
+        for suffix in (".download", ".part", ".master", ".notices"):
             with contextlib.suppress(OSError):
                 self.beside(suffix).unlink(missing_ok=True)
+
+    def notices(self, template: Template, need: int, free: int):
+        current = self.rom / "notices.zip"
+        pin = template.notice_pack()
+        if not pin:
+            if current.is_file():
+                raise UpdateError("The new player is missing its notice pack. " + BUILDER)
+            return None
+        url, size, sha = pin
+        # The new NRO needs one copy. Only a changed pack needs staging space.
+        if current.is_file() and current.stat().st_size == size and self.matches(
+                current, size, sha, "Checking installed notices..."):
+            source = current
+        else:
+            source = self.beside(".notices")
+            need += size
+        self.check_space(free, need + size)
+        if source != current:
+            self.download(url, size, sha, source, "Downloading notices...")
+        return source, size, sha
+
+    @staticmethod
+    def check_space(free, need):
+        if free < need:
+            raise UpdateError(f"Free {(need - free) // (1 << 20) + 1} MB on the SD card, then try again.")
 
     def install(self, release: Release):
         game, original = self.rom / "base.apk", self.rom / "original-master.bin.e"
         # The download, the new NRO and the game files its first start unpacks.
         need = release.size * 2 + game.stat().st_size * 2 + (64 << 20)
         free = self.bridge.free_space()
-        if free < need:
-            raise UpdateError(f"Free {(need - free) // (1 << 20) + 1} MB on the SD card, then try again.")
+        self.check_space(free, need)
         download, part = self.beside(".download"), self.beside(".part")
-        self.download(release, download)
+        self.download(release.url, release.size, release.sha256, download, f"Downloading re[in]comp {release.version}...")
         with download.open("rb") as stream:
             template = Template(stream, release.size)
-            self.progress("Preparing the master data...", 0)
             template.check(self.marker, self.apk)
+            notices = self.notices(template, need, free)
+            self.progress("Preparing the master data...", 0)
             master = patch_master(template.patcher(), original, self.beside(".master"))
             check_master(master, release)
-            with game.open("rb") as apk, original.open("rb") as source:
+            with game.open("rb") as apk, original.open("rb") as source, contextlib.ExitStack() as files:
                 inputs = {
                     "base.apk": (apk, game.stat().st_size, self.apk),
                     "master.bin": (io.BytesIO(master), len(master), None),
                     "original-master.bin.e": (source, original.stat().st_size, self.original),
                     "region.txt": (io.BytesIO((self.region + "\n").encode()), len(self.region) + 1, None),
                 }
+                if notices:
+                    path, length, sha = notices
+                    inputs["notices.zip"] = (files.enter_context(path.open("rb")), length, sha)
                 total = release.size + sum(item[1] for item in inputs.values())
                 size, crc = assemble(template, inputs, part, self.progress("Building the new NRO...", total))
         download.unlink()
+        self.beside(".notices").unlink(missing_ok=True)
         # Read everything back. A card that returns other data must not replace a working player.
         if part.stat().st_size != size or file_crc(part, self.progress("Checking the new NRO...", size)) != crc:
             raise UpdateError("The SD card returned different data. Check the card before you update.")
         self.beside(".new").unlink(missing_ok=True)
         os.rename(part, self.beside(".new"))
 
-    def download(self, release: Release, target: Path):
-        step = self.progress(f"Downloading re[in]comp {release.version}...", release.size)
+    def download(self, url, size, sha, target: Path, message):
+        step = self.progress(message, size)
         done = failures = 0
         with target.open("wb") as out:
-            while done < release.size:
+            while done < size:
                 before = done
                 try:
-                    with self.web.open(release.url, done) as reply:
+                    with self.web.open(url, done) as reply:
                         if done and reply.status != 206:
                             raise UpdateError("The download could not resume. Try again.")
-                        while done < release.size:
-                            data = reply.read(min(BLOCK, release.size - done))
+                        while done < size:
+                            data = reply.read(min(BLOCK, size - done))
                             if not data:
                                 break
                             save(out, data)
@@ -589,7 +638,7 @@ class Updates:
                 except (OSError, http.client.HTTPException) as error:
                     self.log(f"download interrupted: {type(error).__name__}")
                 # Sleep mode and weak Wi-Fi drop the connection. Continue where it stopped.
-                if done < release.size:
+                if done < size:
                     failures = 1 if done > before else failures + 1
                     if failures >= ATTEMPTS:
                         raise UpdateError("The download stopped. Check the internet connection.")
@@ -598,10 +647,12 @@ class Updates:
                         time.sleep(0.05)
             out.flush()
             os.fsync(out.fileno())
-        # From the card, not from memory: this is the file the new NRO is made of.
+        if not self.matches(target, size, sha, "Checking the download..."):
+            raise UpdateError("The download is damaged. Try again.")
+
+    def matches(self, target: Path, size, sha, message):
+        # Read from the card: this is the file the new NRO is made of.
         digest = hashlib.sha256()
         with target.open("rb", buffering=0) as stream:
-            copy(stream, target.stat().st_size, lambda data: None,
-                 self.progress("Checking the download...", release.size), digest)
-        if digest.hexdigest() != release.sha256:
-            raise UpdateError("The download is damaged. Try again.")
+            copy(stream, size, lambda data: None, self.progress(message, size), digest)
+        return digest.hexdigest() == sha

@@ -1,6 +1,7 @@
 """Exercise the same resource paths as the ROM application packer."""
 
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -11,11 +12,22 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pods.pack import package_app
+from pods.pack import notice_pin, package_app
 from pods.read_ahead import wait_for_services, warm_archive
 
 
 class PackageTests(unittest.TestCase):
+    def test_template_only_pins_the_matching_notice_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "notices.zip"
+            data = b"prepared archive"
+            archive.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            self.assertEqual(notice_pin(archive, digest), {"size": len(data), "sha256": digest})
+            archive.write_bytes(b"incorrect copy")
+            with self.assertRaisesRegex(ValueError, "matching Bunker notice pack"):
+                notice_pin(archive, digest)
+
     def test_original_master_pins_match_the_builders(self):
         root = Path(__file__).resolve().parents[3]
         profiles = json.loads((root / "game/regions.json").read_text(encoding="utf-8"))

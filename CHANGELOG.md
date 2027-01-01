@@ -8,6 +8,7 @@ above the dated sections it holds.
 ### Switch
 
 - The player checks for a new release when it starts and can install it on the console. Your game files, saves and settings stay in place, and the previous version is kept until the new one has started twice. Choose whether to check, and whether to ask first, under **Options**. Replace the NRO by hand once more to get this version.
+- Global and JP now include the Notices list, articles and Premium announcement artwork in the NRO. The updater reuses the installed pack when it matches the new release and downloads a verified replacement when needed.
 
 ## 1.17.0 (2027-01-01)
 

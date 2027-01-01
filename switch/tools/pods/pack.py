@@ -8,7 +8,9 @@ stylesheets in their original locations for the normal static-file handler.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.metadata
+import json
 import marshal
 import shutil
 import sys
@@ -31,6 +33,16 @@ from library_stories import MOD_PAGE, library_page
 # Archive reads its schedules relative to the Python modules and discovers
 # regional artwork by extension. Keep both outside the compiled module cache.
 RESOURCES = {".css", ".csv", ".html", ".jpg", ".js", ".json", ".png", ".txt", ".webp", ".woff2", ".z"}
+
+
+def notice_pin(archive: Path, expected: str) -> dict:
+    """Bind the empty template to the same game notices as the desktop launchers."""
+    size = archive.stat().st_size
+    with archive.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if not 0 < size <= 256 << 20 or digest != expected:
+        raise ValueError("Prepare the matching Bunker notice pack with scripts/notices.py")
+    return {"size": size, "sha256": digest}
 
 
 def package_notices(bunker: Path, dest: Path) -> None:
@@ -178,7 +190,12 @@ def compile_package(bunker: Path, output: Path) -> None:
         (output / name).write_text(src.read_text(encoding="utf-8").splitlines()[0], encoding="utf-8")
     # Input slots for Bunker's buildSwitchNro. A filled NRO cannot be reused
     # as a template or published to the builder.
-    for name in ("base.apk", "master.bin", "original-master.bin.e", "region.txt"):
+    # Share the site's existing notice parts instead of duplicating them in
+    # both templates. The updater reads the pin from its verified template.
+    notices = notice_pin(bunker / "inputs/bunker-notices.zip",
+                         (native.parents[1] / "launcher/notices.sha256").read_text(encoding="ascii").strip())
+    (output / "notice-pack.json").write_text(json.dumps(notices), encoding="ascii")
+    for name in ("base.apk", "master.bin", "original-master.bin.e", "region.txt", "notices.zip"):
         (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
     for name in ("resource-setup.html", "resource-setup.css"):
         shutil.copyfile(native / name, output / name)

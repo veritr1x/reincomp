@@ -105,10 +105,10 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
     mutexUnlock(&page_lock);
     return 4;
   }
-  if (op == 4 || op == 5) {
+  if (op == 4 || op == 5 || op == 6) {
     BrowserImage *frame = NULL;
     int notice = op == 4 && length == WIDTH * HEIGHT * 4;
-    int details = op == 5 && length >= DETAILS_H * DETAILS_W * 4 &&
+    int details = op != 4 && length >= DETAILS_H * DETAILS_W * 4 &&
                   length <= DETAILS_MAX_ROWS * DETAILS_W * 4 && length % (DETAILS_W * 4) == 0;
     int rows = details ? (int)(length / (DETAILS_W * 4)) : 0;
     if (buffer && (notice || details)) frame = malloc(sizeof *frame + (size_t)length);
@@ -118,7 +118,7 @@ long nier_view_exchange(int op, unsigned session, void *buffer, long length) {
       memcpy(frame->rgba, buffer, length);
       free(atomic_exchange(&game_frame, frame));
     }
-    nier_page_loaded(session, frame != NULL, frame ? rows : 0);
+    if (op != 6 || frame) nier_page_loaded(session, frame != NULL, rows, op == 6);
     return 0;
   }
   return nx_pods_exchange(op, session, buffer, length);

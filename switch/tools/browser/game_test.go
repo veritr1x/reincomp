@@ -1,8 +1,12 @@
 package main
 
 import (
+	"image"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/go-webengine/engine"
 )
 
 func TestSummonRoutes(t *testing.T) {
@@ -25,6 +29,10 @@ func TestSummonRoutes(t *testing.T) {
 		}
 	}
 	for input, expected := range map[string]string{
+		"/web/ja/information/?sessionKey=secret":              "/ja/information/",
+		"/information/?informationId=0":                       "/en/information/",
+		"/en/information?tab=bug&page=5&sessionKey=secret":    "/en/information/?page=5&tab=bug",
+		"/en/information/?tab=event&page=-1":                  "/en/information/?tab=event",
 		"/web/ja/gacha-rate?gachaId=4&sessionKey=secret":      "/web/ja/gacha-rate?gachaId=4",
 		"/gacha-rate?gachaId=1&tab=Rate":                      "/web/en/gacha-rate?gachaId=1",
 		"/en/information/?informationId=21&sessionKey=secret": "/en/information/?informationId=21",
@@ -44,6 +52,28 @@ func TestSummonRoutes(t *testing.T) {
 		if route, _ := localGamePage(bad); route != "" {
 			t.Errorf("unexpected route for %q", bad)
 		}
+	}
+}
+
+func TestNoticesPage(t *testing.T) {
+	const row = `<a class="row" href="?informationId=21&amp;tab=event">Article</a>`
+	body := []byte(`<body><main class="list">` + strings.Repeat(row, 25) + `</main></body>`)
+	path := "/ja/information/?page=1&tab=event"
+	page := string(noticeHTML(body, path))
+	if strings.Count(page, `class="row"`) != 12 || !strings.Contains(page, "?page=1&amp;informationId=21") ||
+		!strings.Contains(page, "?page=2&tab=event") || !strings.Contains(page, "?page=0&tab=event") {
+		t.Fatal("incorrect page or lost filter")
+	}
+	if last := string(noticeHTML(body, "/ja/information/?page=999")); strings.Count(last, "Article") != 1 {
+		t.Fatal("incorrect final page")
+	}
+	article := []byte(`<body><a class="back" href="?tab=event" aria-label="Back"></a><time data-ms="1712196000000"></time></body>`)
+	path = "/ja/information/?informationId=21&page=1&tab=event"
+	html := noticeHTML(article, path)
+	_, links := renderDetails(html, path, &http.Client{})
+	back, ok := engine.LinkAt(links, image.Pt(24, 24))
+	if !ok || back != pageOrigin+"/ja/information/?page=1&tab=event" || strings.Contains(string(html), "data-ms") {
+		t.Fatalf("missing date or Back target: %q", back)
 	}
 }
 

@@ -56,13 +56,17 @@ def player(files, code=b""):
     return bytes(body) + struct.pack("<4sI6Q", b"ASET", 0, 56, 3, 59, 5, 64, len(rom)) + b"iconNACP" + rom
 
 
-def template(magic=importlib.util.MAGIC_NUMBER, slots=SLOTS, **kwargs):
+def template(magic=importlib.util.MAGIC_NUMBER, slots=SLOTS, notices=None, **kwargs):
     library = io.BytesIO()
     with zipfile.ZipFile(library, "w") as z:
         z.writestr("abc.pyc", magic + bytes(12))
     module = zlib.compress(marshal.dumps(compile(PATCH, "patch", "exec")))
     files = {"packages.bin": marshal.dumps({"patcher.patch_masterdata": ("patch.py", module)}),
              "stdlib.zip": library.getvalue()}
+    if notices is not None:
+        files["bunker.txt"] = b"2.18.0"
+        files["notice-pack.json"] = json.dumps({"size": len(notices), "sha256": sha(notices)}).encode()
+        slots = (*slots, "notices.zip")
     return player(files | {name: f"BUNKER_NX_INPUT/{name}\n".encode() for name in slots}, **kwargs)
 
 
@@ -80,6 +84,7 @@ class Site:
 
     def __init__(self, image, version="2.0.0", cuts=()):
         self.image, self.cuts, self.starts, self.requests = image, list(cuts), [], []
+        self.notices, self.pack_requests = b"", []
         pin = {"region": "global", "format": 3, "size": len(image), "sha256": sha(image)}
         self.data = {"latest": {"tag_name": "v" + version}, "release.lock.json": {"switchRelease": pin},
                      "regions.json": {"global": {"patchedMasterSHA256": sha(PATCHED), "masterTablesSHA256": "0" * 64}}}
@@ -93,10 +98,14 @@ class Site:
 
     def open(self, url, start=0):
         self.starts.append(start)
-        cut = self.cuts.pop(0) if self.cuts else len(self.image)
+        image = self.image
+        if url.endswith(".zip"):
+            self.pack_requests.append((url, start))
+            image = self.notices
+        cut = self.cuts.pop(0) if self.cuts else len(image)
         if isinstance(cut, Exception):
             raise cut
-        reply = Reply(self.image[start:start + cut])
+        reply = Reply(image[start:start + cut])
         reply.status = 206 if start else 200
         return reply
 
@@ -173,6 +182,61 @@ class ConsoleTest(unittest.TestCase):
 
 
 class UpdateTests(ConsoleTest):
+    def test_changed_notices_come_from_matching_bunker_release(self):
+        data = b"new notice archive"
+        old = self.rom / "notices.zip"
+        old.write_bytes(b"x" * len(data))  # equal size alone is not enough
+        image = template(notices=data)
+        site = Site(image, cuts=[len(image), 5])
+        site.notices = data
+        self.assertEqual(self.run_update(site)[0], update.READY)
+        url = f"https://github.com/veritr1x/bunker/releases/download/v2.18.0/bunker-notices-{sha(data)[:12]}.zip"
+        self.assertEqual(site.pack_requests, [(url, 0), (url, 5)])
+        files = contents(self.updates.beside(".new").read_bytes())
+        self.assertEqual(files["notices.zip"], data)
+        self.assertEqual(files["original-master.bin.e"], ORIGINAL)
+        self.assertEqual(old.read_bytes(), b"x" * len(data))
+
+    def test_jp_reuses_matching_notices_without_download(self):
+        data = b"already installed"
+        (self.rom / "notices.zip").write_bytes(data)
+        (self.rom / "region.txt").write_bytes(b"jp\n")
+        marker = MARKER.replace("global", "jp")
+        self.console.package = lambda: (str(self.program), marker, sha(APK), sha(ORIGINAL))
+        site = Site(template(notices=data, code=marker.encode() + b"\0" + sha(APK).encode()))
+        lock = site.data["release.lock.json"]
+        lock["jp"] = {"switchRelease": dict(lock.pop("switchRelease"), region="jp")}
+        site.data["regions.json"]["jp"] = site.data["regions.json"].pop("global")
+        self.assertEqual(self.run_update(site)[0], update.READY)
+        self.assertEqual(site.pack_requests, [])
+        files = contents(self.updates.beside(".new").read_bytes())
+        self.assertEqual((files["region.txt"], files["notices.zip"]), (b"jp\n", data))
+
+    def test_notices_failures_leave_the_installed_nro_in_place(self):
+        data = b"notice archive"
+        image = template(notices=data)
+        damaged = Site(image)
+        damaged.notices = b"?" * len(data)
+        self.assert_failed(damaged, "damaged")
+        for broken in (image.replace(b"2.18.0", b"../../"), image.replace(b"notice-pack.json", b"broken-pack.json"),
+                       image.replace(sha(data).encode(), b"z" * 64)):
+            site = Site(broken)
+            self.assert_failed(site, "notice pack information")
+            self.assertEqual(site.pack_requests, [])
+        self.console.space = 2 * (len(image) + len(APK)) + (64 << 20) + len(data)
+        short = Site(image)
+        self.assert_failed(short, "MB on the SD card")
+        self.assertEqual(short.pack_requests, [])
+        (self.rom / "notices.zip").write_bytes(data)
+        self.console.space = 1 << 40
+        self.assert_failed(Site(template()), "missing its notice pack")
+
+    def test_cancel_notices_download(self):
+        site = Site(template(notices=b"news"))
+        site.notices = b"news"
+        self.console.cancel_at = "Downloading notices"
+        self.assertEqual(self.run_update(site), (update.NONE, ""))
+
     def test_install(self):
         image = template()
         self.assertEqual(self.run_update(Site(image))[0], update.READY)

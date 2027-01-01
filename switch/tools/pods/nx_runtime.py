@@ -183,6 +183,8 @@ class Native:
 
         install_restore(self.config, backup_service, android_runtime.database_uri, android_runtime.t)
         self.config.REVISIONS_DIR = self.revision.parent
+        # Use the same read-only archive as the Go server for campaign art.
+        self.config.NOTICE_PACK = Path("romfs:/notices.zip")
         self.config.GAME_DB_PATH = self.snapshot_path
         # Bunker's upstream desktop bytecode cache is on a writable disk.
         # Only the app packaged in this NRO may supply executable code.

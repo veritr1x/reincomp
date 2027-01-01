@@ -22,7 +22,9 @@ Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare 
 
 The console player checks GitHub for a new release when it starts and asks before it installs one. Press **A** to update, **B** to play and be asked again next time, or **X** to skip that version. It waits at most six seconds for an answer from GitHub and never keeps the game from starting. Turn the check off, or let it install without asking, under **Options** on the launcher page.
 
-An update downloads the release's empty player (about 160 MB) and checks it against the size and SHA-256 in that release's `release.lock.json`. It applies the release's own master data patch to the original master data in your NRO, checks the result against `game/regions.json`, and packs your game files into a new NRO on the SD card. No game files leave the console. Nothing is replaced until the whole file has been read back. Then the player restarts, renames the running version to `BunkerGlobal.old.nro` and gives the new one its name. The second good start of the new version removes the old one. If a new version does not start, delete `BunkerGlobal.nro` and rename `BunkerGlobal.old.nro` back. Saves, settings and `revision/0` are not touched. An update needs about 1 GB of free space while it runs.
+An update downloads the release's empty player (about 160 MB) and checks it against the size and SHA-256 in that release's `release.lock.json`. It reuses the notices in your NRO if they match the new player. If the pack is missing, damaged or has changed, the updater downloads it from the matching Bunker release (about 167 MB) and checks its size and SHA-256. Allow about 1.5 GB of free space during an update.
+
+The updater applies the release's own master data patch to the original master data in your NRO, checks the result against `game/regions.json`, and packs your game files into a new NRO on the SD card. No game files leave the console. Nothing is replaced until the whole file has been read back. Then the player restarts, renames the running version to `BunkerGlobal.old.nro` and gives the new one its name. The second good start of the new version removes the old one. If a new version does not start, delete `BunkerGlobal.nro` and rename `BunkerGlobal.old.nro` back. Saves, settings and `revision/0` are not touched.
 
 Versions up to 1.17.0 have no updater. Replace their NRO once with one from the web builder. Use the web builder again when a release needs a different game file or runtime; the player says so and keeps its current version.
 
@@ -36,13 +38,17 @@ In **Pod Programs → Display**, choose 30 FPS, 45 FPS, 60 FPS (default) or Unli
 
 The browser saves the original master data and the patched game file in separate input slots. The player installs the original in `data/patcher/origin.bin.e` when missing. This lets Content prepare campaigns and custom selections on the console. Updating an existing player preserves its managed content. Use **Everything open** to select the latest runs in your edition.
 
-### Optional Premium announcements
+### Notices and Premium announcements
 
-If a Premium banner says that notices are missing, download [the matching notices pack](https://github.com/veritr1x/bunker/releases/download/v2.17.1/bunker-notices-e872d9347ad0.zip) from Bunker 2.17.1. Close the game. Keep the ZIP intact, rename it to `notices.zip` and put it in `game/notices/` beside your player data. For example, the Global path is `sdmc:/switch/BunkerGlobal/game/notices/notices.zip`. For JP, replace `BunkerGlobal` with `BunkerJP`. You can skip this download for gameplay, live box counts and rates.
+The builder includes Bunker's notices and images in both the Global and JP NROs. They work offline. The game reads the pack directly from the NRO and ignores any older `game/notices/notices.zip` on the SD card. Tap **Notices** to browse articles. Drag to scroll or use the right stick or D-pad.
+
+The first launch with new artwork can spend several minutes on **Starting local Bunker** while the game prepares banners, especially on JP. Let it finish. Later launches reuse those files.
 
 ## Build the standalone templates
 
-Use a prepared Bunker checkout with its submodules, generated server protobufs and Python dependencies, including Jinja2 under Python 3.11. See `docs/SWITCH.md` in Bunker for the kit and web builder steps. Keep APKs, extracted files, generated caches, credentials, release kits and emulator data outside Git. The inherited `tools/stage_sd.py` targets a different game.
+Use a prepared Bunker checkout with its submodules, generated server protobufs and Python dependencies, including Jinja2 under Python 3.11. Run `uv run --locked python scripts/notices.py` in Bunker before building. The template records the size and SHA-256 of `inputs/bunker-notices.zip` after checking it against `launcher/notices.sha256`. The builder shares one download across both regions and fills the archive slot when it builds the player's NRO.
+
+See `docs/SWITCH.md` in Bunker for the kit and web builder steps. Keep APKs, extracted files, generated caches, credentials, release kits and emulator data outside Git. The inherited `tools/stage_sd.py` targets a different game.
 
 The following example uses a Linux shell with the devkitPro Switch environment and Go 1.27.5. Set `source` to this repository, `bunker` to Bunker, and `out` to a private build directory. Use absolute paths. The Go build overlays the server and the Go runtime for this invocation only. Look in the build scripts for the required source archives, devkitPro patches and checksums. Building Mesa requires Meson (tested with 0.63.3), Ninja, Mako, PyYAML, flex, bison and m4.
 
@@ -104,7 +110,7 @@ The emulator also checks the static visibility query in `tw002001`. A repeated c
 
 ## Browser and hosted development mode
 
-Both editions serve the player's `resource-setup.html`, `mobile.LauncherHome` and Bunker's own routes, templates and web assets. The game keeps its server on loopback. The launcher supplies local preferences and status, with a consistent database snapshot for the tools. Desktop server reconfiguration, deployment and OS file dialogs are unavailable while running on Switch. [Go WebEngine](https://github.com/go-webengine/engine) only renders the game's plain in-game notices.
+Both editions serve the player's `resource-setup.html`, `mobile.LauncherHome` and Bunker's own routes, templates and web assets. The game keeps its server on loopback. The launcher supplies local preferences and status, with a consistent database snapshot for the tools. Desktop server reconfiguration, deployment and OS file dialogs are unavailable while running on Switch. [Go WebEngine](https://github.com/go-webengine/engine) renders the game's terms, summon details and Notices inside Unity. Notices loads 12 entries at a time to limit memory use and reads article images from the local server.
 
 On a console each opening uses a one-time link for the system web applet. The NRO must remain active in the background. The applet's allowed URLs and support for the original page scripts need to be checked on hardware. The emulator build instead uses a dedicated headless Chromium process to view the NRO's own authenticated loopback pages. Use `bunker_view.py --resident --sd "$sd" --port 0` or the launcher. Keep the two short-lived session files private.
 

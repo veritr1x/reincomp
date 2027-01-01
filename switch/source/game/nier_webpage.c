@@ -14,8 +14,8 @@ static struct {
   char id[128], url[512], transition[96];
   int x, y, w, h, shown, started, changed;
   unsigned serial;
-  int max_scroll, dragging;
-  float offset, finger;
+  int max_scroll, dragging, interactive, tapped;
+  float offset, finger, start_x, start_y;
 } page;
 static atomic_uint completion;
 static Mutex page_lock;
@@ -79,7 +79,7 @@ int nier_page_call(const char *name, const void *arguments) {
   } else if (!strcmp(name, "load") || !strcmp(name, "reload")) {
     const char *url = !strcmp(name, "load") ? string_arg(a, 1) : page.url;
     if (url != page.url) snprintf(page.url, sizeof page.url, "%s", url);
-    page.max_scroll = page.dragging = 0;
+    page.max_scroll = page.dragging = page.interactive = 0;
     page.offset = 0;
     page.started = 1;
     completion = 0;
@@ -102,25 +102,28 @@ int nier_page_call(const char *name, const void *arguments) {
     const char *origin = strstr(page.url, "://");
     const char *path = origin ? strchr(origin + 3, '/') : page.url;
     /* The local Go service validates the route and strips session fields. */
+    int information = path && strstr(path, "/information");
     int summons = path && (strstr(path, "/gacha/box") || strstr(path, "/gacha-detail") ||
-                           strstr(path, "/gacha-rate") || strstr(path, "/information/"));
+                           strstr(path, "/gacha-rate") || information);
     if (path && *path == '/' && !strpbrk(path, "\n\r\"\\") &&
         (summons || strstr(path, "termsofuse") || strstr(path, "privacy"))) {
-      debugPrintf("[page] open %s\n", summons ? "summons" : strstr(path, "privacy") ? "privacy" : "terms");
+      debugPrintf("[page] open %s\n", information ? "notices" : summons ? "summons" : strstr(path, "privacy") ? "privacy" : "terms");
       nier_page_request(serial, path);
     } else {
       debugPrintf("[page] unhandled game page\n");
-      nier_page_loaded(serial, 0, 0);
+      nier_page_loaded(serial, 0, 0, 0);
     }
   }
   return result;
 }
 
-void nier_page_loaded(unsigned id, int ok, int rows) {
+void nier_page_loaded(unsigned id, int ok, int rows, int navigation) {
   mutexLock(&page_lock);
   if (id == page.serial) {
     page.max_scroll = rows > DETAILS_H ? rows - DETAILS_H : 0;
-    completion = ok ? 1 : 2;
+    page.interactive = ok && rows && strstr(page.url, "/information");
+    page.offset = page.dragging = 0;
+    if (!navigation) completion = ok ? 1 : 2;
   }
   mutexUnlock(&page_lock);
 }
@@ -157,14 +160,26 @@ int nier_page_touch(int down, float x, float y) {
   mutexLock(&page_lock);
   y = screen_height - y;
   int capture = page.dragging;
-  if (!down || !page.shown || !page.max_scroll || page.h <= 0) {
+  if (!page.shown || !(page.max_scroll || page.interactive) || page.w <= 0 || page.h <= 0) {
+    page.dragging = 0;
+  } else if (!down) {
+    if (page.dragging && page.interactive && page.tapped) {
+      char tap[48];
+      snprintf(tap, sizeof tap, "tap %d %d", (int)((page.start_x - page.x) * DETAILS_W / page.w),
+               (int)((page.start_y - page.y) * DETAILS_H / page.h + page.offset));
+      nier_page_request(page.serial, tap);
+    }
     page.dragging = 0;
   } else if (page.dragging) {
+    float dx = x - page.start_x, dy = y - page.start_y;
+    if (dx * dx + dy * dy > 64) page.tapped = 0;
     scroll_by((page.finger - y) * DETAILS_H / page.h);
     page.finger = y;
   } else if (x >= page.x && x < page.x + page.w && y >= page.y && y < page.y + page.h) {
     page.dragging = capture = 1;
-    page.finger = y;
+    page.tapped = 1;
+    page.start_x = x;
+    page.start_y = page.finger = y;
   }
   mutexUnlock(&page_lock);
   return capture;
