@@ -248,7 +248,7 @@ def build(version, tools, native=None, check_shards=0, resume=False, reuse=None)
     log('Bunker ' + facts['bunker'])
     bunker = public_bunker(work)
     if reuse:
-        facts['reused'] = check_sources(bunker)[1]
+        facts['reused'] = check_sources(bunker, adapter=True)[1]     # build_native makes GameAssembly.dll
         log(f'No source of the game code changed since {facts["reused"]}')
     release = work/'release'
     dependencies(windows, release)

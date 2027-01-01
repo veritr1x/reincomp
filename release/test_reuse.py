@@ -78,12 +78,32 @@ class Sources(Folder):
         for name in ('native/display_patch.c', 'field_vm/src/lib.rs', 'android/tools/game_patch.py', 'scripts/flat_native.py',
                      'android/summon-search.json', 'patches/110-lunar-tear-guerrilla.patch'):
             self.assertTrue(inside('bunker', name), name)
+        # The list of files of the APK's library names every new one, and the desktop players have their own list.
+        self.assertFalse(inside('bunker', 'android/tools/build_native.sh'))
 
     def test_the_message_names_each_changed_source(self):
         with patch.object(reuse, 'previous_release', return_value=('2.0.0', '1.0.0')), \
                 patch.object(reuse, 'changed_sources', side_effect=lambda checkout, tag, outside: [tag]):
             with self.assertRaisesRegex(SystemExit, r'(?s)since reincomp 1\.0\.0.*bunker/v2\.0\.0.*reincomp/v1\.0\.0'):
                 reuse.check_sources(self.tmp)
+
+    def test_sources_of_gameassembly_may_change_only_when_it_is_built_again(self):
+        def check(changed, **options):
+            def differ(checkout, tag, outside):
+                return [n for n in changed.get(tag, ()) if not any(reuse.fnmatchcase(n, pattern) for pattern in outside)]
+            with patch.object(reuse, 'previous_release', return_value=('2.0.0', '1.0.0')), \
+                    patch.object(reuse, 'changed_sources', side_effect=differ):
+                return reuse.check_sources(self.tmp, **options)
+        own = {'v2.0.0': ['native/ui/story_hud.c', 'native/ui/story_voice.h'],
+               'v1.0.0': ['player/linux/CMakeLists.txt', 'player/native/compile_player.py']}
+        self.assertEqual(check(own, adapter=True), ('2.0.0', '1.0.0'))
+        with self.assertRaisesRegex(SystemExit, 'story_hud'):
+            check(own)
+        for tag, name in (('v2.0.0', 'native/ui/in_game_filter.h'), ('v2.0.0', 'native/input/text_buffer.c'),
+                          ('v1.0.0', 'player/linux/bunker_window/window.c'), ('v1.0.0', 'player/linux/upscaler.cpp'),
+                          ('v1.0.0', 'host/game_bootstrap.cpp'), ('v1.0.0', 'game/patches.json')):
+            with self.assertRaisesRegex(SystemExit, name):
+                check({tag: [name]}, adapter=True)
 
 
 class Windows(Folder):
@@ -173,6 +193,17 @@ class Linux(Folder):
         (self.tmp/'old/tools/Fsr31.so').unlink()
         with self.assertRaisesRegex(SystemExit, 'Fsr31.so'):
             reuse.copy_graphics(self.tmp/'old', self.tmp/'new')
+
+    def test_takes_a_new_game_library_with_the_rest_of_the_previous_release(self):
+        new = self.put('built.so', b'new library')
+        with patch.object(reuse, 'check_sources', return_value=('2.0.0', '1.0.0')) as check:
+            reuse.unpack_linux(self.archive, 'global', None, self.tmp/'old', self.tmp, assembly=new)
+            self.assertEqual(check.call_args.kwargs, {'adapter': True})
+            reuse.unpack_linux(self.archive, 'global', None, self.tmp/'older', self.tmp)
+            self.assertEqual(check.call_args.kwargs, {'adapter': False})
+        self.assertEqual((self.tmp/'old/GameAssembly.so').read_bytes(), b'new library')
+        self.assertEqual((self.tmp/'older/GameAssembly.so').read_bytes(), b'GameAssembly.so')
+        self.assertEqual((self.tmp/'old/UnityPlayer.so').read_bytes(), b'UnityPlayer.so')
 
     def test_refuses_another_archive_and_changed_sources(self):
         with patch.object(reuse, 'check_sources', side_effect=SystemExit('changed')):

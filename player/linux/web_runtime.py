@@ -58,12 +58,15 @@ def package(args):
         raise ValueError("Game plan region does not match its APK")
     suffix = "-jp" if region == "jp" else ""
     if args.reuse:
-        # GameAssembly.so, the graphics plugins and the Bunker window of the previous release.
+        # The graphics plugins and the Bunker window of the previous release, and its GameAssembly.so unless there is a new one.
+        new, expected = args.assembly, args.assembly_sha256
+        if new and digest(new) != expected:
+            raise ValueError(f"Unexpected release input: {new}")
         args.stage = args.window = args.out / "previous"
-        versions = reuse.unpack_linux(args.reuse.resolve(), region, args.bunker, args.stage)
+        versions = reuse.unpack_linux(args.reuse.resolve(), region, args.bunker, args.stage, assembly=new)
         members["GameAssembly.so"] = digest(args.stage / "GameAssembly.so")
         args.remill_license = args.stage / "licenses/Remill-LICENSE"
-        print(f"Game code of reincomp {versions[1]}: none of its sources changed", flush=True)
+        print(f"{'Everything but GameAssembly.so' if new else 'Game code'} of reincomp {versions[1]}: none of its sources changed", flush=True)
     check_assembly(args.stage / "GameAssembly.so", region)
     name = f"reincomp-linux{suffix}-x86_64-{version}.tar.gz"
     target = args.out / name
@@ -157,6 +160,8 @@ if __name__ == "__main__":
     p.add_argument("--remill-license", type=Path)
     p.add_argument("--reuse", type=Path, help="the previous release's runtime archive: take its game code, graphics plugins and "
                                               "Bunker window if none of their sources changed (release/reuse.py)")
+    p.add_argument("--assembly", type=Path, help="with --reuse: a GameAssembly.so built from this checkout, when only its own sources "
+                                                 "changed (ADAPTER in release/reuse.py); give --assembly-sha256 too")
     p.add_argument("--server", type=Path, help="optionally verify a previously downloaded upstream server")
     p.add_argument("--game-plan", type=Path, required=True, help="game-plan.json of the browser kit pinned in bunker.lock.json")
     p.add_argument("--window", type=Path, help="folder with bunker-window and webkit/ (default: a runtime without the Bunker window)")
@@ -165,9 +170,10 @@ if __name__ == "__main__":
     p.add_argument("--upscaler-work", type=Path, default=ROOT / "build-output/linux-upscalers")
     p.add_argument("--without-upscalers", action="store_true", help="omit the optional FSR and DLSS plugin")
     a = p.parse_args()
-    compiled = (a.stage, a.remill_license, a.assembly_sha256)
-    if a.reuse and any((*compiled, a.window, a.without_upscalers)):
-        p.error("--reuse replaces --stage, --assembly-sha256, --remill-license, --window and the upscaler build")
-    if not a.reuse and not all(compiled):
+    if a.reuse and any((a.stage, a.remill_license, a.window, a.without_upscalers)):
+        p.error("--reuse replaces --stage, --remill-license, --window and the upscaler build")
+    if bool(a.assembly) != bool(a.reuse and a.assembly_sha256):
+        p.error("--assembly goes with --reuse and --assembly-sha256")
+    if not a.reuse and not all((a.stage, a.remill_license, a.assembly_sha256)):
         p.error("give --stage, --assembly-sha256 and --remill-license, or --reuse")
     package(a)

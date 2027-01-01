@@ -13,6 +13,10 @@ them. This module decides whether they may be taken from the previous release:
 - On Windows the kit is rebuilt as always. Each file the translated runtime is
   made from must come out byte for byte as in the previous kit.
 
+ADAPTER lists the sources of the player's own code around the game. On Windows that is GameAssembly.dll,
+which is built with every kit, so they may change there. On Linux it is linked into the translated game:
+when they change, GameAssembly.so has to be built again, and only the rest is taken from the previous release.
+
 The Japanese player has no stage of its own in desktop.py:
 
     python release/reuse.py jp --apk APK --master MASTER --previous-kit ZIP --runtime DIR --out DIR
@@ -42,7 +46,13 @@ OUTSIDE = {
                  'player/native/resource-setup.*', 'player/native/resource_setup.py',
                  'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs'),
     'bunker': ('*.md', 'VERSION', '.github/*', 'docs/*', 'app/*', 'ios/*', 'overlays/*', 'translations/*', 'web/*',
-               'windows/*', '*/tests/*'),
+               'windows/*', '*/tests/*',
+               'android/tools/build_native.sh'),      # only the APK's own libraries, by scripts/build.py and CI
+}
+# Compiled into GameAssembly only. Everything else of a release stays as it is when these change.
+ADAPTER = {
+    'reincomp': ('player/linux/CMakeLists.txt', 'player/native/compile_player.py'),
+    'bunker': ('native/ui/story_*',),
 }
 # Kit files that do not reach GuestRuntime.dll: the player package, the compiler offered as a
 # fallback, and the scripts that assemble the EXE around the runtime.
@@ -83,12 +93,14 @@ def changed_sources(checkout, tag, outside):
     return sorted(name for name in names if name and not any(fnmatchcase(name, pattern) for pattern in outside))
 
 
-def check_sources(bunker, root=ROOT):
-    """Stop unless the game code's sources are those of the previous release. Returns its versions."""
+def check_sources(bunker, root=ROOT, adapter=False):
+    """Stop unless the game code's sources are those of the previous release. Returns its versions.
+
+    With ADAPTER the caller has GameAssembly built from this checkout, so its own sources may differ."""
     versions = previous_release(root)
     found = [f'{name}/{path}' for name, checkout, version in
              (('bunker', bunker, versions[0]), ('reincomp', root, versions[1]))
-             for path in changed_sources(checkout, 'v'+version, OUTSIDE[name])]
+             for path in changed_sources(checkout, 'v'+version, OUTSIDE[name] + (ADAPTER[name] if adapter else ()))]
     if found:
         raise SystemExit(f'Build the game code: these changed since reincomp {versions[1]} and may be part of it.\n- '
                          + '\n- '.join(found[:40]) + (f'\n... and {len(found) - 40} more' if len(found) > 40 else ''))
@@ -127,13 +139,15 @@ def player(node, site, apk, master, exe, runtime):
     return digest(exe)
 
 
-def unpack_linux(archive, region, bunker, out, root=ROOT):
-    """Unpack the game code of the previous Linux runtime, after every check."""
+def unpack_linux(archive, region, bunker, out, root=ROOT, assembly=None):
+    """Unpack the game code of the previous Linux runtime, after every check.
+
+    ASSEMBLY is a GameAssembly.so built from this checkout, to go in place of the previous one."""
     lock = read(root/'release.lock.json')
     pin = (lock['jp'] if region == 'jp' else lock)['linuxRuntime']
     if archive.name != pin['asset'] or archive.stat().st_size != pin['size'] or digest(archive) != pin['sha256']:
         raise SystemExit(f'{archive} is not the {region} runtime that release.lock.json pins ({pin["asset"]})')
-    versions = check_sources(bunker, root)
+    versions = check_sources(bunker, root, adapter=assembly is not None)
     if out.exists():
         raise SystemExit(f'Choose a new folder for the previous runtime: {out}')
     out.mkdir(parents=True)
@@ -144,6 +158,8 @@ def unpack_linux(archive, region, bunker, out, root=ROOT):
         for member in package:
             if any(fnmatchcase(member.name, pattern) for pattern in wanted):
                 package.extract(member, out, filter='data')
+    if assembly:
+        shutil.copyfile(assembly, out/'GameAssembly.so')
     return versions
 
 
@@ -169,7 +185,7 @@ def build_jp(args):
     tools = machine(args.machine, ('unity_player', 'llvm', 'cxx', 'go', 'node'))
     work = args.out/'work-jp'
     work.mkdir(parents=True)
-    _, previous = check_sources(pinned_bunker(work))
+    _, previous = check_sources(pinned_bunker(work), adapter=True)     # build_kit makes GameAssembly.dll
     report = build_kit(tools, args.apk, args.master, work)
     windows = work/'site/windows-jp'
     count = check_kit(windows, args.previous_kit)

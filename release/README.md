@@ -101,6 +101,12 @@ Everything else is rebuilt: the launcher, the server, the Archive helper, Pod
 Programs, the setup page, the kits, the Linux Python and the Switch templates.
 Test the result like any other release.
 
+The `ADAPTER` list names the sources of the player's own code around the game,
+such as the story's LOG. On Windows they go into `GameAssembly.dll`, which every
+kit builds again, so a change there doesn't stop the reuse. On Linux they are
+linked into the translated game. Build `GameAssembly.so` again for such a release
+and give it to the packager, which takes only the rest from the previous one.
+
 For Windows, give the folder with the previous prepared runtime
 (`runtime.json` and its parts). The Global one is in the private repository.
 The Japanese one is in the previous JP offline builder under
@@ -122,6 +128,13 @@ the Bunker window from it, and refuses a window built from other code.
 python3 player/linux/web_runtime.py --reuse reincomp-linux-x86_64-1.18.0.tar.gz \
   --python-prefix python --wheels wheels --bunker bunker --go go \
   --game-plan site/windows/game-plan.json --out linux-global
+```
+
+When an `ADAPTER` source changed, add the new library and the SHA-256 of the file
+you tested:
+
+```sh
+  --assembly assembly-global/GameAssembly.so --assembly-sha256 "$tested_sha"
 ```
 
 The Linux Python is python-build-standalone's `install_only_stripped` build of
