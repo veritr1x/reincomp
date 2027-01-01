@@ -37,7 +37,7 @@ def package_notices(bunker: Path, dest: Path) -> None:
     dest.mkdir(exist_ok=True)
     shutil.copyfile(bunker / "LICENSE", dest / "Bunker.txt")
     for name in ("anyio", "click", "fastapi", "h11", "idna", "jinja2", "markupsafe", "msgpack",
-                 "pydantic", "python-multipart", "starlette", "typing_extensions", "uvicorn", "pycryptodome"):
+                 "pydantic", "python-multipart", "starlette", "typing_extensions", "uvicorn", "pycryptodome", "certifi"):
         dist = importlib.metadata.distribution(name)
         notices = [item for item in dist.files or () if
                    item.name.lower().startswith(("license", "licence", "copying", "notice"))]
@@ -182,7 +182,9 @@ def compile_package(bunker: Path, output: Path) -> None:
         (output / name).write_bytes(f"BUNKER_NX_INPUT/{name}\n".encode())
     for name in ("resource-setup.html", "resource-setup.css"):
         shutil.copyfile(native / name, output / name)
-    for name in ("launcher.py", "nx_runtime.py", "nx_save.py", "read_ahead.py"):
+    # The updater's HTTPS needs its own certificate authorities on the console.
+    shutil.copyfile(site / "certifi/cacert.pem", output / "cacert.pem")
+    for name in ("launcher.py", "nx_runtime.py", "nx_save.py", "nx_update.py", "read_ahead.py"):
         add(name, (HERE / name).read_bytes())
     # Ryujinx does not implement the browser applet. Its authenticated
     # Chromium bridge can fetch this immutable tree in one loopback trip,

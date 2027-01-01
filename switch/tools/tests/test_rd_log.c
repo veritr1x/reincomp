@@ -17,6 +17,7 @@ int main(void) {
   assert(rd_log_wanted(RD_LOG_FULL, worker));
   assert(rd_log_wanted(RD_LOG_MINIMAL, "[boot] === nier_nx start (jp)"));
   assert(rd_log_wanted(RD_LOG_MINIMAL, "[crash]"));
+  assert(rd_log_wanted(RD_LOG_MINIMAL, "[update] installed"));
   assert(!rd_log_wanted(RD_LOG_MINIMAL, "[boot] frame 1200 rendered\n"));
   assert(!rd_log_wanted(RD_LOG_MINIMAL, "[present] n=121"));
   assert(!rd_log_wanted(RD_LOG_MINIMAL, "[rpc] example"));

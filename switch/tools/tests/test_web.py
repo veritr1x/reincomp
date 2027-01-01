@@ -12,7 +12,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bunker_view as view
-from pods.launcher import HOME, Launcher
+from pods.launcher import HOME, Launcher, Preferences
 
 
 class ScreencastTests(unittest.TestCase):
@@ -63,7 +63,7 @@ class LauncherTests(unittest.TestCase):
         self.path = Path(self.tmp.name) / "launcher.json"
         self.page = b'<script src="original"></script>'
         self.snapshot = MagicMock(return_value=b"<button><img>Story</button>")
-        self.launcher = Launcher(self.page, self.snapshot, lambda: 37, lambda: 42, self.path)
+        self.launcher = Launcher(self.page, self.snapshot, lambda: 37, lambda: 42, Preferences(self.path))
 
     def test_overview_and_options(self):
         self.assertEqual(self.launcher.dispatch(HOME)[2], self.page)
@@ -78,14 +78,14 @@ class LauncherTests(unittest.TestCase):
     def test_local_preferences(self):
         path = HOME + "preferences"
         self.assertEqual(self.launcher.dispatch(path, "POST", b'{"theme":"dark","newDesign":false}')[0], 200)
-        again = Launcher(self.page, self.snapshot, lambda: 7, lambda: 0, self.path)
+        again = Launcher(self.page, self.snapshot, lambda: 7, lambda: 0, Preferences(self.path))
         for data in [b'{"theme":"unknown"}', b'{"newDesign":0}', b'{"serverHost":"other"}', b'[]', b'x']:
             self.assertEqual(again.dispatch(path, "POST", data)[0], 400)
         settings = json.loads(again.dispatch(path)[2])
         self.assertEqual(settings["theme"], "dark")
         self.assertIs(settings["newDesign"], False)
         self.assertEqual(settings["serverHost"], "")
-        self.assertEqual(json.loads(self.path.read_bytes()), {"theme": "dark", "newDesign": False})
+        self.assertEqual(json.loads(self.path.read_bytes()), Preferences.SAVED | {"theme": "dark", "newDesign": False})
 
     def test_loopback_session(self):
         session = {"url": "http://127.0.0.1:31555", "token": "a1" * 24, "archive": 44887}

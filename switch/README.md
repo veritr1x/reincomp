@@ -16,7 +16,15 @@ sdmc:/switch/BunkerJP/
       resources/
 ```
 
-Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare `0`. Allow 4 GB after copying for installed files, saves and caches. Start the device build in full-memory homebrew mode. Initial setup extracts the packaged files, indexes assets, and prepares the scene cache. Subsequent launches reuse these files. Back up the directory before updating. Replacing just the NRO keeps local progress. Keep the console build separate from emulator test builds.
+Use `BunkerGlobal` for Global. The loader also accepts `revisions/0` and a bare `0`. Allow 4 GB after copying for installed files, saves and caches. Start the device build in full-memory homebrew mode. Initial setup extracts the packaged files, indexes assets, and prepares the scene cache. Subsequent launches reuse these files. Back up the directory before updating by hand. Replacing just the NRO keeps local progress. Keep the console build separate from emulator test builds.
+
+### Updates
+
+The console player checks GitHub for a new release when it starts and asks before it installs one. Press **A** to update, **B** to play and be asked again next time, or **X** to skip that version. It waits at most six seconds for an answer from GitHub and never keeps the game from starting. Turn the check off, or let it install without asking, under **Options** on the launcher page.
+
+An update downloads the release's empty player (about 160 MB) and checks it against the size and SHA-256 in that release's `release.lock.json`. It applies the release's own master data patch to the original master data in your NRO, checks the result against `game/regions.json`, and packs your game files into a new NRO on the SD card. No game files leave the console. Nothing is replaced until the whole file has been read back. Then the player restarts, renames the running version to `BunkerGlobal.old.nro` and gives the new one its name. The second good start of the new version removes the old one. If a new version does not start, delete `BunkerGlobal.nro` and rename `BunkerGlobal.old.nro` back. Saves, settings and `revision/0` are not touched. An update needs about 1 GB of free space while it runs.
+
+Versions up to 1.17.0 have no updater. Replace their NRO once with one from the web builder. Use the web builder again when a release needs a different game file or runtime; the player says so and keeps its current version.
 
 Tap the **Bunker** icon or press **+ and − together**. A keyboard assigned to the game can use **Ctrl+B**. All three open **Overview**. Choose **Pod Programs** or **Archive** there. On the console the game requests the system web applet. Hardware testing of loopback and web compatibility is still pending. For Ryujinx, use the [emulator launcher](tools/ryujinx/README.md) so the pages can run in Chromium.
 
@@ -64,7 +72,7 @@ for region in global jp; do
 done
 ```
 
-This builds `BunkerGlobal.nro` and `BunkerJP.nro` plus their `-emu` variants. These are templates for the web builder. Use a clean build when changing compiler options, the driver, or the embedded runtime. The emulator build recognizes the devkitPro Mesa version and enables ES 3.2 skinning with a Maxwell translation for Ryujinx. Set `CPU_SKINNING=1` for the ES 3.0 fallback.
+This builds `BunkerGlobal.nro` and `BunkerJP.nro` plus their `-emu` variants. These are templates for the web builder. Releases carry console players only, so emulator builds have no updater. To test it in an emulator, build with `EMU=1 UPDATES=1` and an older version in `/py/rom/player.txt`. Such a build installs the console player and must not be published. Use a clean build when changing compiler options, the driver, or the embedded runtime. The emulator build recognizes the devkitPro Mesa version and enables ES 3.2 skinning with a Maxwell translation for Ryujinx. Set `CPU_SKINNING=1` for the ES 3.0 fallback.
 
 ### Local shader caches
 
@@ -96,7 +104,7 @@ The emulator also checks the static visibility query in `tw002001`. A repeated c
 
 ## Browser and hosted development mode
 
-Both editions serve the player's `resource-setup.html`, `mobile.LauncherHome` and Bunker's own routes, templates and web assets. The game keeps its server on loopback. The launcher supplies local preferences and status, with a consistent database snapshot for the tools. Desktop server reconfiguration, deployment, OS file dialogs and automatic updates are unavailable while running on Switch. [Go WebEngine](https://github.com/go-webengine/engine) only renders the game's plain in-game notices.
+Both editions serve the player's `resource-setup.html`, `mobile.LauncherHome` and Bunker's own routes, templates and web assets. The game keeps its server on loopback. The launcher supplies local preferences and status, with a consistent database snapshot for the tools. Desktop server reconfiguration, deployment and OS file dialogs are unavailable while running on Switch. [Go WebEngine](https://github.com/go-webengine/engine) only renders the game's plain in-game notices.
 
 On a console each opening uses a one-time link for the system web applet. The NRO must remain active in the background. The applet's allowed URLs and support for the original page scripts need to be checked on hardware. The emulator build instead uses a dedicated headless Chromium process to view the NRO's own authenticated loopback pages. Use `bunker_view.py --resident --sd "$sd" --port 0` or the launcher. Keep the two short-lived session files private.
 
@@ -158,10 +166,10 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror switch/tools/tests/test_program_index.c -
 ./test_program_index.exe switch/tools/shaders/global.idx.z switch/tools/shaders/jp.idx.z
 ```
 
-On Linux, test the Switch server's memory mappings and save file handling from the repository root. The mapping test repeats SQLite's 64 KiB alignment sequence 10,000 times and checks that all memory is released.
+On Linux, test the Switch server's memory mappings, its save file handling and the exchange of an updated NRO from the repository root. The mapping test repeats SQLite's 64 KiB alignment sequence 10,000 times and checks that all memory is released.
 
 ```sh
-for name in nxgo_memory save_files; do
+for name in nxgo_memory save_files update_files; do
     gcc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iswitch/tools/tests/nx_host "switch/tools/tests/test_$name.c" -o "/tmp/test_$name" || exit 1
     "/tmp/test_$name" || exit 1
 done

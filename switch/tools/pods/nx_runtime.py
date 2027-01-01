@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 import android_runtime
 from fastapi.responses import RedirectResponse, Response
-from launcher import HOME, IN_GAME, TO_GAME, Launcher, render_launcher
+from launcher import HOME, IN_GAME, TO_GAME, Launcher, Preferences, render_launcher
+from nx_update import Updates
 from starlette.requests import Request
 from uvicorn import Config, Server
 
@@ -63,7 +64,12 @@ def install_launcher(app, launcher, archive=None, quit_game=None):
             if target.startswith("//") or "\\" in target or ".." in target or urlsplit(target).netloc:
                 return Response(status_code=400)
             return RedirectResponse(target, status_code=303)
-        code, mime, data = launcher.dispatch(path, request.method, await request.body())
+        body = await request.body()
+        if path in (HOME + "update", HOME + "install-update"):
+            # These wait for the network. Keep the other pages responsive.
+            code, mime, data = await asyncio.to_thread(launcher.dispatch, path, request.method, body)
+        else:
+            code, mime, data = launcher.dispatch(path, request.method, body)
         return Response(data, status_code=code, headers={"Content-Type": mime, "Cache-Control": "no-store"})
 
     async def home(request):
@@ -210,7 +216,7 @@ class Native:
         except OSError:
             return b""
         return b"\n".join(line[:512] for line in data.splitlines()
-                          if line.startswith((b"[package] ", b"[bunker] ", b"[maxwell] ")))
+                          if line.startswith((b"[package] ", b"[bunker] ", b"[update] ", b"[maxwell] ")))
 
     def home(self):
         # The whole document, including original images, links and scripts.
@@ -245,7 +251,7 @@ class Entry:
         return await response(scope, receive, send)
 
 
-def application(native, origin, archive, token):
+def application(native, origin, archive, token, updates):
     import android_archive
     from external_mods import pages
 
@@ -256,9 +262,9 @@ def application(native, origin, archive, token):
     rom = Path("romfs:/")
     version = (rom / "bunker.txt").read_text().strip().removeprefix("Bunker ")
     page = render_launcher(rom, version, (rom / "player.txt").read_text().strip())
-    launcher = Launcher(page, native.home, native.bridge.revision, native.size, native.data / "launcher.json",
-                        native.root / "archive/archive.db", native.log)
-    app.state.game_guard.register_safe_paths(HOME + "preferences", HOME + "exit")
+    launcher = Launcher(page, native.home, native.bridge.revision, native.size, updates.preferences,
+                        native.root / "archive/archive.db", native.log, updates)
+    app.state.game_guard.register_safe_paths(HOME + "preferences", HOME + "exit", HOME + "install-update")
     install_launcher(app, launcher, lambda path: archive + "/" + path.lstrip("/"), native.bridge.quit_game)
 
     @app.middleware("http")
@@ -283,11 +289,11 @@ def application(native, origin, archive, token):
     return Entry(app, origin, token, native.bridge), archive_app
 
 
-async def serve(native):
+async def serve(native, updates):
     sock, origin = listener()
     second, archive = listener()
     token = secrets.token_hex(24)
-    pods, index = application(native, origin, archive, token)
+    pods, index = application(native, origin, archive, token, updates)
     web, media = server(pods), server(index)
     session = native.root / "bunker-site.json"
 
@@ -309,6 +315,7 @@ async def serve(native):
             tmp.write_text(json.dumps(dict(url=origin, archive=other, token=token, revision=revision)), encoding="ascii")
             tmp.replace(session)
         native.bridge.ready(port, other)
+        updates.services.set()
         # Reuse Bunker's normal startup read-ahead for templates, language
         # packs and content while the game is still at the splash screen.
         import bunker_warm
@@ -351,6 +358,12 @@ def main():
     import _nxpods
 
     native = Native(_nxpods)
-    native.configure()
-    with asyncio.Runner(loop_factory=loop) as runner:
-        runner.run(serve(native))
+    # Check for a new release while the game data loads.
+    updates = Updates(_nxpods, Path("romfs:/"), Preferences(native.data / "launcher.json"), log=_nxpods.log)
+    updates.start()
+    try:
+        native.configure()
+        with asyncio.Runner(loop_factory=loop) as runner:
+            runner.run(serve(native, updates))
+    finally:
+        updates.close()

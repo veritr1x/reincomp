@@ -19,7 +19,8 @@ int rd_log_wanted(int level, const char *line) {
 #endif
   return rd_log_urgent(line) ||
          starts(line, RD_LOG_TAG_BANNER) ||
-         starts(line, "[package]") || starts(line, "[server-nx]") || starts(line, "[fatal]") ||
+         starts(line, "[package]") || starts(line, "[server-nx]") || starts(line, "[update]") ||
+         starts(line, "[fatal]") ||
          starts(line, RD_LOG_TAG_GC) ||
          (starts(line, "Unity:") && strstr(line, "Exception"));
 }

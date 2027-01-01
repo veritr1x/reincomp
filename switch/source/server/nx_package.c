@@ -13,6 +13,7 @@
 #include "nx_programs.h"
 #include "nx_assets.h"
 #include "nx_net.h"
+#include "nx_update.h"
 #include "rd_game.h"
 #include "rd_zip.h"
 #include "util.h"
@@ -49,6 +50,20 @@ static const char version[] = "BUNKER_NX_RUNTIME/1/" RD_GAME_REGION "/" BUILD_PR
 static char assets[720];
 static int started;
 const char *nx_package_assets(void) { return assets; }
+
+/* What a new player has to accept to run with the files in this one. Only
+ * console players are published, so an emulator build with UPDATES=1 takes
+ * those. Other emulator builds must not contain the console's marker: the web
+ * builder tells the two apart by it. */
+void nx_package_identity(const char **player, const char **apk, const char **original) {
+#if defined(NIER_EMU) && defined(NIER_UPDATES)
+  *player = "BUNKER_NX_RUNTIME/1/" RD_GAME_REGION "/device";
+#else
+  *player = version;
+#endif
+  *apk = APK_SHA;
+  *original = ORIGINAL_SHA;
+}
 
 static void progress(const char *message) {
   printf("\x1b[2J\x1b[4;6HBunker   /   " RD_PACKAGE_FOLDER
@@ -275,6 +290,13 @@ static void init_octo_version(void) {
 
 int nx_package_start(const char *program) {
   consoleInit(NULL);
+  /* RomFS keeps this NRO open. Exchange the files before it is mounted. */
+  if (nx_update_begin(program)) {
+    progress("Starting the updated player...");
+    nx_update_relaunch(1);
+    consoleExit(NULL);
+    return 0;
+  }
   progress("Checking local game data...");
   debugPrintf("[package] %s\n", version);
   if (!locate_assets(program))
@@ -316,11 +338,20 @@ int nx_package_start(const char *program) {
   }
   if (nxgo_status() < 0) fail("Bunker stopped. Check the master data and free SD space.");
   if (nx_pods_state() < 0) debugPrintf("[package] Bunker web app failed to start\n");
+  int update = nx_update_run();
+  if (update) {
+    if (update > 0) progress("Restarting to finish the update...");
+    nx_package_stop();
+    if (update > 0) nx_update_relaunch(1);
+    consoleExit(NULL);
+    return 0;
+  }
   if (!nx_prepare_programs(progress)) {
     nx_package_stop();
     consoleExit(NULL);
     return 0;
   }
+  nx_update_started();
   progress("Starting the game...");
   consoleExit(NULL);
   return 1;

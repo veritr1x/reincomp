@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Switch
+
+- The player checks for a new release when it starts and can install it on the console. Your game files, saves and settings stay in place, and the previous version is kept until the new one has started twice. Choose whether to check, and whether to ask first, under **Options**. Replace the NRO by hand once more to get this version.
+
 ## 1.17.0 (2027-01-01)
 
 ### Battle Mods and Eco Mode

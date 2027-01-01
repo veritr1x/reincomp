@@ -54,8 +54,10 @@ static PyObject *cipher_update(PyObject *self, PyObject *args) {
 #include "nx_pods.h"
 #include "nxgo.h"
 #include "nx_package.h"
+#include "nx_update.h"
 #include "rd_game.h"
 #include "config.h"
+#include "util.h"
 
 static PyObject *call(PyObject *self, PyObject *request) {
   char *input;
@@ -106,6 +108,52 @@ static PyObject *quit_game(PyObject *self, PyObject *args) {
   Py_RETURN_NONE;
 }
 
+/* None when this NRO cannot be updated in place. */
+static PyObject *package(PyObject *self, PyObject *args) {
+  const char *program = nx_update_program(), *player, *apk, *original;
+  if (!program) Py_RETURN_NONE;
+  nx_package_identity(&player, &apk, &original);
+  return Py_BuildValue("(ssss)", program, player, apk, original);
+}
+
+static PyObject *update(PyObject *self, PyObject *args) {
+  int state, percent;
+  const char *text;
+  if (!PyArg_ParseTuple(args, "isi", &state, &text, &percent)) return NULL;
+  nx_update_report(state, text, percent);
+  Py_RETURN_NONE;
+}
+
+static PyObject *log_update(PyObject *self, PyObject *arg) {
+  const char *text = PyUnicode_AsUTF8(arg);
+  if (!text) return NULL;
+  debugPrintf("[update] %.400s\n", text);
+  Py_RETURN_NONE;
+}
+
+static PyObject *online(PyObject *self, PyObject *args) {
+  int connected;
+  Py_BEGIN_ALLOW_THREADS
+  connected = nx_update_online();
+  Py_END_ALLOW_THREADS
+  return PyBool_FromLong(connected);
+}
+
+static PyObject *free_space(PyObject *self, PyObject *args) {
+  int64_t size;
+  Py_BEGIN_ALLOW_THREADS
+  size = nx_update_free_space();
+  Py_END_ALLOW_THREADS
+  return PyLong_FromLongLong(size);
+}
+
+static PyObject *restart_game(PyObject *self, PyObject *args) {
+  nx_update_relaunch(0);
+  nx_pods_quit_game();
+  Py_RETURN_NONE;
+}
+
+static PyObject *update_choice(PyObject *self, PyObject *args) { return PyLong_FromLong(nx_update_choice()); }
 static PyObject *stopping(PyObject *self, PyObject *args) { return PyBool_FromLong(nx_pods_stopping()); }
 static PyObject *server_status(PyObject *self, PyObject *args) { return PyLong_FromLong(nxgo_status()); }
 static PyObject *revision(PyObject *self, PyObject *args) { return PyLong_FromUnsignedLong(nx_pods_revision()); }
@@ -128,6 +176,13 @@ static PyMethodDef methods[] = {
   {"admit", admit, METH_O, NULL},
   {"revision", revision, METH_NOARGS, NULL},
   {"quit_game", quit_game, METH_NOARGS, NULL},
+  {"restart_game", restart_game, METH_NOARGS, NULL},
+  {"package", package, METH_NOARGS, NULL},
+  {"update", update, METH_VARARGS, NULL},
+  {"log", log_update, METH_O, NULL},
+  {"update_choice", update_choice, METH_NOARGS, NULL},
+  {"online", online, METH_NOARGS, NULL},
+  {"free_space", free_space, METH_NOARGS, NULL},
   {"stopping", stopping, METH_NOARGS, NULL},
   {"server_status", server_status, METH_NOARGS, NULL},
   {"high_fps", high_fps, METH_NOARGS, NULL},

@@ -100,6 +100,7 @@ CFLAGS  := -std=gnu11 -g $(WARNINGS) -O2 -ffunction-sections $(ARCH) $(DEFINES) 
            $(INCLUDE) -D__SWITCH__
 # The reserved region where the game .so are loaded (keep in sync with so_util.c).
 CFLAGS  += -DLOAD_ADDRESS=0xC0000000 $(if $(STAGE1),-DNIER_STAGE1) $(if $(EMU),-DNIER_EMU) \
+           $(if $(UPDATES),-DNIER_UPDATES) \
            $(REGION_DEFINE) $(if $(BUNKER_SERVER),-DNIER_STANDALONE)
 # C++ is the controller code shared with the other players (../player/native), which is
 # not written to this folder's warning set.
@@ -247,7 +248,8 @@ NROFLAGS += --romfsdir=$(PYTHON_PREFIX)/rom
 $(OUTPUT).nacp: $(PYTHON_PREFIX)/rom/player.txt
 $(OUTPUT).nro: $(PYTHON_PREFIX)/rom/packages.bin $(PYTHON_PREFIX)/rom/stdlib.zip \
                $(PYTHON_PREFIX)/rom/$(REGION).gles $(PYTHON_PREFIX)/rom/web.zip \
-               $(PYTHON_PREFIX)/rom/bunker.txt $(PYTHON_PREFIX)/rom/player.txt
+               $(PYTHON_PREFIX)/rom/bunker.txt $(PYTHON_PREFIX)/rom/player.txt \
+               $(PYTHON_PREFIX)/rom/cacert.pem
 nxgo_image.o: $(BUNKER_SERVER) $(TOPDIR)/source/server/nxgo_image.S
 	$(CC) $(ASFLAGS) -x assembler-with-cpp -DNXGO_SERVER='"$<"' -c $(TOPDIR)/source/server/nxgo_image.S -o $@
 endif
