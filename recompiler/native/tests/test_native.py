@@ -1,5 +1,6 @@
 """Tests for the native builder's source preparation (no compiler, no network)."""
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -77,6 +78,17 @@ class WindowsCompilers(unittest.TestCase):
 
 
 class Linker(unittest.TestCase):
+    def test_copying_an_existing_linker_keeps_it_runnable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = Path(tmp, 'linker'), Path(tmp, 'tools')
+            source.write_bytes(b'linker')
+            subprocess.run([sys.executable, str(HERE.parent / 'build_tools.py'), '--linker-only',
+                            '--ld', str(source), '--out', str(out)], check=True, capture_output=True)
+            linker = out / ('ld' + build_tools.EXE)
+            self.assertEqual(linker.read_bytes(), source.read_bytes())
+            if not build_tools.WINDOWS:
+                self.assertEqual(linker.stat().st_mode & 0o777, 0o755)
+
     def test_bfd_hashes_names_in_32_bits(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp, 'hash.c')

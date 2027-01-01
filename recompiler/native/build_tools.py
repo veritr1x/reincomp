@@ -298,6 +298,11 @@ def patch_bfd_hash(source):
         sys.exit(f'Unrecognized binutils source: {source}')
 
 
+def install_linker(source, target):
+    shutil.copyfile(source, target)
+    os.chmod(target, 0o755)
+
+
 def build_ld(archive, work, out, host=None, jobs=4):
     """GNU ld 2.46 for x86_64-w64-mingw32, as build-gnu-linker.sh configures it."""
     if hashlib.sha512(archive.read_bytes()).hexdigest() != BINUTILS[1]:
@@ -321,8 +326,7 @@ def build_ld(archive, work, out, host=None, jobs=4):
         run(configure, cwd=build, env=env)
     run(['make', f'-j{jobs}', 'MAKEINFO=true', 'all-ld'], cwd=build, env=env)
     suffix = '.exe' if host and 'mingw' in host else EXE
-    shutil.copyfile(build / 'ld' / ('ld-new' + suffix), out / ('ld' + suffix))
-    os.chmod(out / ('ld' + suffix), 0o755)
+    install_linker(build / 'ld' / ('ld-new' + suffix), out / ('ld' + suffix))
 
 
 def main():
@@ -353,7 +357,7 @@ def main():
             sys.exit(WINDOWS_ABI)
         (build_cross if a.host else build_posix)(a, out, work)
     if a.ld:
-        shutil.copyfile(a.ld, out / ('ld' + ('.exe' if a.host else EXE)))
+        install_linker(a.ld, out / ('ld' + ('.exe' if a.host else EXE)))
     elif WINDOWS and not a.linker_only:
         # No native ld: the build links with the kit's own ld in Node.
         print('No --ld: builds with these tools link with the browser kit\'s ld in Node')
