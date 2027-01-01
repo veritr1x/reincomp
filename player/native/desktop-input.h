@@ -242,7 +242,7 @@ static void loadTuning(){
     desktop_gamepad::setBackground(tuning.enabled && tuning.background);
     if(!tuning.enabled)desktop_gamepad::shutdown();
 }
-static bool skipRequested, autoRunRequested;
+static bool skipRequested, autoRunRequested, pauseRequested;
 // A button held while focus returns or a controller reconnects is not a new press.
 struct Shortcut {
     bool keyReady=false, padReady=false;
@@ -541,8 +541,15 @@ struct ControllerCursor {
     HWND owner{};
     Point normalized{};
     POINT client{}, previousMouse{};
-    bool positioned=false, sampledMouse=false, showing=false, waitForStick=false;
+    bool positioned=false, sampledMouse=false, showing=false, waitForStick=false, covered=false;
     ULONGLONG lastAim{};
+
+    // Out of sight under a story's own screen, such as its log, and back in the same place after it.
+    void cover(){
+        if(!showing)return;
+        controller_cursor::display(owner,{},0);
+        showing=false;covered=true;
+    }
 
     Point update(HWND game,Point axes,POINT swipe,bool mouseInput,bool press,float dt,int w,int h,Point fallback,bool focused){
         if(game!=owner){
@@ -550,6 +557,7 @@ struct ControllerCursor {
             *this={};
             owner=game;
         }
+        if(covered){covered=false;showing=true;lastAim=GetTickCount64();}
         RECT bounds{};
         if(!game || !GetClientRect(game,&bounds) || bounds.right<1 || bounds.bottom<1)return fallback;
         POINT screen{};
@@ -818,6 +826,12 @@ static void advance(){
     // Both sources can describe the same notch. Give free camera and lists
     // the same single sample, and always drain it when focus is lost.
     if(nativeWheel.steps)wheel[1]=focused?nativeWheel.steps:0;
+    if(storyCovered){
+        // The log in the game scrolls by it, and nothing under the log does.
+        static auto logWheel=reinterpret_cast<void (*)(float)>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"BunkerStoryWheel"));
+        if(logWheel && wheel[1])logWheel(wheel[1]);
+        wheel[0]=wheel[1]=0;
+    }
     const bool mouseAction=button || mouseDown(0) || mouseUp(0) ||
                            mouseHeld(1) || mouseDown(1) || mouseUp(1) ||
                            mouseHeld(2) || mouseDown(2) || mouseUp(2) || wheel[0] || wheel[1] || pinch.visible();
@@ -928,8 +942,9 @@ static void advance(){
     launcherButtonReady=focused && padConnected && !launcherButtonDown;
     auto aim=thumb(pad.sThumbRX,pad.sThumbRY,int(XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE*tuning.dead));
     aim.x*=tuning.cursor;aim.y*=tuning.cursor;
-    pos=controllerCursor.update(padConnected?window:nullptr,aim,swipe,focused && (mouseAction || realCount),
-                                (pad.wButtons&XINPUT_GAMEPAD_A)!=0,dt,w,h,pos,focused);
+    if(storyCovered)controllerCursor.cover();
+    else pos=controllerCursor.update(padConnected?window:nullptr,aim,swipe,focused && (mouseAction || realCount),
+                                     (pad.wButtons&XINPUT_GAMEPAD_A)!=0,dt,w,h,pos,focused);
     if(tracePointer && (swipe.x || swipe.y)){
         if(auto log=std::fopen("desktop-input.log","a")){
             std::fprintf(log,"frame=%d touchpad delta=%ld,%ld position=%.1f,%.1f\n",current,swipe.x,swipe.y,pos.x,pos.y);
@@ -1011,7 +1026,7 @@ static void advance(){
     bunker::windows::keyboard_touch::Stick keys;
     const bool fieldInput=(gameKeys || backgroundPad) && !dashboard;
     const bool keyboardInput=gameKeys && !dashboard;
-    static Shortcut skip, autoRun, walkToggle;
+    static Shortcut skip, autoRun, walkToggle, pauseKey;
     if(tracePointer){
         static WORD lastButtons=0;
         if(pad.wButtons!=lastButtons)if(auto log=std::fopen("desktop-input.log","a")){
@@ -1076,6 +1091,8 @@ static void advance(){
         else autoRunRequested=true;
     }
     if(walkToggle.sample(fieldInput,padConnected,heldKey(VK_TAB),tuning.walk && (pad.wButtons&XINPUT_GAMEPAD_LEFT_THUMB)))walking=!walking;
+    // The story's pause (storyFrame, native-frame-log.h), which drops it where there is no story to pause.
+    if(pauseKey.sample(fieldInput,false,screen==desktop_pad::Field && heldKey('P'),false))pauseRequested=true;
     // The buttons that act straight on a battle or a menu, each with its key. The game side decides
     // what a press means on the screen it shows, and drops it where it means nothing.
     struct Direct {
@@ -1151,7 +1168,7 @@ static void advance(){
     // In a battle the D-pad switches Auto and double speed; it is not also a push on the movement stick.
     if(screen==desktop_pad::Battle)
         pad.wButtons&=~(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
-    if(!fieldInput){skipRequested=false;autoRunRequested=false;}
+    if(!fieldInput){skipRequested=false;autoRunRequested=false;pauseRequested=false;}
     const bool backWasHeld=mouseBackHeld;
     const bool backButton=keyboardInput && mouseHeld(3);
     mouseBackDown=keyboardInput && mouseDown(3);

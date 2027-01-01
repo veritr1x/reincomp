@@ -388,6 +388,9 @@ extern "C" __declspec(dllexport) bool ConsumeDesktopSkip(){
 extern "C" __declspec(dllexport) bool ConsumeDesktopAutoRun(){
     return std::exchange(desktop_input::autoRunRequested,false);
 }
+extern "C" __declspec(dllexport) bool ConsumeDesktopPause(){
+    return std::exchange(desktop_input::pauseRequested,false);
+}
 extern "C" __declspec(dllexport) void DesktopGamepadsChanged(){desktop_gamepad::devicesChanged.store(true);}
 extern "C" __declspec(dllexport) void ShutdownDesktopGamepads(){desktop_gamepad::shutdown();}
 extern "C" __declspec(dllexport) void StartOctoLoginPrewarm(bool titleTapped){

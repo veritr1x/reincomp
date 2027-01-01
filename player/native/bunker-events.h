@@ -6,7 +6,7 @@
 // owner and GetCurrentThreadId (Unity's main thread), GetTickCount64 (a
 // millisecond clock) and field_metadata::read; the Linux player's layer is
 // player/linux/bunker_events.cpp, and off Windows also
-// showBunkerRoulette(object, method).
+// showBunkerRoulette(object, method) and bunkerStoryLine(player).
 #include "unity-object.h"
 
 namespace bunker_events {
@@ -356,6 +356,17 @@ static void updateStay(State &s){
         }
     }
 }
+#ifdef _WIN32
+static void bunkerStoryLine(void *player){
+    using Take=void(*)(void *);
+    static auto take=reinterpret_cast<Take>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"BunkerStoryLine"));
+    if(take)take(player);
+}
+#endif
+// EventMessageTextPlayer.Update(): every line of the story is shown through
+// one. Bunker copies the line from it for the log in the game.
+static void storyLine(State &s){bunkerStoryLine(reinterpret_cast<void *>(s.gpr.x0.qword));}
+
 // The adaptations, each an entry that runs in place of the method or a probe
 // run before it. Both players install this list.
 struct Adaptation {addr_t address; const char *name; recomp::Entry entry; void (*probe)(State &);};
@@ -380,6 +391,7 @@ static constexpr Adaptation adaptations[]={
     {GAME_PC(8363082c),"entered",nullptr,entered},
     {GAME_PC(83a0ecf8),"changingState",nullptr,changingState},
     {GAME_PC(83a05c64),"updateStay",nullptr,updateStay},
+    {GAME_PC(8288c560),"storyLine",nullptr,storyLine},
 };
 static void install(){
     for(const auto &a:adaptations){

@@ -114,6 +114,14 @@ To play without release dates, choose **Switch to everything open** in
 This also changes the event and summon schedule. You don’t need to use
 **Story Jump**, which marks earlier quests as cleared.
 
+## Reading recent dialogue again
+
+Missed a line in a 3D scene or on a walk through the Cage? On Windows and Linux, press **LOG** beside the game's SKIP or AUTO button. It shows the latest lines with their speakers over the scene, the newest at the bottom. Scroll with the mouse wheel, by dragging, or with the arrow keys, the D-pad or the left stick. The X, Esc or B closes it. The story stays paused while it is open. Battles don't pause.
+
+The pause button next to it holds the story until you press it again, like the P key. In a story scene both buttons come and go with SKIP: click or tap near the top right corner to see them. In the Cage they show with AUTO and while somebody speaks. To hide either button, use **Pod Programs → Mods → Interface**. The change shows at once, and the P key keeps working.
+
+Lines appear as the game shows them, in the game's language, and stay in the log after a restart. It shows up to 120 of the latest lines. Movie subtitles are not included. Every scene is also in the [Archive](#archive).
+
 ## Spending monthly Mama Medals
 
 Open **Bunker → Pod Programs → Content** to choose when the shops appear.
@@ -275,6 +283,7 @@ Xbox and PlayStation show different names for the same controller buttons. **Bas
 - Mouse or touch: tap and drag.
 - Move with WASD, the arrow keys, the left stick or the D-pad. Hold Left Shift to walk, or toggle walking with Tab or a left-stick click (L3). A gentle stick tilt also gives you fine movement.
 - Press R, Xbox X or PlayStation Square to toggle field auto-run when the Auto button is available.
+- Press P, or the pause button beside SKIP or AUTO, to pause the story while you read, and again to go on. Two bars at the top of the screen show that it is paused. This works in 3D scenes, in the storybook and while you walk, but not in battles or movies.
 - Aim with the right stick or swipe the DualSense touchpad with one finger. By default the controller ring fades after one second and hides as soon as you use the mouse.
 - Press A, Cross or the DualSense touchpad to tap at the controller ring’s position. Esc, Mouse Back, B or Circle goes back. Space, Y or Triangle skips.
 - On Windows and Linux, the controller also acts directly on the screen the game shows, and each action below has a key. Bunker → Pod Programs → Controller shows them with pictures and holds the settings.

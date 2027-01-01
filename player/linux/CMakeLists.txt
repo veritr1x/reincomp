@@ -62,6 +62,12 @@ if(EXISTS "${bunker_core}/frame_stats.c")
   set(frame_stats ON)
   list(APPEND bunker_sources "${bunker_core}/frame_stats.c" "${bunker_core}/frame_stats_rules.c")
 endif()
+# The story's recent dialogue, its pause and their buttons (issue 63), driven by story_frame.h.
+if(EXISTS "${bunker_core}/story_log.c")
+  set(story_log ON)
+  list(APPEND bunker_sources "${bunker_core}/story_log.c" "${bunker_core}/story_log_format.c" "${bunker_core}/story_pause.c"
+    "${bunker_core}/story_hud.c")
+endif()
 set_source_files_properties(${bunker_sources} PROPERTIES COMPILE_OPTIONS "-std=gnu11")
 add_library(GameAssembly SHARED api.S asset_bundles.cpp battle_flow.cpp bunker_events.cpp engine_bridge.cpp firebase_linux.cpp display_settings.cpp supersample.cpp game_assembly.cpp game_pages.cpp game_traces.S header_button.cpp movie_player.cpp native_gc.cpp octo_download.cpp pad_native.cpp play_core.cpp restart_scene.cpp
     ${bunker_sources}
@@ -77,6 +83,9 @@ target_compile_definitions(GameAssembly PRIVATE ADDRESS_SIZE_BITS=64)
 target_include_directories(GameAssembly PRIVATE "${GENERATED}" "${root}/runtime" "${root}/host" "${root}/third_party/remill-include" "${CMAKE_CURRENT_BINARY_DIR}" "${bunker_core}")
 if(frame_stats)
   target_compile_definitions(GameAssembly PRIVATE REINCOMP_FRAME_STATS)
+endif()
+if(story_log)
+  target_compile_definitions(GameAssembly PRIVATE REINCOMP_STORY_LOG)
 endif()
 # A verification build: the core writes what each press met to bunker-pad.log beside the player.
 if(BUNKER_PAD_TRACE)

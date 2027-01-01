@@ -35,7 +35,10 @@ static BOOL keyboardInfo(DWORD,GUITHREADINFO *info){info->hwndFocus=keyboardFocu
 static SHORT heldWindowsKey(int key){return key==windowsKey?SHORT(0x8000):0;}
 static bool walkTurnEnabled=false;
 static bool dashboardOpen=false;
+static bool storyOpen=false;  // a story's own screen lies over the game: the log
 static FARPROC playerExport(HMODULE module,LPCSTR name){
+    if(!std::strcmp(name,"ModStoryInput"))
+        return reinterpret_cast<FARPROC>(+[](const void *)->int{return storyOpen;});
     if(!std::strcmp(name,"DesktopWebTargetAt"))
         return reinterpret_cast<FARPROC>(+[](HWND,POINT,uint32_t *dashboard)->uint32_t{
             return *dashboard=dashboardOpen?1:0;
@@ -383,6 +386,11 @@ int main(){
     keys.fill(false);keyboardFocus=HWND(1);next();assert(!autoRunRequested);
     windowsKey=0;next();windowsKey='R';next();assert(autoRunRequested);
     autoRunRequested=false;next();assert(!autoRunRequested);windowsKey=0;next();
+    // P pauses the story once a press, and not while something else has the keyboard.
+    windowsKey='P';next();assert(pauseRequested);
+    pauseRequested=false;next();assert(!pauseRequested);windowsKey=0;next();
+    keyboardFocus=HWND(3);windowsKey='P';next();assert(!pauseRequested);
+    windowsKey=0;next();keyboardFocus=HWND(1);next();
     static bool unityEscape=false;
     auto escape=[&](int edge){
         State s{};s.gpr.x0.dword=VK_ESCAPE;
@@ -495,6 +503,18 @@ int main(){
     clockMs+=1100;next();assert(controllerCursor.atRest());
     tuning.hidden=false;
     pad.sThumbRX=32767;next();assert(controller_cursor::alpha==255);
+    // Under the story's log the ring is out of sight, and back where it was when the log closes.
+    {
+        const auto before=controller_cursor::at;
+        pad.sThumbRX=0;storyOpen=true;next();assert(!controller_cursor::alpha);
+        clockMs+=3000;next();assert(!controller_cursor::alpha);
+        storyOpen=false;next();
+        assert(controller_cursor::alpha==255 && controller_cursor::at.x==before.x && controller_cursor::at.y==before.y);
+        pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==1 && read(0).position.x==before.x*2);
+        pad.wButtons=0;next();next();
+        clockMs+=3000;next();storyOpen=true;next();storyOpen=false;next();assert(!controller_cursor::alpha);
+        pad.sThumbRX=32767;next();assert(controller_cursor::alpha==255);
+    }
     const auto saved=controller_cursor::at;
     ++cursor.x;next();assert(!controller_cursor::alpha);
     const int hidden=controller_cursor::draws;

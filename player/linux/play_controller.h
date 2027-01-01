@@ -41,6 +41,8 @@ struct Core {
     unsigned (*backs)()=nullptr;
     // The game side of the native focus and movement (pad-native.h, pad_native.cpp).
     const pad_native::Game *native=nullptr;
+    // The story's pause key (story_frame.h), which means nothing where there is no story to pause.
+    void (*pause)()=nullptr;
     // Unity's Application.runInBackground: on while the controller plays behind other windows.
     void (*background)(bool)=nullptr;
 };
@@ -55,6 +57,7 @@ struct Frame {
     int w=1, h=1;            // Unity's screen
     bool focused=false, flying=false;      // the game's window has the keyboard
     bool covered=false;      // the Bunker pane or one of the game's pages lies over the game
+    bool story=false;        // what covers it is a story's own screen, such as its log
     Point mouse;             // Unity's mouse position, from the bottom left
     bool mouseUsed=false;    // the mouse moved, pressed or scrolled
     unsigned battleButtons=0; // mouse presses captured in the real-time arena
@@ -141,10 +144,12 @@ struct EscapeKey {
 // Where the controller points, as shares of the screen from the top left.
 struct Cursor {
     Point at;
-    bool positioned=false, showing=false, waitForStick=false;
+    bool positioned=false, showing=false, waitForStick=false, covered=false;
     double lastAim=-1e9;
 
     void reset() { *this={}; }
+    // Out of sight under a story's own screen, such as its log, and back in the same place after it.
+    void cover() { covered|=showing; showing=false; }
     // The ring has faded: A may then mean a dialog's button or the field's prompt.
     // A ring that never fades (the setting) is always where A taps.
     bool atRest(double now,bool fade) const { return !positioned || (fade && now-lastAim>=1); }
@@ -157,6 +162,7 @@ struct Cursor {
         const Point mouse=f.focused ? Point{f.mouse.x/w,1-f.mouse.y/h} : Point{.5f,.5f};
         const bool inside=mouse.x>=0 && mouse.y>=0 && mouse.x<1 && mouse.y<1;
         const bool stick=axes.x || axes.y;
+        if (covered) { covered=false; showing=true; lastAim=f.now; }
         if (!stick) waitForStick=false;
         else if (mouseInput) waitForStick=true;
         const bool aiming=!mouseInput && stick && !waitForStick;
@@ -202,7 +208,7 @@ class Controller {
     Cursor cursor;
     bunker::desktop_touch::ListWheel listWheel;
     desktop_pad::Tuning tuning;
-    Shortcut skip, autoRun, walkToggle, enterKey, pageUp, pageDown, leftSkill;
+    Shortcut skip, autoRun, walkToggle, pauseKey, enterKey, pageUp, pageDown, leftSkill;
     pad_native::Router native;
     bool backgroundSet=false;
     unsigned consumedKeys=0, consumedPad=0;
@@ -277,7 +283,7 @@ public:
         const bool game=(f.focused || connected) && !f.covered;
         out.coreCovered=!game;
         CoreState state;
-        if (game && core.state && (connected || bindings.active || (f.key && (f.key('r') || f.key(9) || f.key(32))))) core.state(&state);
+        if (game && core.state && (connected || bindings.active || (f.key && (f.key('r') || f.key('p') || f.key(9) || f.key(32))))) core.state(&state);
         const int screen=state.screen;
         scope=combat && combat->active(uint64_t(f.now*1000)) ? CB_REALTIME : screen;
         latch.begin(bindings,!game ? CB_COUNT : f.flying ? CB_CAMERA : scope,
@@ -351,7 +357,8 @@ public:
         if (held[B] && !popoverBack && state.popover && game) request(desktop_pad::B|desktop_pad::HostBack);
         if (held[B] && (state.popover || popoverBack)) { popoverBack=true; held[B]=false; }
         else popoverBack=false;
-        if (!connected || !game) cursor.reset();
+        if (connected && !game && f.story) cursor.cover();
+        else if (!connected || !game) cursor.reset();
         if (screen!=desktop_pad::Battle || !game) parked={-1,-1};
         else if (state.park && (state.park_x!=parked.x || state.park_y!=parked.y)) {
             cursor.park({state.park_x,1-state.park_y},f.now);
@@ -391,6 +398,7 @@ public:
         if (skip.sample(game,connected,screen!=desktop_pad::Battle && read(32),held[Y])) request(desktop_pad::Y);
         if (autoRun.sample(game,connected,screen==desktop_pad::Field && read('r'),held[X])) request(desktop_pad::X);
         if (walkToggle.sample(game,connected,screen==desktop_pad::Field && read(9),tuning.walk && held[L3])) request(desktop_pad::L3);
+        if (pauseKey.sample(game,false,screen==desktop_pad::Field && read('p'),false) && core.pause) core.pause();
         // The buttons that act straight on a battle or a menu, each with its key.
         for (auto &d:direct) {
             const bool keyPressed=d.keyPress.sample(game,false,key(d.key),false);

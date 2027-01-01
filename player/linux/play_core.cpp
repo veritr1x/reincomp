@@ -6,6 +6,7 @@
 #include "../native/desktop-pad.h"
 #include "play_controller.h"
 #include "title_frame.h"
+#include "story_frame.h"
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
@@ -20,8 +21,19 @@
 #include "../native/external-scenes.h"
 #include "../../host/fields/game_runtime.h"
 #include "../../host/desktop_pacing.h"
+#include "../native/story_hud_input.h"
 static reincomp::stories::Player modStories;
+void linuxStoryWheel(float notches) {
+#ifdef REINCOMP_STORY_LOG
+    story_hud_wheel(notches);
+#else
+    (void)notches;
+#endif
+}
 bool linuxStoryInput(const reincomp::stories::Input &input) {
+#ifdef REINCOMP_STORY_LOG
+    if (storyHudInput(input)) return true;
+#endif
     bool hit=reincomp::game::input(input);
     return external_scenes::input(input) || modStories.input(input) || hit;
 }
@@ -121,6 +133,9 @@ play_controller::Core linuxPadCore() {
     core.backs=hostBacks;
     core.native=linuxPadNative();
     core.background=linuxPadBackground;
+#ifdef REINCOMP_STORY_LOG
+    core.pause=story_pause_key;
+#endif
     return core;
 }
 
@@ -225,6 +240,11 @@ void linuxPadFrame(bool covered) {
     voiceFrame();
     linuxAutomationFrame();
     linuxTitleFrame(resolve,say);
+#ifdef REINCOMP_STORY_LOG
+    PadState shown{};
+    bunker_pad_state(&shown);
+    linuxStoryFrame(resolve,say,shown.screen==PAD_SCREEN_FIELD && !modStories.opened);
+#endif
     freeCamFrame();
     battleScene.render(resolve,say,combatMs());
     static const ReincompSceneHost sceneHost{resolve,il2cpp_resolve_icall,say};

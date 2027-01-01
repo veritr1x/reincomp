@@ -140,6 +140,13 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
         obj = work/(name+'.o')
         run(cxx,'-x','c','-std=gnu11','-O2','-I'+str(mobile),'-c',mobile/(name+'.c'),'-o',obj)
         modules.append(obj)
+    # The story's recent dialogue, its pause and their buttons (Bunker's story_log.c, story_pause.c and story_hud.c), driven by the
+    # frame (storyFrame).
+    story_log = (mobile/'story_log.c').exists()
+    for name in ('story_log', 'story_log_format', 'story_pause', 'story_hud') if story_log else ():
+        obj = work/(name+'.o')
+        run(cxx,'-x','c','-std=gnu11','-O2','-I'+str(mobile),'-c',mobile/(name+'.c'),'-o',obj)
+        modules.append(obj)
     # MethodInfo contains a guest address. Enter the original method through
     # the VM, and free its returned type name with the matching allocator.
     def adapted_module(name, changes, prefix='', suffix=''):
@@ -208,7 +215,7 @@ int render_effects_change(int off) {
     field = compile_field_vm(work/'field-vm')
     run(sys.executable, ROOT/'build/webview2_header.py')
     run(cxx, *flags, '-DREINCOMP_BUNKER_MODULES', *(['-DREINCOMP_NOTICE_DOTS'] if notice_dots else []),
-        *(['-DREINCOMP_FRAME_STATS'] if frame_stats else []), '-I'+str(work), '-I'+str(mobile),
+        *(['-DREINCOMP_FRAME_STATS'] if frame_stats else []), *(['-DREINCOMP_STORY_LOG'] if story_log else []), '-I'+str(work), '-I'+str(mobile),
         '-static', '-shared', cpp, SOURCE/'hdr-output.cpp', SOURCE/'scene-shadows.cpp', *modules, ROOT/'host/bunker_view.cpp',
         field, '-lbcrypt', '-lws2_32', '-luserenv', '-lntdll', *field_sync_libraries(cxx, field),
         '-lole32','-luuid','-lcomctl32','-lopengl32','-lgdi32','-ldxgi','-ld3d11','-ldcomp','-o',dest/'GameAssembly.dll')

@@ -241,6 +241,11 @@ class LinuxDesktopInput {
             }
             keys.pointerHeld=focused && !covered && button;
             storyCovered=onStory(keys);
+            if (storyCovered) {
+                // The log in the game scrolls by the wheel, and nothing under the log does.
+                if (onStoryWheel && wheel[1]) onStoryWheel(wheel[1]);
+                wheel[0]=wheel[1]=0;
+            }
         }
         const bool inactive=(!focused && !backgroundPad) || covered || storyCovered;
         filterKeyboard.sample(focused && !inactive && !page,key,keyDown);
@@ -266,6 +271,7 @@ class LinuxDesktopInput {
         f.now=now; f.frame=current; f.dt=dt; f.w=w; f.h=h; f.focused=focused;
         // A page of the game's own (a notice) also lies over it: the controller is not for the game under it.
         f.covered=covered || storyCovered || page;
+        f.story=storyCovered && !covered && !page;
         f.mouse=at; f.wheel=wheel[1];
         f.mouseUsed=pressed || button || released || down(1) || held(1) || up(1) || wheel[0] || wheel[1] || pinch.visible();
         const int mouseId=fingerFor(pointer,{&padPointer,&movement,&pinch.first,&pinch.second});
@@ -372,6 +378,7 @@ public:
     // Once a frame after the input: the core's frame (controller_actions.c), told whether play is covered.
     std::function<void(bool)> onPadFrame;
     std::function<bool(const reincomp::stories::Input &)> onStory;
+    std::function<void(float)> onStoryWheel;
     // The free camera's switch, whether it is flown, and this frame's input for it (play_core.cpp).
     struct FreeCam {
         void (*toggle)()=nullptr;

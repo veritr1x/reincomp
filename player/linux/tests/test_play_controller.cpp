@@ -567,6 +567,45 @@ void customBindings() {
     keys.clear(); requests.clear();
 }
 
+// Under the story's log the ring is out of sight, and back where it was when the log closes. Any other page forgets it.
+static void ringUnderTheLog() {
+    using namespace linux_pad;
+    Rig r; shown={};
+    r.pad.rx=30000; for (int i=0; i<12; ++i) r.step();
+    r.pad.rx=0; auto before=r.step();
+    CHECK(before.ringAlpha==255);
+    r.f.covered=r.f.story=true;
+    CHECK(r.step().ringAlpha==0); r.step(3);
+    r.f.covered=r.f.story=false;
+    auto after=r.step();
+    CHECK(after.ringAlpha==255 && after.ringX==before.ringX && after.ringY==before.ringY);
+    r.pad.held[A]=true; after=r.step(); r.pad.held[A]=false; r.step();
+    CHECK(after.tap && after.at.x==before.at.x && after.at.y==before.at.y);
+    r.step(3);
+    r.f.covered=r.f.story=true; r.step(); r.f.covered=r.f.story=false;
+    CHECK(r.step().ringAlpha==0);  // it had faded before
+    r.f.covered=true; r.step(); r.f.covered=false; r.step();
+    r.pad.held[A]=true; after=r.step(); r.pad.held[A]=false; r.step();
+    CHECK(after.tap && after.at.x==r.f.mouse.x && after.at.x!=before.at.x);
+}
+// Issue 63: P pauses the story once a press, in the field only, and moves with its binding.
+static void pauseKey() {
+    static int pauses;
+    Rig r; r.pad.connected=false;
+    r.c.core.pause=[]{ ++pauses; };
+    r.step();
+    keys.insert('p'); r.step(); CHECK(pauses==1);
+    r.step(); CHECK(pauses==1);
+    keys.clear(); r.step();
+    shown.screen=desktop_pad::Battle;
+    keys.insert('p'); r.step(); CHECK(pauses==1);
+    keys.clear(); r.step(); shown={};
+    cb_parse(&r.c.bindings,"bind.0.144=140\n");
+    r.step(); keys.insert('p'); r.step(); CHECK(pauses==1);
+    keys.clear(); r.step(); keys.insert('l'); r.step(); CHECK(pauses==2);
+    keys.clear(); requests.clear();
+}
+
 // The native focus and movement (pad-native.h) through the core's game side, as on Windows.
 int focusAnswer=0, focusDirection=-1, focusConfirm=0, moveTaken=1;
 float movedX=0, movedY=0;
@@ -638,6 +677,8 @@ int main() {
     virtualPad();
     native();
     customBindings();
+    pauseKey();
+    ringUnderTheLog();
     joystick();
     refocus();
     backgroundGamepad();

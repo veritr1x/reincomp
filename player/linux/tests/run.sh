@@ -97,6 +97,17 @@ g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_title_now.cpp" "$out/title_no
 "$out/title_now" 2>/dev/null
 grep -q 'title_now\.c' "$here/../CMakeLists.txt" && grep -q 'linuxTitleFrame(resolve,say)' "$here/../play_core.cpp" ||
     { echo "FAIL the player does not build in or call title_now"; exit 1; }
+# Issue 63: the story's recent dialogue, its pause and their buttons (Bunker's story_log.c, story_pause.c and story_hud.c).
+if [ -e "$core/story_log.c" ]; then
+    for part in story_log story_log_format story_pause story_hud; do
+        gcc -std=gnu11 -Wall -Wextra -c "$core/$part.c" -o "$out/$part.o"
+        grep -q "$part\.c" "$here/../CMakeLists.txt" || { echo "FAIL the player does not build in $part.c"; exit 1; }
+    done
+    grep -q 'linuxStoryFrame(resolve,say,' "$here/../play_core.cpp" && grep -q 'core.pause=story_pause_key' "$here/../play_core.cpp" ||
+        { echo "FAIL the player does not call the story's pause"; exit 1; }
+    grep -q 'storyHudInput(input)' "$here/../play_core.cpp" && grep -q 'onStoryWheel=linuxStoryWheel' "$here/../game_assembly.cpp" ||
+        { echo "FAIL the log in the game does not get the input"; exit 1; }
+fi
 # Issue 23: the return to the title unloads the transition scene (restart_scene.cpp, wrapped at link).
 g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" -I"$here/../../../runtime"     "$here/test_restart_scene.cpp" "$here/../restart_scene.cpp" -o "$out/restart_scene"
 "$out/restart_scene" 2>/dev/null

@@ -72,6 +72,10 @@ extern "C" {
 #ifdef REINCOMP_FRAME_STATS
 #include "frame_stats.h"
 #endif
+#ifdef REINCOMP_STORY_LOG
+#include "story_log.h"
+#include "story_pause.h"
+#endif
 #include "badge_pace.h"
 #include "render_effects.h"
 #include "render_pace.h"
@@ -105,8 +109,12 @@ static void bunkerLog(const char *message){std::fprintf(stderr,"%s\n",message);}
 #include "../../host/mod_story.h"
 #include "external-scenes.h"
 #include "../../host/fields/game_runtime.h"
+#include "story_hud_input.h"
 static reincomp::stories::Player modStories;
 extern "C" __declspec(dllexport) bool ModStoryInput(const reincomp::stories::Input *input) {
+#ifdef REINCOMP_STORY_LOG
+    if (storyHudInput(*input)) return true;
+#endif
     bool hit=reincomp::game::input(*input);
     return external_scenes::input(*input) || modStories.input(*input) || hit;
 }
@@ -229,6 +237,12 @@ static void desktopPadFrame(){
         }
     }
 }
+#ifdef REINCOMP_STORY_LOG
+// From the hook on the game's text player (bunker-events.h storyLine).
+extern "C" __declspec(dllexport) void BunkerStoryLine(P player){story_log_text(player);}
+// The wheel, while ModStoryInput keeps the input from the game (desktop-input.h).
+extern "C" __declspec(dllexport) void BunkerStoryWheel(float notches){story_hud_wheel(notches);}
+#endif
 extern "C" __declspec(dllexport) bool BunkerShowRoulette(P object,P method){
     static const bool ready=roulette_ads_init(bunkerApi,bunkerLog,nullptr)==0;
     if(ready)roulette_ads_show(object,method);
@@ -373,6 +387,28 @@ static void pollBunkerTitle(){
     static ULONGLONG next=0;
     const auto now=GetTickCount64();
     if(ready && now>=next){next=now+1000;title_now_tick();}
+}
+// The story's recent dialogue, its pause and the buttons for both (Bunker's story_log.c, story_pause.c and story_hud.c;
+// issue 63): each line the game shows goes to dialogue.log beside the save, which the log in the game reads. The story
+// pauses for the key (P), for the button beside the game's SKIP, and while the log is open.
+// story_buttons.conf hides the buttons (Pod Programs > Mods).
+static void storyFrame(bool key){
+#ifdef REINCOMP_STORY_LOG
+    static const bool installed=std::getenv("REINCOMP_INSTALL_ROOT")!=nullptr;
+    static const bool lines=installed && story_log_init(bunkerApi,bunkerLog,"../data/server/dialogue.log")==0;
+    static const bool pause=installed && story_pause_init(bunkerApi,bunkerLog)==0;
+    static const bool hud=lines && pause && story_hud_init(bunkerApi,bunkerLog,"../data/server/dialogue.log","../data/server/story_buttons.conf")==0;
+    if(lines)story_log_tick();
+    if(!pause)return;
+    PadState state{};
+    bunker_pad_state(&state);
+    const bool story=state.screen==PAD_SCREEN_FIELD && !modStories.opened;
+    if(key)story_pause_key();
+    if(hud)story_hud_frame(story);
+    story_pause_frame(story);
+#else
+    (void)key;
+#endif
 }
 // Mama's notice dots (Bunker's notice_dots.c): the phones tick it from the header's Update, up to 60 times a
 // second. It counts those ticks to search the whole scene once a second, so a faster game must not tick it more.
@@ -656,10 +692,13 @@ static void observePlayerFrame(){
     const bool autoRun=autoRunPressed && autoRunPressed();
     const bool autoRunLeft=autoRun && !desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
     (void)autoRunLeft;
+    static auto pausePressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopPause"));
+    const bool pause=pausePressed && pausePressed();
 #ifdef REINCOMP_BUNKER_MODULES
     // The field hides its AUTO button while nothing is touched, and the press finds nothing: Bunker's
     // game side then switches auto-run itself where the button would work.
     if(autoRunLeft)bunker_pad_request(PAD_BTN_X);
+    storyFrame(pause);
     desktop_pacing::rate=requestedRate;
     desktop_pacing::controller(desktopPadFrame,log);
     battle_hud::render();
@@ -686,7 +725,7 @@ static void observePlayerFrame(){
     load_gc::policy.frame(checkpoint?requestedRate:0,reduced,gc);
     int idleTarget=0;
 #ifdef REINCOMP_BUNKER_MODULES
-    idleTarget=desktopIdleTarget(requestedRate,renderInterval,skip || autoRun);
+    idleTarget=desktopIdleTarget(requestedRate,renderInterval,skip || autoRun || pause);
 #endif
     if(routeTitleHandle){
         static auto ready=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"GuestRuntime.dll"),"NativeTitleReady"));

@@ -20,6 +20,9 @@
 
 extern "C" {
 #include "roulette_ads.h"
+#ifdef REINCOMP_STORY_LOG
+#include "story_log.h"
+#endif
 }
 void *linuxBunkerResolve(const char *name); // play_core.cpp: the IL2CPP API for Bunker's modules
 
@@ -38,6 +41,15 @@ bool showBunkerRoulette(void *object,void *method) {
     static const bool ready=roulette_ads_init(linuxBunkerResolve,say,nullptr)==0;
     if (ready) roulette_ads_show(object,method);
     return ready;
+}
+
+// As the Windows player's BunkerStoryLine: Bunker's story_log.c copies the line the text player shows.
+void bunkerStoryLine(void *player) {
+#ifdef REINCOMP_STORY_LOG
+    story_log_text(player);
+#else
+    (void)player;
+#endif
 }
 
 #include "../native/field-metadata.h"
