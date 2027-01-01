@@ -143,7 +143,9 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
     # The story's recent dialogue, its pause and their buttons (Bunker's story_log.c, story_pause.c and story_hud.c), driven by the
     # frame (storyFrame).
     story_log = (mobile/'story_log.c').exists()
-    for name in ('story_log', 'story_log_format', 'story_pause', 'story_hud') if story_log else ():
+    # After Bunker 2.19 the log speaks its lines again (story_voice.c).
+    story_voice = ('story_voice',) if (mobile/'story_voice.c').exists() else ()
+    for name in ('story_log', 'story_log_format', 'story_pause', 'story_hud', *story_voice) if story_log else ():
         obj = work/(name+'.o')
         run(cxx,'-x','c','-std=gnu11','-O2','-I'+str(mobile),'-c',mobile/(name+'.c'),'-o',obj)
         modules.append(obj)

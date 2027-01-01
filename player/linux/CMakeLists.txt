@@ -67,6 +67,10 @@ if(EXISTS "${bunker_core}/story_log.c")
   set(story_log ON)
   list(APPEND bunker_sources "${bunker_core}/story_log.c" "${bunker_core}/story_log_format.c" "${bunker_core}/story_pause.c"
     "${bunker_core}/story_hud.c")
+  # After Bunker 2.19 the log speaks its lines again.
+  if(EXISTS "${bunker_core}/story_voice.c")
+    list(APPEND bunker_sources "${bunker_core}/story_voice.c")
+  endif()
 endif()
 set_source_files_properties(${bunker_sources} PROPERTIES COMPILE_OPTIONS "-std=gnu11")
 add_library(GameAssembly SHARED api.S asset_bundles.cpp battle_flow.cpp bunker_events.cpp engine_bridge.cpp firebase_linux.cpp display_settings.cpp supersample.cpp game_assembly.cpp game_pages.cpp game_traces.S header_button.cpp movie_player.cpp native_gc.cpp octo_download.cpp pad_native.cpp play_core.cpp restart_scene.cpp

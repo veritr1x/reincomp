@@ -99,7 +99,7 @@ grep -q 'title_now\.c' "$here/../CMakeLists.txt" && grep -q 'linuxTitleFrame(res
     { echo "FAIL the player does not build in or call title_now"; exit 1; }
 # Issue 63: the story's recent dialogue, its pause and their buttons (Bunker's story_log.c, story_pause.c and story_hud.c).
 if [ -e "$core/story_log.c" ]; then
-    for part in story_log story_log_format story_pause story_hud; do
+    for part in story_log story_log_format story_pause story_hud $([ ! -e "$core/story_voice.c" ] || echo story_voice); do
         gcc -std=gnu11 -Wall -Wextra -c "$core/$part.c" -o "$out/$part.o"
         grep -q "$part\.c" "$here/../CMakeLists.txt" || { echo "FAIL the player does not build in $part.c"; exit 1; }
     done

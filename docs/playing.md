@@ -118,6 +118,8 @@ This also changes the event and summon schedule. You don’t need to use
 
 Missed a line in a 3D scene or on a walk through the Cage? Press **LOG** beside the game's SKIP or AUTO button. It shows the latest lines with their speakers over the scene, the newest at the bottom. Scroll with the mouse wheel, by dragging or swiping, or with the arrow keys, the D-pad or the left stick. The X, Esc or B closes it. The story stays paused while it is open. Battles don't pause.
 
+Lines with voice acting have a speaker beside them. Click or tap a line to hear it again, and once more to stop. On Windows and Linux this needs the mouse or a finger: a controller only scrolls the log. Lines logged before this was added have no speaker.
+
 In a story scene LOG comes and goes with SKIP: click or tap near the top right corner to see it. In the Cage it comes and goes with AUTO. Lines from a talk without AUTO are in the log afterwards.
 
 On Windows and Linux, P pauses the story. For a pause button next to LOG, turn on **Pod Programs → Mods → Interface → Show the story’s pause button**. You can hide LOG there too. Both changes show at once. While the story is paused, the buttons fade after a moment. Click or tap anywhere to bring them back.
