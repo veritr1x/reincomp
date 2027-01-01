@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -128,9 +129,13 @@ var linuxUpdateFiles = []string{"global-metadata.dat", inputMasterName, "notices
 
 func linuxUpdateDir(root string) string { return filepath.Join(at(root).data, "update") }
 
+// Downloads are kept here until an update is installed, so that one which was
+// cut off, canceled or closed continues from what has arrived.
+func linuxDownloadDir(root string) string { return filepath.Join(at(root).data, "update-download") }
+
 func linuxUpdate(ctx context.Context, root string, release windowsRelease, progress func(string)) error {
 	if !canUpdateLinux(root) || !release.installable() || !linuxAsset.MatchString(release.Asset) || !newerVersion(release.Version, version) {
-		return errors.New("No newer compatible Linux release is available.")
+		return errors.New(nothingNewer)
 	}
 	if err := notHosting(root); err != nil {
 		return err
@@ -152,42 +157,94 @@ func linuxUpdate(ctx context.Context, root string, release windowsRelease, progr
 	}()
 	client := &http.Client{}
 
+	// Everything small is read first: a failure here costs no long download.
+	var notices struct {
+		Parts  []string
+		Size   int64
+		SHA256 string
+	}
+	if err := readReleaseJSON(ctx, client, from.site+"bundles/notices.json", &notices, ""); err != nil || notices.Size <= 0 || len(notices.Parts) == 0 {
+		return downloadFailure(errors.Join(errors.New("notices.json"), err))
+	}
+	script, err := playScript(ctx, client, from.site+"linux-play.sh", release)
+	if err != nil {
+		return err
+	}
+	sameNotices := false
+	if info, err := os.Stat(filepath.Join(root, "notices.zip")); err == nil && info.Size() == notices.Size {
+		sum, _ := fileSHA256(filepath.Join(root, "notices.zip"))
+		sameNotices = notices.SHA256 == "" || sum == notices.SHA256
+	}
 	archive := filepath.Join(root, release.Asset) // an archive placed beside Play.sh, as for a first start
-	if sum, err := fileSHA256(archive); err != nil || sum != release.Runtime {
-		archive = filepath.Join(stage, release.Asset)
-		report := func(done int64) {
-			progress(fmt.Sprintf("Downloading re[in]comp %s · %d%%", release.Version, done*100/release.Size))
+	sum, err := fileSHA256(archive)
+	haveArchive := err == nil && sum == release.Runtime
+
+	downloads := linuxDownloadDir(root)
+	if err := os.MkdirAll(downloads, 0755); err != nil {
+		return err
+	}
+	pack := notices.SHA256
+	if !updateHash.MatchString(pack) {
+		pack = release.Runtime // names them for this release
+	}
+	entries, _ := os.ReadDir(downloads)
+	for _, entry := range entries {
+		if entry.Name() != release.Runtime && !strings.HasPrefix(entry.Name(), pack+"-") {
+			os.RemoveAll(filepath.Join(downloads, entry.Name()))
 		}
+	}
+	var total int64
+	if !haveArchive {
+		total += release.Size
+	}
+	if !sameNotices {
+		total += notices.Size
+	}
+	report := func(done int64) {
+		done = min(done, total)
+		progress(fmt.Sprintf("Downloading the update · %d%% · %.1f / %.1f MB", done*100/total, float64(done)/(1<<20), float64(total)/(1<<20)))
+	}
+	var before int64
+	if !haveArchive {
+		archive = filepath.Join(downloads, release.Runtime)
 		sum, err := download(ctx, client, from.downloads+"v"+release.Version+"/"+release.Asset, archive, release.Size, report)
 		if err != nil {
-			return fmt.Errorf("The Linux runtime was not downloaded: %w", err)
+			return downloadFailure(err)
 		}
 		if sum != release.Runtime {
-			return errors.New("The Linux runtime failed its SHA-256 check.")
+			os.Remove(archive)
+			return errors.New(updateDiffers)
+		}
+		before = release.Size
+	}
+	if !sameNotices {
+		err := downloadNotices(ctx, client, from.site+"bundles/", notices.Parts, notices.Size, notices.SHA256, filepath.Join(downloads, pack+"-"),
+			filepath.Join(files, "notices.zip"), func(done int64) { report(before + done) })
+		if err != nil {
+			return err
 		}
 	}
-	progress("Unpacking the Linux runtime…")
+	progress("Unpacking the update…")
 	runtimeDir := filepath.Join(stage, "runtime")
 	if err := unpackRuntime(ctx, archive, runtimeDir); err != nil {
-		return fmt.Errorf("The Linux runtime could not be unpacked: %w", err)
+		return fmt.Errorf("The update could not be unpacked: %w", err)
 	}
-	if archive == filepath.Join(stage, release.Asset) {
+	if !haveArchive {
 		os.Remove(archive)
 	}
 	var plan runtimeUpdate
 	raw, err := os.ReadFile(filepath.Join(runtimeDir, "tools", "update.json"))
 	if err != nil || json.Unmarshal(raw, &plan) != nil || !updateHash.MatchString(plan.Metadata.PatchedSHA256) || !updateHash.MatchString(plan.MasterTablesSHA256) ||
 		(plan.Region != gameRegion && !(plan.Region == "" && gameRegion == "global")) {
-		return errors.New("This release cannot update an installation in place. Build it in the web builder.")
+		return errors.New("This release can’t update an installation in place. Build it at " + webBuilder)
 	}
 
-	progress("Preparing the game data…")
+	progress("Preparing your game data…")
 	if sum, _ := fileSHA256(filepath.Join(root, "global-metadata.dat")); sum != plan.Metadata.PatchedSHA256 {
 		if err := patchMetadata(filepath.Join(root, "game.apk"), filepath.Join(files, "global-metadata.dat"), plan); err != nil {
 			return err
 		}
 	}
-	progress("Applying Bunker’s master data patch…")
 	patch := exec.CommandContext(ctx, filepath.Join(runtimeDir, "python", "bin", "python3"), "-I", "-X", "utf8", "-B",
 		filepath.Join(runtimeDir, "tools", "run_pods.py"), filepath.Join(runtimeDir, "tools", "patch_master.py"),
 		filepath.Join(root, "original-master.bin.e"), filepath.Join(files, inputMasterName))
@@ -204,30 +261,6 @@ func linuxUpdate(ctx context.Context, root string, release windowsRelease, progr
 		return errors.New("The patched master data differs from the release.")
 	}
 
-	progress("Reading Bunker’s notices…")
-	var notices struct {
-		Parts  []string
-		Size   int64
-		SHA256 string
-	}
-	if err := readReleaseJSON(ctx, client, from.site+"bundles/notices.json", &notices, ""); err != nil || notices.Size <= 0 || len(notices.Parts) == 0 {
-		return errors.New("Bunker’s notices could not be read.")
-	}
-	current := filepath.Join(root, "notices.zip")
-	same := false
-	if info, err := os.Stat(current); err == nil && info.Size() == notices.Size {
-		sum, _ := fileSHA256(current)
-		same = notices.SHA256 == "" || sum == notices.SHA256
-	}
-	if !same {
-		if err := downloadNotices(ctx, client, from.site+"bundles/", notices.Parts, notices.Size, notices.SHA256, filepath.Join(files, "notices.zip"), progress); err != nil {
-			return err
-		}
-	}
-	script, err := playScript(ctx, client, from.site+"linux-play.sh", release)
-	if err != nil {
-		return err
-	}
 	if err := os.WriteFile(filepath.Join(files, "Play.sh"), script, 0755); err != nil {
 		return err
 	}
@@ -285,6 +318,7 @@ func finishLinuxUpdate(root string) error {
 	if err := os.RemoveAll(stage); err != nil {
 		return err
 	}
+	os.RemoveAll(linuxDownloadDir(root))
 	// The runtimes and prepared players of earlier releases are of no use now.
 	entries, _ := os.ReadDir(state)
 	for _, entry := range entries {
@@ -298,54 +332,162 @@ func finishLinuxUpdate(root string) error {
 
 var errNoUpdate = errors.New("no update is waiting")
 
-// download writes URL to PATH and returns its SHA-256. SIZE is the length the
-// release pins: a longer or shorter body is refused.
+const updateDiffers = "The downloaded update doesn’t match the published release, so it was not installed. Try again later."
+
+// A httpStatus is the answer of a site that does not serve a release file.
+type httpStatus int
+
+func (s httpStatus) Error() string { return fmt.Sprintf("HTTP %d", int(s)) }
+
+// downloadFailure is what the player is told when a download has given up.
+func downloadFailure(err error) error {
+	var status httpStatus
+	switch {
+	case errors.Is(err, context.Canceled):
+		return err
+	case errors.Is(err, syscall.ENOSPC):
+		return errors.New("There isn’t enough free space for the update. Free some space and try again.")
+	case errors.As(err, &status):
+		return fmt.Errorf("The update files aren’t available right now (%w). Try again later.", err)
+	}
+	return fmt.Errorf("The connection dropped while the update was downloading. Check your internet connection and try again. "+
+		"The download continues where it stopped. (%w)", err)
+}
+
+const downloadAttempts = 4
+
+var (
+	downloadStall = 90 * time.Second // without any data, before the connection is given up
+	downloadPause = 2 * time.Second  // before the second attempt, and longer before each one after it
+)
+
+// download continues the file at PATH until it holds all of URL, and returns
+// its SHA-256. SIZE is the length the release pins, or -1 to take the site's.
+// A dropped or stalled connection is tried again, as long as it takes while
+// each attempt still brings something. What has arrived stays at PATH.
 func download(ctx context.Context, client *http.Client, url, path string, size int64, report func(int64)) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	out, err := os.Create(path)
+	out, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0644)
 	if err != nil {
 		return "", err
 	}
 	defer out.Close()
+	have, err := out.Seek(0, io.SeekEnd)
+	if err != nil {
+		return "", err
+	}
+	best := have
+	for failures := 0; size < 0 || have != size; {
+		if failures > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(failures) * downloadPause):
+			}
+		}
+		have, size, err = downloadMore(ctx, client, url, out, have, size, report)
+		if err == nil {
+			break
+		}
+		var status httpStatus
+		var local *os.PathError // the disk, not the connection
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		} else if errors.As(err, &local) || errors.As(err, &status) && status < 500 && status != 408 && status != 416 && status != 429 {
+			return "", err
+		}
+		if have >= best+1<<20 {
+			best, failures = have, 0
+		}
+		if failures++; failures == downloadAttempts {
+			return "", err
+		}
+	}
+	if report != nil {
+		report(size)
+	}
+	if _, err = out.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
 	sum := sha256.New()
+	if _, err = io.Copy(sum, out); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), out.Close()
+}
+
+// downloadMore makes one request for what OUT lacks after HAVE bytes. It
+// returns how much OUT holds then, and the whole length as far as it is known.
+func downloadMore(caller context.Context, client *http.Client, url string, out *os.File, have, size int64, report func(int64)) (got, whole int64, err error) {
+	ctx, cancel := context.WithCancel(caller)
+	defer cancel()
+	defer func() {
+		if err != nil && ctx.Err() != nil && caller.Err() == nil {
+			err = fmt.Errorf("no data for %v", downloadStall)
+		}
+	}()
+	stall := time.AfterFunc(downloadStall, cancel)
+	defer stall.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return have, size, err
+	}
+	if size >= 0 && have > size {
+		have = 0
+	}
+	if have > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return have, size, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusPartialContent && strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", have)):
+	case resp.StatusCode == http.StatusOK: // the whole file, from a site that does not continue one
+		have = 0
+	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		return 0, size, errors.Join(httpStatus(resp.StatusCode), out.Truncate(0))
+	default:
+		return have, size, httpStatus(resp.StatusCode)
+	}
+	if err = out.Truncate(have); err != nil {
+		return have, size, err
+	}
+	if _, err = out.Seek(have, io.SeekStart); err != nil {
+		return have, size, err
+	}
+	whole = size
+	if whole < 0 && resp.ContentLength >= 0 {
+		whole = have + resp.ContentLength
+	}
 	buffer := make([]byte, 1<<20)
-	var done int64
 	last := time.Now()
 	for {
 		n, err := resp.Body.Read(buffer)
-		if done += int64(n); done > size {
-			return "", errors.New("the download is longer than the release")
+		stall.Reset(downloadStall)
+		if whole >= 0 && have+int64(n) > whole {
+			return 0, size, errors.Join(errors.New("the download is longer than the release"), out.Truncate(0))
 		}
-		sum.Write(buffer[:n])
 		if _, e := out.Write(buffer[:n]); e != nil {
-			return "", e
+			return have, size, e
 		}
+		have += int64(n)
 		if report != nil && time.Since(last) > 500*time.Millisecond {
-			report(done)
+			report(have)
 			last = time.Now()
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return "", err
+			return have, size, err
 		}
 	}
-	if done != size {
-		return "", errors.New("the download is incomplete")
+	if whole >= 0 && have != whole {
+		return have, size, errors.New("the download is incomplete")
 	}
-	return hex.EncodeToString(sum.Sum(nil)), out.Close()
+	return have, have, nil
 }
 
 // unpackRuntime extracts the runtime archive, which holds regular files only.
@@ -437,7 +579,9 @@ func patchMetadata(apk, dest string, plan runtimeUpdate) error {
 
 var noticePart = regexp.MustCompile(`^notices\.zip(\.[0-9]+)?$`)
 
-func downloadNotices(ctx context.Context, client *http.Client, base string, parts []string, size int64, digest, dest string, progress func(string)) error {
+// downloadNotices joins the notice pack's parts at DEST. KEPT is the path that
+// the names of the downloaded parts begin with.
+func downloadNotices(ctx context.Context, client *http.Client, base string, parts []string, size int64, digest, kept, dest string, report func(int64)) error {
 	out, err := os.Create(dest)
 	if err != nil {
 		return err
@@ -449,28 +593,32 @@ func downloadNotices(ctx context.Context, client *http.Client, base string, part
 		if !noticePart.MatchString(part) {
 			return errors.New("Invalid Bunker notice package")
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+part, nil)
+		whole, before := kept+part, done
+		if !regularFile(whole) {
+			if _, err := download(ctx, client, base+part, whole+".part", -1, func(n int64) { report(before + n) }); err != nil {
+				return downloadFailure(err)
+			}
+			if err := os.Rename(whole+".part", whole); err != nil {
+				return err
+			}
+		}
+		in, err := os.Open(whole)
 		if err != nil {
 			return err
 		}
-		resp, err := client.Do(req)
+		n, err := io.Copy(io.MultiWriter(out, sum), in)
+		in.Close()
 		if err != nil {
-			return fmt.Errorf("Bunker’s notices were not downloaded: %w", err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			return fmt.Errorf("Bunker’s notices were not downloaded: HTTP %d", resp.StatusCode)
-		}
-		n, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(resp.Body, size-done+1))
-		resp.Body.Close()
-		if err != nil {
-			return fmt.Errorf("Bunker’s notices were not downloaded: %w", err)
+			return err
 		}
 		done += n
-		progress(fmt.Sprintf("Downloading Bunker’s notices · %d%%", min(done, size)*100/size))
+		report(done)
 	}
 	if done != size || digest != "" && hex.EncodeToString(sum.Sum(nil)) != digest {
-		return errors.New("Incomplete Bunker notices")
+		for _, part := range parts {
+			os.Remove(kept + part)
+		}
+		return errors.New(updateDiffers)
 	}
 	return out.Close()
 }
@@ -483,12 +631,15 @@ func playScript(ctx context.Context, client *http.Client, url string, release wi
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Play.sh was not downloaded: %w", err)
+		return nil, downloadFailure(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return nil, errors.New("Play.sh was not downloaded.")
+	if resp.StatusCode != http.StatusOK {
+		return nil, downloadFailure(httpStatus(resp.StatusCode))
+	}
+	if err != nil {
+		return nil, downloadFailure(err)
 	}
 	script := strings.ReplaceAll(string(body), "\r\n", "\n")
 	for _, mark := range []string{"@ASSET@", "@VERSION@", "@SHA256@"} {

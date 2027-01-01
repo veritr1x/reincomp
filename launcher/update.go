@@ -22,13 +22,14 @@ import (
 //go:embed update_player.py
 var updateHelper string
 
+const updateScript = "update.py" // its name in an update stage
+
 var updateHash = regexp.MustCompile("^[a-f0-9]{64}$")
 var updatePageURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}/[a-f0-9]{48}/$`)
 
 type windowsRelease struct {
 	Version, Bunker, Runtime, Executable string
 	FirstLaunchSHA256                    string
-	CompileLocally                       bool
 	SeparateSite                         bool
 	// Linux: the runtime archive, whose digest is in both Runtime and Executable.
 	Asset string
@@ -63,6 +64,24 @@ func newerVersion(next, current string) bool {
 var managedInstall = os.Getenv("RECOMPLAUNCHER") == "1"
 
 const managedNotice = "RecompLauncher keeps this installation up to date."
+
+// managedNote is what an installation started from RecompLauncher says where
+// its update items would be. One made in the web builder can be added to
+// RecompLauncher too, which then starts it and does not replace it.
+func managedNote(root, exe string) string {
+	if canUpdatePortable(root, exe) || linuxPlayer && canUpdateLinux(root) {
+		return "Updates are off while RecompLauncher runs this build. Open it directly to update."
+	}
+	return managedNotice
+}
+
+const (
+	webBuilder    = "https://veritr1x.github.io/bunker/"
+	checkFailed   = "Couldn’t check for updates. Check your internet connection and try again."
+	nothingNewer  = "There is no update to install. Check for updates again."
+	updateFailed  = "Update failed: " // the page reads a status with it as a failure
+	updateStopped = "Update canceled. What was downloaded is kept for the next time."
+)
 
 func latestWindowsRelease(ctx context.Context) (windowsRelease, error) {
 	return checkWindowsRelease(ctx, version, &http.Client{Timeout: 5 * time.Second})
@@ -211,7 +230,7 @@ func cleanUpdateStage(stage string) {
 			return
 		}
 		switch member.Name() {
-		case ".active":
+		case ".active", updateScript:
 		case "player.exe", "old.exe":
 			// Both images together may be needed to recover an interrupted swap.
 			if image != "" {
@@ -230,8 +249,11 @@ func cleanUpdateStage(stage string) {
 	if data != "" && filepath.Base(image) == "old.exe" {
 		return
 	}
-	if err := os.Remove(filepath.Join(stage, ".active")); err != nil && !os.IsNotExist(err) {
-		return
+	// .active is held by an update in progress, and goes first.
+	for _, name := range []string{".active", updateScript} {
+		if err := os.Remove(filepath.Join(stage, name)); err != nil && !os.IsNotExist(err) {
+			return
+		}
 	}
 	for _, file := range []string{image, data} {
 		if file != "" {
@@ -243,6 +265,22 @@ func cleanUpdateStage(stage string) {
 	_ = os.Remove(stage)
 }
 
+// A helperFailure is what an update helper said, without its exit status.
+type helperFailure struct {
+	said   string
+	status error
+}
+
+func (e *helperFailure) Error() string { return e.said }
+func (e *helperFailure) Unwrap() error { return e.status }
+
+func helperError(said string, status error) error {
+	if said = strings.TrimSpace(said); said == "" {
+		said = "The updater stopped unexpectedly. Try again."
+	}
+	return &helperFailure{said, status}
+}
+
 // During gameplay the window that accepted the update belongs to Unity.
 // Carry the checked release to the standalone launcher across that window's exit.
 type launcherUpdate struct {
@@ -250,6 +288,7 @@ type launcherUpdate struct {
 	serverDone chan error
 	playerExit error
 	page       string
+	cancel     context.CancelFunc // while the update can still be canceled
 }
 
 func (u *launcherUpdate) Error() string { return "return to the launcher to install the update" }
@@ -287,17 +326,17 @@ func (w *resourceWindow) installUpdate(ctx context.Context, root, exe string, up
 			err = errors.Join(fmt.Errorf("the game exited with an error: %w. See game.log", update.playerExit), err)
 		}
 	}
+	running, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if err == nil && ctx.Err() == nil {
 		w.mu.Lock()
-		w.status = "Preparing Windows update…"
-		if linuxPlayer {
-			w.status = "Preparing the update…"
-		}
+		w.status = "Preparing the update…"
+		update.cancel = cancel
 		w.mu.Unlock()
 		if linuxPlayer {
-			err = linuxUpdate(ctx, root, update.release, func(s string) { w.mu.Lock(); w.status = s; w.mu.Unlock() })
+			err = linuxUpdate(running, root, update.release, w.updateStatus(update))
 		} else {
-			err = w.startPlayerUpdate(ctx, root, exe, update)
+			err = w.startPlayerUpdate(running, root, exe, update)
 		}
 	}
 	w.mu.Lock()
@@ -305,21 +344,53 @@ func (w *resourceWindow) installUpdate(ctx context.Context, root, exe string, up
 	if ctx.Err() != nil {
 		return
 	}
+	update.cancel = nil
 	if err != nil {
-		w.status = "Update failed: " + strings.TrimPrefix(err.Error(), "Update failed: ")
+		w.status = updateFailed + strings.TrimPrefix(err.Error(), updateFailed)
+		if running.Err() != nil {
+			w.status = updateStopped
+		}
 		w.busy, w.update = false, nil
 		return
 	}
-	w.status = "Restarting into the updated player…"
+	w.status = "Restarting with the new version…"
 	linuxRestart.Store(linuxPlayer)
 	close(w.restart)
 }
 
+// updateStatus shows what an update reports, until it is canceled.
+func (w *resourceWindow) updateStatus(update *launcherUpdate) func(string) {
+	return func(line string) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if update.cancel != nil {
+			w.status = line
+		}
+	}
+}
+
+// cancelUpdate stops an update that has not replaced anything yet.
+func (w *resourceWindow) cancelUpdate() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.update == nil || w.update.cancel == nil {
+		return errors.New("This update can’t be canceled now.")
+	}
+	w.update.cancel()
+	w.update.cancel = nil
+	w.status = "Canceling the update…"
+	return nil
+}
+
 func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string, update *launcherUpdate) error {
-	return updatePlayer(ctx, root, exe, update.release, "http://"+w.server.Addr,
-		func(line string) { w.mu.Lock(); w.status = line; w.mu.Unlock() },
+	return updatePlayer(ctx, root, exe, update.release, "http://"+w.server.Addr, w.updateStatus(update),
 		func(url string) { w.mu.Lock(); update.page = url; w.mu.Unlock() })
 }
+
+// Only the updater's download proxy can report a runtime part that the site
+// does not serve. A lost connection, a canceled update and a file that failed
+// verification never lead to the compiler.
+const runtimeUnavailableExit = 42 // update_player.py
 
 // updatePlayer rebuilds the Windows player of RELEASE beside EXE and puts it
 // in place. With ORIGIN, the launcher window's own address, that window shows
@@ -329,15 +400,8 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 // unseen, and the players are swapped before this returns: the new one is
 // not started. STATUS is given what the builder reports.
 func updatePlayer(ctx context.Context, root, exe string, release windowsRelease, origin string, status, page func(string)) error {
-	expected := release.Executable
-	if release.CompileLocally {
-		expected = release.FirstLaunchSHA256
-		if !updateHash.MatchString(expected) {
-			return errors.New("this release has no verified local compiler")
-		}
-	}
 	if !canUpdatePortable(root, exe) || !newerVersion(release.Version, version) || !release.installable() {
-		return errors.New("No newer compatible Windows release is available.")
+		return errors.New(nothingNewer)
 	}
 	if err := notHosting(root); err != nil {
 		return err
@@ -360,15 +424,69 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 	}
 	defer guard.Close()
 	python := filepath.Join(root, "pods", "python", "python.exe")
-	args := []string{"-I", "-B", "-u", "-X", "utf8", "-c", updateHelper}
-	buildArgs := append(args, "build", root, candidate, release.Bunker, release.Runtime, expected, origin)
-	if release.CompileLocally {
-		buildArgs = append(buildArgs, "local")
+	// The helper is too long for a Windows command line.
+	script := filepath.Join(stage, updateScript)
+	if err = os.WriteFile(script, []byte(updateHelper), 0600); err != nil {
+		return err
 	}
-	if gameRegion == "jp" && release.SeparateSite {
-		buildArgs = append(buildArgs, "jp-site")
+	args := []string{"-I", "-B", "-u", "-X", "utf8", script}
+	build := func(expected string, local bool) error {
+		buildArgs := append(args, "build", root, candidate, release.Bunker, release.Runtime, expected, origin)
+		if local {
+			buildArgs = append(buildArgs, "local")
+		}
+		if gameRegion == "jp" && release.SeparateSite {
+			buildArgs = append(buildArgs, "jp-site")
+		}
+		return runUpdateBuilder(exec.CommandContext(ctx, python, buildArgs...), expected, status, page)
 	}
-	cmd := exec.CommandContext(ctx, python, buildArgs...)
+	digest := release.Executable
+	err = build(digest, false)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == runtimeUnavailableExit && ctx.Err() == nil && updateHash.MatchString(release.FirstLaunchSHA256) {
+		// Only stage the compiler here. The updated launcher runs it on first start.
+		status("The ready-made game code isn’t available. Preparing to compile it on the next start…")
+		digest = release.FirstLaunchSHA256
+		err = build(digest, true)
+	}
+	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if origin == "" {
+		// Windows lets a running program be renamed, so this one need not end first.
+		install := exec.Command(python, append(args, "install", root, candidate, exe, digest)...)
+		hideHelperWindow(install)
+		var diagnostic strings.Builder
+		install.Stderr = &diagnostic
+		started = true // what a swap leaves is for the helper's own rules to remove
+		err = install.Run()
+		guard.Close()
+		cleanUpdateStage(stage)
+		if err != nil {
+			return helperError(diagnostic.String(), err)
+		}
+		if digest != release.Executable {
+			status("The next start compiles the game on this PC.")
+		}
+		return nil
+	}
+	// The running EXE is locked on Windows. Wait for this process to exit
+	// before replacing it, including when it was launched with a custom name.
+	applyArgs := append(args, "apply", root, candidate, exe, digest, strconv.Itoa(os.Getpid()))
+	apply := exec.Command(python, append(applyArgs, os.Args[1:]...)...)
+	apply.Stdin = guard
+	hideHelperWindow(apply)
+	if err = apply.Start(); err != nil {
+		return err
+	}
+	started = true
+	return apply.Process.Release()
+}
+
+func runUpdateBuilder(cmd *exec.Cmd, expected string, status, page func(string)) error {
 	stop, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -400,43 +518,15 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 		}
 	}
 	if err = cmd.Wait(); err != nil {
-		return fmt.Errorf("Update failed: %s (%w)", strings.TrimSpace(diagnostic.String()), err)
+		return helperError(diagnostic.String(), err)
 	}
 	if err = scanner.Err(); err != nil {
 		return err
 	}
 	if digest != expected {
-		return errors.New("The update did not pass verification.")
+		return errors.New("The new version did not pass verification, so it was not installed. Try again.")
 	}
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	if origin == "" {
-		// Windows lets a running program be renamed, so this one need not end first.
-		install := exec.Command(python, append(args, "install", root, candidate, exe, digest)...)
-		hideHelperWindow(install)
-		diagnostic.Reset()
-		install.Stderr = &diagnostic
-		started = true // what a swap leaves is for the helper's own rules to remove
-		err = install.Run()
-		guard.Close()
-		cleanUpdateStage(stage)
-		if err != nil {
-			return fmt.Errorf("Update failed: %s (%w)", strings.TrimSpace(diagnostic.String()), err)
-		}
-		return nil
-	}
-	// The running EXE is locked on Windows. Wait for this process to exit
-	// before replacing it, including when it was launched with a custom name.
-	applyArgs := append(args, "apply", root, candidate, exe, digest, strconv.Itoa(os.Getpid()))
-	apply := exec.Command(python, append(applyArgs, os.Args[1:]...)...)
-	apply.Stdin = guard
-	hideHelperWindow(apply)
-	if err = apply.Start(); err != nil {
-		return err
-	}
-	started = true
-	return apply.Process.Release()
+	return nil
 }
 
 // updateNow is --update on Linux and -update on Windows: Update and restart
@@ -444,15 +534,15 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 // which says how it ended in a window when it was started without a terminal.
 func updateNow(root, exe string) error {
 	if managedInstall {
-		showNotice(managedNotice)
+		showNotice(managedNote(root, exe))
 		return nil
 	}
 	release, err := latestRelease(context.Background())
 	if err != nil {
-		return fmt.Errorf("The newest release could not be checked: %w", err)
+		return fmt.Errorf("%s (%w)", checkFailed, err)
 	}
 	if !newerVersion(release.Version, version) {
-		showNotice("This is the newest release.")
+		showNotice(fmt.Sprintf("re[in]comp %s is up to date.", version))
 		return nil
 	}
 	able := canUpdatePortable(root, exe)
@@ -460,30 +550,40 @@ func updateNow(root, exe string) error {
 		able = canUpdateLinux(root)
 	}
 	if !able {
-		return fmt.Errorf("re[in]comp %s is available, but this installation lacks the original files an update needs. Build it in the web builder.", release.Version)
+		return fmt.Errorf("re[in]comp %s is available, but this installation can’t update itself. Build the new version at %s", release.Version, webBuilder)
 	}
 	if !release.installable() {
-		return fmt.Errorf("re[in]comp %s is available, but its build for this installation is not ready yet. Try again later.", release.Version)
+		return fmt.Errorf("re[in]comp %s is available, but it isn’t ready to install yet. Try again in a few minutes.", release.Version)
 	}
 	if err := notHosting(root); err != nil {
 		return err
 	}
-	last := ""
-	progress := func(s string) {
-		if s != last { // a download reports the same percentage many times
-			fmt.Println(s)
-		}
-		last = s
-	}
+	progress := terminalProgress()
 	if linuxPlayer {
 		err = linuxUpdate(context.Background(), root, release, progress)
 	} else {
-		fmt.Printf("Building re[in]comp %s…\n", release.Version)
+		fmt.Printf("Updating to re[in]comp %s…\n", release.Version)
 		err = updatePlayer(context.Background(), root, exe, release, "", progress, func(string) {})
 	}
 	if err != nil {
-		return fmt.Errorf("Update failed: %s", strings.TrimPrefix(err.Error(), "Update failed: "))
+		return errors.New(updateFailed + strings.TrimPrefix(err.Error(), updateFailed))
 	}
 	showNotice(fmt.Sprintf("re[in]comp %s is installed.", release.Version))
 	return nil
+}
+
+// terminalProgress prints a line for each percent, which a download reports
+// many times with a different number of megabytes.
+func terminalProgress() func(string) {
+	last := ""
+	return func(s string) {
+		step := s
+		if at := strings.Index(s, "% · "); at >= 0 {
+			step = s[:at]
+		}
+		if step != last {
+			fmt.Println(s)
+		}
+		last = step
+	}
 }

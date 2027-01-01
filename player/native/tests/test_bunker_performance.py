@@ -440,6 +440,7 @@ class LauncherPolling(BrowserChecks):
                           autoDeploy=False, portableUpdate=True)
         self.reads = 0
         self.snapshot = ""
+        self.release = dict(version="2.0", current="1.0", available=True, portable=True, pending=False)
 
         def serve(route):
             endpoint = urlsplit(route.request.url).path
@@ -453,7 +454,7 @@ class LauncherPolling(BrowserChecks):
                 self.reads += 1
                 route.fulfill(json=self.state)
             elif endpoint == "/update":
-                route.fulfill(json=dict(version="2.0", current="1.0", available=True, portable=True))
+                route.fulfill(json=self.release)
             elif route.request.method == "POST":
                 self.actions.append(endpoint)
                 route.fulfill(status=204)
@@ -571,26 +572,142 @@ class LauncherPolling(BrowserChecks):
 
     def test_runtime_transfer_when_game_files_are_already_installed(self):
         self.overview("same")
-        self.state.update(busy=True, updating=True, message="Downloading runtime · 25% · 8.0 / 32.0 MiB")
+        self.state.update(busy=True, updating=True, message="Downloading the update · 25% · 8.0 / 32.0 MB")
         self.page.evaluate("() => update()")
-        self.assertEqual(self.status()["update"], dict(title="Downloading runtime", progress=25, working=True,
-                                                       detail="25% · 8.0 / 32.0 MiB"))
+        self.assertEqual(self.status()["update"], dict(title="Downloading the update", progress=25, working=True,
+                                                       detail="25% · 8.0 / 32.0 MB"))
         self.assertEqual(self.page.locator("#meter").get_attribute("aria-valuenow"), "25")
         self.assertTrue(self.page.locator("#launcher-notice").evaluate("notice => notice.hidden"))
-        self.state.update(message="Packaging the Windows game…")
+        self.state.update(message="Building the new version…")
         self.advance(650)
         self.assertIsNone(self.status()["update"]["progress"])
         self.assertTrue(self.page.locator("#meter").is_hidden())
 
-    def test_explicit_local_compile_update(self):
+    def test_one_update_button_for_both_runtime_paths(self):
         page = self.page
-        page.route("http://launcher.test/update", lambda r: r.fulfill(json=dict(
-            version="2.0", current="1.0", available=True, portable=True, localCompiler=True)))
         page.evaluate("() => checkUpdate(true)")
-        page.once("dialog", lambda dialog: dialog.accept())
-        with page.expect_request("http://launcher.test/install-update?runtime=local"):
-            page.locator("#compile-update").click()
+        self.assertEqual(page.locator("#install-update").text_content(), self.labels["launcher.main.update"])
+        self.assertEqual(page.locator("#compile-update").count(), 0)
+        with page.expect_request("http://launcher.test/install-update"):
+            page.locator("#install-update").click()
         self.assertEqual(self.actions, ["/install-update"])
+
+    def test_a_failed_update_is_offered_again_with_the_reason(self):
+        page = self.page
+        update = self.labels["launcher.main.update"]
+        page.evaluate("async () => {settings.updates=settings.autoInstall=true;await checkUpdate(true)}")
+        self.assertIn("Installed · 1.0", page.locator("#release").text_content())
+        self.state.update(busy=True, updating=True, message="Downloading the update · 3% · 1.0 / 32.0 MB")
+        page.locator("#install-update").click()
+        self.assertTrue(page.locator("#release").is_hidden())
+        page.wait_for_function("() => updating && !installing && !refreshing")
+        reason = "The connection dropped. Check your internet connection and try again."
+        self.state.update(busy=False, updating=False, message="Update failed: " + reason)
+        self.advance(650)
+        # The reason is shown once, and nothing starts again by itself.
+        self.assertEqual(page.locator("#release-message").text_content(), "The update didn’t finish")
+        self.assertEqual(page.locator("#release-detail").text_content(), reason)
+        self.assertTrue(page.locator("#launcher-notice").is_hidden())
+        self.advance(5000)
+        self.assertEqual(self.actions, ["/install-update"])
+        self.assertEqual(page.locator("#install-update").text_content(), "Try again")
+        self.state.update(busy=True, updating=True, message="Preparing the update…")
+        page.locator("#install-update").click()
+        page.wait_for_function("() => updating && !installing && !refreshing")
+        self.assertEqual(self.actions, ["/install-update"] * 2)
+        self.assertTrue(page.locator("#release").is_hidden())
+        self.state.update(busy=False, updating=False, message="")
+        self.advance(650)
+        self.assertEqual(page.locator("#install-update").text_content(), update)
+        # Without an offer to carry it, the reason is a notice.
+        page.evaluate("() => {offer=null;presentOffer()}")
+        self.state.update(message="Update failed: " + reason)
+        self.advance(5000)
+        self.assertEqual(page.locator("#message").text_content(), "Update failed: " + reason)
+
+    def test_a_failure_from_the_last_start_is_not_retried_automatically(self):
+        self.state.update(message="Update failed: Access denied.")
+        self.overview("same")
+        self.page.evaluate("async () => {settings.updates=settings.autoInstall=true;await checkUpdate(false,true);await refreshing}")
+        self.advance(5000)
+        self.assertEqual(self.actions, [])
+        shown = self.status()
+        self.assertEqual((shown["update"]["title"], shown["update"]["detail"], shown["notice"]),
+                         ("The update didn’t finish", "Access denied.", ""))
+        self.assertEqual(shown["update"]["actions"]["install"], "Try again")
+
+    def test_update_can_be_canceled_and_taken_up_again(self):
+        self.overview("same")
+        page = self.page
+        page.evaluate("async () => {settings.updates=true;await checkUpdate(false);await refreshing}")
+        self.state.update(busy=True, updating=True, cancelable=True, message="Downloading the update · 25% · 8.0 / 32.0 MB")
+        page.evaluate("() => installUpdate()")
+        cancel = self.labels["common.cancel"]
+        self.assertEqual(self.status()["update"]["actions"], dict(cancel=cancel))
+        self.state.update(cancelable=False, message="Canceling the update…")
+        send = "name => window.dispatchEvent(new MessageEvent('message',{source:overview.contentWindow,data:{type:'bunker-home',action:name}}))"
+        page.evaluate(send, "update-cancel")
+        page.wait_for_function("() => updating?.title==='Canceling the update…'")
+        self.assertNotIn("actions", self.status()["update"])
+        page.evaluate(send, "update-cancel")  # too late to cancel it twice
+        stopped = "Update canceled. What was downloaded is kept for the next time."
+        self.state.update(busy=False, updating=False, message=stopped)
+        self.advance(650)
+        self.assertEqual((self.status()["update"], self.status()["notice"]), (dict(available=True), stopped))
+        self.assertEqual(self.actions, ["/install-update", "/cancel-update"])
+        page.evaluate(send, "update-show")
+        self.assertEqual(self.status()["update"]["actions"]["install"], self.labels["launcher.main.update"])
+
+    def test_original_page_cancels_an_update(self):
+        page = self.page
+        self.assertTrue(page.locator("#cancel-update").is_hidden())
+        self.state.update(busy=True, updating=True, cancelable=True, message="Building the new version…")
+        page.evaluate("() => update()")
+        self.assertTrue(page.locator("#cancel-update").is_visible())
+        self.assertEqual(page.locator("#progress-label").text_content(), "Building the new version…")
+        self.assertTrue(page.locator("#launcher-notice").is_hidden())
+        self.state.update(cancelable=False, message="Canceling the update…")
+        page.locator("#cancel-update").click()
+        page.wait_for_function("() => el('cancel-update').hidden")
+        self.assertEqual(self.actions, ["/cancel-update"])
+
+    def test_a_release_that_cannot_be_installed_says_why(self):
+        page = self.page
+        self.release.update(portable=False, pending=True)
+        page.evaluate("() => checkUpdate(true)")
+        self.assertIn("isn’t ready to install yet", page.locator("#release-detail").text_content())
+        self.assertTrue(page.locator("#install-update").is_hidden())
+        self.assertTrue(page.locator("#update-builder").is_hidden())
+        self.release.update(pending=False)
+        page.evaluate("() => checkUpdate(true)")
+        self.assertIn("can’t update itself", page.locator("#release-detail").text_content())
+        self.assertTrue(page.locator("#update-builder").is_visible())
+        self.assertEqual(page.locator("#update-builder").get_attribute("href"), "https://veritr1x.github.io/bunker/")
+
+    def test_an_update_during_a_session_asks_first(self):
+        page = self.page
+        self.state.update(services=True, running=True, deployed=True)
+        page.evaluate("async () => {await update();await checkUpdate(true)}")
+        page.locator("#install-update").click()
+        self.assertIn("closes the game", page.locator("#update-message").text_content())
+        page.locator("#update-dialog [data-close]").click()
+        page.wait_for_function("() => release.open")
+        self.assertEqual(self.actions, [])
+        page.locator("#install-update").click()
+        self.assertTrue(page.locator("#release").is_hidden())
+        with page.expect_request("http://launcher.test/install-update?stop=1"):
+            page.locator("#confirm-update").click()
+
+    def test_recomplauncher_replaces_the_update_options(self):
+        page = self.page
+        page.route("http://launcher.test/preferences", lambda route: route.fulfill(json=dict(
+            newDesign=False, updates=True, autoInstall=True, theme="light", managed=True, managedNote="Updates are off here.")))
+        page.reload()
+        page.evaluate("async () => {await initialPreferences;await refreshing}")
+        self.assertEqual(page.evaluate("() => ['updates','check-updates','auto-install'].map(id=>el(id).hidden)"), [True] * 3)
+        self.assertEqual(page.locator("#managed-updates").text_content(), "Updates are off here.")
+        self.assertIsNone(page.evaluate("offer"))
+        self.assertEqual(self.actions, [])
 
     def test_import_keeps_the_new_design_and_then_shows_the_game_files(self):
         page = self.page

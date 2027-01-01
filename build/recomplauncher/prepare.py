@@ -18,6 +18,8 @@ DATA = Path(os.environ.get("RECOMPLAUNCHER_DATA", INSTALL / "recompdata")).resol
 # Lunar Tear's internal filename remains fixed for both editions.
 MASTER = "20240404193219.bin.e"
 WINDOWS = os.name == "nt"
+# RecompLauncher opens its build window once the number has moved, so a check stays on one.
+CHECKING = "progress 0.01 Checking the APK and master data"
 EDITIONS = {"global": "Global", "jp": "Japanese (JP)"}
 
 
@@ -154,7 +156,7 @@ def check_inputs(recipe, apk, master):
 def prepare(apk, master, dump):
     recipe = json.loads((SETUP / "recipe.json").read_bytes())
     jp = recipe.get("region") == "jp"
-    print("progress 0.02 Checking the APK and master data", flush=True)
+    print(CHECKING, flush=True)
     master_name = check_inputs(recipe, apk, master)
     info = dump.stat()
     receipt = {"version": recipe["version"], "dump": [str(dump), info.st_size, info.st_mtime_ns]}
@@ -194,7 +196,9 @@ def prepare(apk, master, dump):
             prepare_windows(apk, master, patched, metadata, work, jp)
         else:
             prepare_linux(apk, master, patched, metadata, work, runtime, state)
-        print("progress 0.55 Importing the Android resource dump", flush=True)
+        # An update keeps the resources that are imported already.
+        step = "Updating the master data" if same_dump else "Importing the Android resource dump"
+        print("progress 0.55", step, flush=True)
         command = [server, "import", "-assets", assets, "-master", patched]
         if not same_dump:
             command.extend(["-dump", dump])
@@ -203,7 +207,7 @@ def prepare(apk, master, dump):
                 item = json.loads(line)
                 if item.get("total", 0) > 0:
                     fraction = min(1, item["done"] / item["total"])
-                    print(f"progress {0.55 + 0.44 * fraction:.3f} Importing resources", flush=True)
+                    print(f"progress {0.55 + 0.44 * fraction:.3f} {step}", flush=True)
             if proc.wait():
                 raise ValueError("Bunker could not import the resource dump.")
         if not has_resources(assets):
@@ -228,13 +232,13 @@ def install_edition(region, version):
     """
     tree = INSTALL / region
     names = json.loads((tree / "setup/shared.json").read_bytes())
-    for index, name in enumerate(names):
+    missing = [name for name in names if not same_file(INSTALL / name, tree / name)]
+    for index, name in enumerate(missing):
         if index % 200 == 0:
-            print(f"progress {0.01 * index / len(names):.4f} Copying the files both editions share", flush=True)
-        source, copy = INSTALL / name, tree / name
-        if not same_file(source, copy):
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, copy)
+            print(f"progress {0.01 * index / len(missing):.4f} Copying the files both editions share", flush=True)
+        copy = tree / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(INSTALL / name, copy)
     # Each release brings its own Linux runtime folder. Only this one's copy is used.
     for old in (tree / "runtime").glob("*"):
         if old.is_dir() and old.name != version:
@@ -275,7 +279,7 @@ def prepare_editions(files):
 
 
 def prepare_own(game, master_data, resources):
-    print("progress 0.01 Checking the APK and master data", flush=True)
+    print(CHECKING, flush=True)
     DATA.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DATA) as folder:
         apk = complete_apk(game, Path(folder), lambda region: (SETUP / f"originals/{region}.bin").read_bytes())

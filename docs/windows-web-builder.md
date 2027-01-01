@@ -17,10 +17,11 @@ Translated or modified files, and anything else the imported resources lack,
 come from the local Bunker server, and the game may show a data-download
 prompt for them. Converted Windows bundles have a separate cache.
 
-**Update and restart** in the Bunker page rebuilds the player for the new
+**Update** in the Bunker page rebuilds the player for the new
 release from the original files saved when it was installed, checks the result
 against the published player and replaces the EXE and its `.pak`. The save,
-the game files and the settings stay. `NierReincarnation.exe -update` does the
+the game files and the settings stay. An update that was canceled or interrupted
+continues from what it had downloaded. `NierReincarnation.exe -update` does the
 same from a terminal, without the launcher window, and exits without starting
 the game. It builds in Microsoft Edge, which shows no window. First close the game, the launcher
 and any `-server` of this installation.

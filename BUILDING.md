@@ -45,9 +45,10 @@ with 22.14.0). This creates a development build with its own digest.
 The published builder uses its matching prepared runtime by default. Dual
 Windows releases also offer **Compile locally on first launch** for Global
 and JP. This still downloads the player, compiler tools and notices. Local
-builds skip the release machine's tuning pass. Automatic updates use the
-prepared runtime. Select **Compile locally** on an update offer to build
-that version on the PC. A failed verification never changes modes.
+builds skip the release machine's tuning pass. Updates use the prepared
+runtime. If the site does not serve it, **Update** installs the compiler
+package instead and the next start compiles the game. A lost connection or a
+failed verification never changes modes.
 
 For dual releases, set `first_launch_tools` in the release machine configuration
 to the Windows x64 bundle described below if the build machine's `native`

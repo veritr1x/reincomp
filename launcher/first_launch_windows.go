@@ -57,7 +57,7 @@ type buildDialog struct {
 	value                                     atomic.Pointer[buildProgress] // nil in the choice dialog
 	skip                                      chan struct{}                 // only when the shaders are prepared
 	skipped                                   atomic.Bool
-	all                                       bool
+	all, updating                             bool
 	scale                                     int
 	brush                                     uintptr
 	fonts                                     map[int]uintptr
@@ -168,6 +168,9 @@ func (d *buildDialog) surface(dc uintptr) {
 	if d.value.Load() == nil {
 		bottom = 405
 		sub = "Choose how to compile the game on first launch."
+		if d.updating {
+			sub = "This update is compiled on this PC. Your save and settings are kept."
+		}
 		step, rule = "[   01   C O M P I L A T I O N", 231
 	} else if d.skip != nil {
 		badge, sub = "REINCOMP // GRAPHICS", "This keeps battles smooth."
@@ -413,6 +416,9 @@ func (d *buildDialog) show(ready chan<- uintptr) (string, error) {
 		}
 	}
 	title := "NieR Re[in]carnation — First launch"
+	if d.updating {
+		title = "NieR Re[in]carnation — Update"
+	}
 	if ready != nil {
 		title = "Preparing NieR Re[in]carnation"
 	}
@@ -447,8 +453,9 @@ func (d *buildDialog) show(ready chan<- uintptr) (string, error) {
 	return "", errors.New("opening first-launch dialog: " + err.Error())
 }
 
-func compilationDialog() (string, error) {
-	return new(buildDialog).show(nil)
+// UPDATING is whether this player replaces an installed one.
+func compilationDialog(updating bool) (string, error) {
+	return (&buildDialog{updating: updating}).show(nil)
 }
 
 func openBuildProgress() (func(string, int), func()) {

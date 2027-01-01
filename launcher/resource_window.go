@@ -390,16 +390,20 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 		portableUpdate = canUpdateLinux(root)
 	}
 	portableUpdate = portableUpdate && !managedInstall
+	note := ""
+	if managedInstall {
+		note = managedNote(root, exe)
+	}
 	var available windowsRelease
 	updateError := filepath.Join(l.data, "update-error.txt")
 	if msg, e := os.ReadFile(updateError); e == nil {
-		w.status = "Update failed: " + string(msg)
+		w.status = updateFailed + string(msg)
 		os.Rename(updateError, filepath.Join(l.data, "last-update-error.log"))
 	}
 	if resume != nil {
 		w.busy, w.services, w.running = true, true, true
 		w.update, available = resume, resume.release
-		w.status = "Waiting for Lunar Tear to exit before updating…"
+		w.status = "Waiting for Lunar Tear to save and stop…"
 	}
 	w.startServices = make(chan struct{}, 1)
 	w.stopServices = make(chan struct{}, 1)
@@ -574,8 +578,9 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			out.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(out).Encode(struct {
 				launcherPreferences
-				Managed bool `json:"managed,omitempty"`
-			}{p, managedInstall})
+				Managed     bool   `json:"managed,omitempty"`
+				ManagedNote string `json:"managedNote,omitempty"`
+			}{p, managedInstall, note})
 		case "check-server":
 			// The Server dialog's Check: does a Bunker server answer at this host and asset port? Nothing is saved.
 			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
@@ -621,11 +626,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 				release, err = latestRelease(r.Context())
 			}
 			if err != nil {
-				if l.linux {
-					http.Error(out, "Unable to check for Linux updates.", 502)
-					return
-				}
-				http.Error(out, "Unable to check for Windows updates.", 502)
+				http.Error(out, checkFailed, 502)
 				return
 			}
 			w.mu.Lock()
@@ -633,7 +634,8 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			w.mu.Unlock()
 			out.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(out).Encode(map[string]any{"version": release.Version, "current": version, "available": newerVersion(release.Version, version), "portable": portableUpdate && release.installable(),
-				"localCompiler": portableUpdate && !linuxPlayer && updateHash.MatchString(release.FirstLaunchSHA256)})
+				// This installation updates itself once the release's build is published.
+				"pending": portableUpdate && !release.installable()})
 		case "":
 			if r.Method != http.MethodGet {
 				http.Error(out, "Method", 405)
@@ -679,7 +681,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			json.NewEncoder(out).Encode(map[string]any{"message": message, "ready": w.verified, "busy": w.busy, "deployed": w.deployed,
 				"services": w.services, "running": w.running, "saveBytes": size, "overview": revision, "blocked": w.blocked, "shaders": w.shaders, "left": w.left.left(message, time.Now()),
 				"archiveBytes": archiveSize(root), "autoDeploy": !regularFile(manual), "theme": appearance.Theme,
-				"portableUpdate": portableUpdate, "updating": w.update != nil, "updatePage": updatePage})
+				"portableUpdate": portableUpdate, "updating": w.update != nil, "updatePage": updatePage, "cancelable": w.update != nil && w.update.cancel != nil})
 		case "logs.zip":
 			serveLogArchive(out, r, root)
 		case "log":
@@ -708,6 +710,14 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			if previous, e := os.ReadFile(lastLink); e == nil {
 				out.Write(previous)
 			}
+		case "cancel-update":
+			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
+				http.Error(out, "Forbidden", 403)
+				return
+			}
+			if err := w.cancelUpdate(); err != nil {
+				http.Error(out, err.Error(), 409)
+			}
 		case "install-update", "choose", "choose-folder", "choose-in-place", "resource-link", "deploy", "program", "auto-deploy", "import-save", "export-save", "import-master", "stop", "exit", "check", "skip-shaders":
 			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
 				http.Error(out, "Forbidden", 403)
@@ -728,27 +738,21 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 					}
 				}
 			case "install-update":
-				if !portableUpdate || !available.installable() || !newerVersion(available.Version, version) {
-					if l.linux {
-						http.Error(out, "No newer compatible Linux release is available.", 409)
-						return
-					}
-					http.Error(out, "No newer compatible Windows release is available.", 409)
+				if managedInstall {
+					http.Error(out, note, 409)
 					return
 				}
-				choice := available
-				choice.CompileLocally = r.URL.Query().Get("runtime") == "local"
-				if choice.CompileLocally && (linuxPlayer || !updateHash.MatchString(choice.FirstLaunchSHA256)) {
-					http.Error(out, "No verified local compiler is available.", 409)
+				if !portableUpdate || !available.installable() || !newerVersion(available.Version, version) {
+					http.Error(out, nothingNewer, 409)
 					return
 				}
 				mustStop := w.services || w.deployed
 				if mustStop && (!w.running || r.URL.Query().Get("stop") != "1") {
-					http.Error(out, "Confirm the shutdown before updating a running session.", 409)
+					http.Error(out, "The session changed. Choose Update again.", 409)
 					return
 				}
 				w.busy = true
-				w.update = &launcherUpdate{release: choice}
+				w.update = &launcherUpdate{release: available}
 				if mustStop {
 					w.update.serverDone = make(chan error, 1)
 					w.status = "Stopping Lunar Tear for the update…"

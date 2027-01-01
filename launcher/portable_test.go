@@ -51,7 +51,10 @@ func TestCompilationSelection(t *testing.T) {
 	prev := chooseCompilation
 	t.Cleanup(func() { chooseCompilation = prev })
 	calls := 0
-	chooseCompilation = func() (string, error) {
+	chooseCompilation = func(updating bool) (string, error) {
+		if !updating {
+			t.Error("the dialog was not told of the update")
+		}
 		calls++
 		return "all", nil
 	}
@@ -66,18 +69,18 @@ func TestCompilationSelection(t *testing.T) {
 		{true, false, "all", false},
 		{true, true, "", false},
 	} {
-		if got, err := selectCompilation(c.supported, c.interactive, c.mode); err != nil || got != c.want {
+		if got, err := selectCompilation(c.supported, c.interactive, c.mode, true); err != nil || got != c.want {
 			t.Fatalf("%+v got %t, %v", c, got, err)
 		}
 	}
 	if calls != 1 {
 		t.Fatalf("asked %d times", calls)
 	}
-	chooseCompilation = func() (string, error) { return "", errSetupCancelled }
-	if _, err := selectCompilation(true, true, ""); !errors.Is(err, errSetupCancelled) {
+	chooseCompilation = func(bool) (string, error) { return "", errSetupCancelled }
+	if _, err := selectCompilation(true, true, "", false); !errors.Is(err, errSetupCancelled) {
 		t.Fatalf("cancelled setup: %v", err)
 	}
-	if _, err := selectCompilation(true, true, "invalid"); err == nil {
+	if _, err := selectCompilation(true, true, "invalid", false); err == nil {
 		t.Fatal("accepted invalid compiler mode")
 	}
 }
@@ -351,12 +354,12 @@ func TestPortableStartupCleansUpdateStages(t *testing.T) {
 	start()
 	legacy := stage("player.exe")
 	retired := stage("old.exe")
-	active := stage("player.exe", ".active")
+	active := stage("player.exe", ".active", updateScript)
 	locked := stage("old.exe")
 	unrelated := stage("notes.txt")
 	recovery := stage("player.exe", "old.exe")
 	splitRecovery := stage("old.exe", "player.pak")
-	discarded := stage("player.exe", "player.pak")
+	discarded := stage("player.exe", "player.pak", updateScript)
 	handle, err := os.Open(filepath.Join(active, ".active"))
 	if err != nil {
 		t.Fatal(err)

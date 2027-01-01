@@ -18,16 +18,16 @@ import (
 
 const runtimePath = "game/GuestRuntime.dll"
 
-var chooseCompilation func() (string, error)
+var chooseCompilation func(updating bool) (string, error)
 var errSetupCancelled = errors.New("setup cancelled")
 
-func selectCompilation(staged, interactive bool, mode string) (bool, error) {
+func selectCompilation(staged, interactive bool, mode string, updating bool) (bool, error) {
 	if !staged {
 		return false, nil
 	}
 	if mode == "" && interactive && chooseCompilation != nil {
 		var err error
-		mode, err = chooseCompilation()
+		mode, err = chooseCompilation(updating)
 		if err != nil {
 			return false, err
 		}

@@ -333,7 +333,9 @@ func installPlayer(exe string, open installWindow, mode string) (installation, e
 		}
 	}
 	cleanUpdateStages(outer)
+	updating := false
 	if existing, err := root.ReadFile(".package"); err == nil {
+		updating = true
 		expected := fingerprint
 		if localCompile {
 			size, e := runtimeSize(root)
@@ -351,7 +353,7 @@ func installPlayer(exe string, open installWindow, mode string) (installation, e
 		}
 	}
 	canStage := staged
-	staged, err = selectCompilation(canStage, open != nil, mode)
+	staged, err = selectCompilation(canStage, open != nil, mode, updating)
 	if err != nil {
 		return installation{}, err
 	}
@@ -555,6 +557,8 @@ func installPlayer(exe string, open installWindow, mode string) (installation, e
 	}
 	keep = true
 	update("Finishing setup", 96)
+	// What an update downloaded is part of this player now.
+	os.RemoveAll(filepath.Join(install, "data", "update-download"))
 	split()
 	update("Game files ready", 100)
 	return installation{install, release, staged}, nil

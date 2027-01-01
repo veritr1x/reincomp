@@ -145,7 +145,7 @@ func TestWindowsUpdateChannel(t *testing.T) {
 		bodies[lock] = strings.Replace(originalLock, "\"sha256\":", "\"firstLaunchSHA256\":\""+tc.pin+"\",\"runtimeManifestSHA256\":\""+tc.manifest+"\",\"sha256\":", 1)
 		r, err := checkWindowsRelease(context.Background(), "0.2.5", client)
 		if err != nil || !r.installable() || r.FirstLaunchSHA256 != tc.want {
-			t.Fatalf("unexpected local compiler offer: %+v %v", r, err)
+			t.Fatalf("unexpected first-launch fallback pin: %+v %v", r, err)
 		}
 	}
 	bodies[lock] = originalLock
@@ -166,17 +166,114 @@ func TestWindowsUpdateChannel(t *testing.T) {
 	}
 }
 
+func TestUpdateCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	update := &launcherUpdate{cancel: cancel}
+	window := &resourceWindow{update: update}
+	show := window.updateStatus(update)
+	if show("Downloading the update · 4%"); window.status != "Downloading the update · 4%" {
+		t.Fatalf("status = %q", window.status)
+	}
+	if err := window.cancelUpdate(); err != nil || ctx.Err() == nil {
+		t.Fatalf("cancel: %v, context %v", err, ctx.Err())
+	}
+	// What the helper still says does not hide that it was canceled.
+	if show("Downloading the update · 5%"); window.status != "Canceling the update…" {
+		t.Fatalf("status = %q", window.status)
+	}
+	if window.cancelUpdate() == nil {
+		t.Fatal("canceled twice")
+	}
+	window.update = nil
+	if window.cancelUpdate() == nil {
+		t.Fatal("canceled without an update")
+	}
+}
+
+// RecompLauncher updates its own installations, and not a web builder's.
+func TestManagedNote(t *testing.T) {
+	root, exe := windowsInstall(t)
+	if note := managedNote(root, exe); !strings.Contains(note, "Open it directly to update") {
+		t.Errorf("a web builder's player: %q", note)
+	}
+	if note := managedNote(filepath.Dir(exe), exe); note != managedNotice {
+		t.Errorf("RecompLauncher's installation: %q", note)
+	}
+}
+
+// Under RecompLauncher a page that asks anyway gets no release, and cannot start an update.
+func TestManagedLauncherOffersNoUpdate(t *testing.T) {
+	previous := managedInstall
+	t.Cleanup(func() { managedInstall = previous })
+	managedInstall = true
+	menu := directTestLauncher(t)
+	ask := func(method, path, origin string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, menu.homeURL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if origin == "" {
+			origin = "http://" + req.URL.Host
+		}
+		req.Header.Set("Origin", origin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	if status, body := ask("GET", "update", ""); status != 200 || !strings.Contains(body, `"available":false`) {
+		t.Errorf("update: HTTP %d, %s", status, body)
+	}
+	if status, body := ask("GET", "preferences", ""); status != 200 || !strings.Contains(body, `"managed":true`) || !strings.Contains(body, managedNotice) {
+		t.Errorf("preferences: HTTP %d, %s", status, body)
+	}
+	if status, body := ask("POST", "install-update?stop=1", ""); status != 409 || !strings.Contains(body, managedNotice) || menu.update != nil {
+		t.Errorf("install-update: HTTP %d, %s", status, body)
+	}
+	// Without an update there is nothing to cancel, and only the launcher's own page may.
+	if status, _ := ask("POST", "cancel-update", ""); status != 409 {
+		t.Errorf("cancel-update: HTTP %d", status)
+	}
+	if status, _ := ask("POST", "cancel-update", "http://example.com"); status != 403 {
+		t.Errorf("cancel-update from another page: HTTP %d", status)
+	}
+}
+
+func TestHelperError(t *testing.T) {
+	status := errors.New("exit status 1")
+	if err := helperError("No space left.\n", status); err.Error() != "No space left." || !errors.Is(err, status) {
+		t.Errorf("error = %v", err)
+	}
+	if err := helperError("", status); strings.Contains(err.Error(), "exit status") {
+		t.Errorf("error = %v", err)
+	}
+}
+
 // updateChild stands in for the Python that runs update_player.py.
 // UPDATE_CHILD is the player its build makes; "locked" is one that cannot be
 // swapped in.
 func updateChild() {
 	args := os.Args[1:]
-	args = args[slices.Index(args, "-c")+2:]
+	args = args[slices.Index(args, "utf8")+1:]
+	if script, err := os.ReadFile(args[0]); err != nil || string(script) != updateHelper {
+		fmt.Fprintln(os.Stderr, "the helper is not", args[0])
+		os.Exit(1)
+	}
+	args = args[1:]
 	player := os.Getenv("UPDATE_CHILD")
 	switch args[0] {
 	case "build": // ROOT CANDIDATE BUNKER RUNTIME EXECUTABLE ORIGIN
-		if player == "local compiler" && (!slices.Contains(args[7:], "local") || args[5] != fmt.Sprintf("%x", sha256.Sum256([]byte(player)))) {
-			fmt.Fprintln(os.Stderr, "missing compiler choice or its pin")
+		if player == "local compiler" && !slices.Contains(args[7:], "local") {
+			fmt.Println("Downloading runtime")
+			fmt.Fprintln(os.Stderr, "Runtime part unavailable")
+			os.Exit(runtimeUnavailableExit)
+		}
+		if player != "local compiler" && slices.Contains(args[7:], "local") {
+			fmt.Fprintln(os.Stderr, "unexpected compiler fallback")
 			os.Exit(1)
 		}
 		if args[6] != "" {
@@ -229,31 +326,40 @@ func TestWindowsTerminalUpdate(t *testing.T) {
 			t.Errorf("left %q", stages)
 		}
 	}
-	if err := update(release("new player")); err != nil || !reflect.DeepEqual(said, []string{"Compiling the player", "Compiling the player"}) {
+	normal := release("new player")
+	normal.FirstLaunchSHA256 = strings.Repeat("c", 64)
+	if err := update(normal); err != nil || !reflect.DeepEqual(said, []string{"Compiling the player", "Compiling the player"}) {
 		t.Fatalf("update: %v, said %q", err, said)
 	}
 	check("new player")
 	// A swap that fails says why, and the installed player stays.
-	if err := update(release("locked")); err == nil || !strings.Contains(err.Error(), "Access denied") {
+	if err := update(release("locked")); err == nil || err.Error() != "move new in failed (WinError 5): Access denied." {
 		t.Fatalf("a player that cannot be swapped in: %v", err)
 	}
 	check("new player")
 	// A build that is not the published player is not installed.
 	other := release("another build")
+	other.FirstLaunchSHA256 = other.Executable
 	other.Executable = strings.Repeat("b", 64)
 	if err := update(other); err == nil || !strings.Contains(err.Error(), "verification") {
 		t.Fatalf("an unpublished build: %v", err)
 	}
 	check("new player")
 	local := release("local compiler")
-	local.CompileLocally = true
-	if err := update(local); err == nil {
+	local.Executable = strings.Repeat("b", 64)
+	if err := update(local); err == nil || !strings.Contains(err.Error(), "Runtime part unavailable") {
 		t.Fatal("accepted local compilation without a separate installer pin")
 	}
 	check("new player")
-	local.FirstLaunchSHA256, local.Executable = local.Executable, strings.Repeat("b", 64)
-	if err := update(local); err != nil {
-		t.Fatal(err)
+	local.FirstLaunchSHA256 = strings.Repeat("c", 64)
+	if err := update(local); err == nil || !strings.Contains(err.Error(), "verification") {
+		t.Fatalf("accepted an unverified compiler package: %v", err)
+	}
+	check("new player")
+	local.FirstLaunchSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("local compiler")))
+	if err := update(local); err != nil || len(said) != 5 || said[0] != "Downloading runtime" ||
+		!strings.Contains(said[1], "on the next start") || !strings.Contains(said[4], "next start compiles") {
+		t.Fatalf("runtime fallback: %v, said %q", err, said)
 	}
 	check("local compiler")
 }

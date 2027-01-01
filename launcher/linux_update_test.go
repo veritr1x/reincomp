@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const testPlayScript = "#!/usr/bin/env bash\nasset='@ASSET@'\ndigest='@SHA256@'\nversion='@VERSION@'\nexec \"$runtime/launcher\" \"$@\"\n"
@@ -27,6 +29,14 @@ type fakeRelease struct {
 	digest           string
 	lockDigest       string // what the tag's release.lock.json names
 	truncate         bool   // the archive download stops early
+	hide             string // a path the site does not serve
+}
+
+func quickDownloads(t *testing.T) {
+	t.Helper()
+	pause, stall := downloadPause, downloadStall
+	t.Cleanup(func() { downloadPause, downloadStall = pause, stall })
+	downloadPause, downloadStall = time.Millisecond, 300*time.Millisecond
 }
 
 func (f *fakeRelease) serve(t *testing.T) {
@@ -47,6 +57,10 @@ func (f *fakeRelease) serve(t *testing.T) {
 	}
 	answer := func(w http.ResponseWriter, value any) { json.NewEncoder(w).Encode(value) }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.hide != "" && strings.HasSuffix(r.URL.Path, f.hide) {
+			http.NotFound(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/latest":
 			answer(w, map[string]any{"tag_name": "v99.0.0"})
@@ -55,12 +69,12 @@ func (f *fakeRelease) serve(t *testing.T) {
 		case "/tagged/v99.0.0/release.lock.json":
 			answer(w, channel("linuxRuntime", f.lockDigest))
 		case "/download/v99.0.0/" + linuxPrefix + "99.0.0.tar.gz":
-			body := f.archive
-			w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 			if f.truncate {
-				body = body[:len(body)/2]
+				w.Header().Set("Content-Length", fmt.Sprint(len(f.archive)))
+				w.Write(f.archive[:len(f.archive)/2])
+				return
 			}
-			w.Write(body)
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.archive))
 		case "/site/bundles/notices.json":
 			answer(w, map[string]any{"parts": []string{"notices.zip.001", "notices.zip.002"}, "size": len(f.notices),
 				"sha256": fmt.Sprintf("%x", sha256.Sum256(f.notices))})
@@ -168,10 +182,143 @@ func TestLinuxUpdateReplacesTheInstallation(t *testing.T) {
 	}
 }
 
+// A download goes on where the connection dropped, as often as that brings
+// something, and gives up on one that brings nothing.
+func TestDownloadContinues(t *testing.T) {
+	quickDownloads(t)
+	body := make([]byte, 9<<20)
+	for i := range body {
+		body[i] = byte(i >> 12)
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256(body))
+	for _, tc := range []struct {
+		name   string
+		answer func(w http.ResponseWriter, r *http.Request, call int)
+		kept   int    // what an earlier download left
+		size   int64  // what the release pins
+		calls  int    // requests it takes
+		fails  string // what it ends with
+	}{
+		{"all at once", func(w http.ResponseWriter, r *http.Request, call int) {
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}, 0, int64(len(body)), 1, ""},
+		{"a download kept from before", func(w http.ResponseWriter, r *http.Request, call int) {
+			if r.Header.Get("Range") != "bytes=5000000-" {
+				t.Errorf("Range = %q", r.Header.Get("Range"))
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}, 5000000, int64(len(body)), 1, ""},
+		{"a whole download kept from before", nil, len(body), int64(len(body)), 0, ""},
+		{"an unknown length", func(w http.ResponseWriter, r *http.Request, call int) {
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}, len(body), -1, 2, ""},
+		{"a connection that drops more often than it may fail", func(w http.ResponseWriter, r *http.Request, call int) {
+			from := 0
+			fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from)
+			w.Header().Set("Content-Length", fmt.Sprint(len(body)-from))
+			if from > 0 {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, len(body)-1, len(body)))
+				w.WriteHeader(http.StatusPartialContent)
+			}
+			w.Write(body[from:min(len(body), from+3<<19)])
+		}, 0, int64(len(body)), 6, ""},
+		{"a connection that stalls", func(w http.ResponseWriter, r *http.Request, call int) {
+			if call == 1 {
+				w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+				w.Write(body[:2<<20])
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}, 0, int64(len(body)), 2, ""},
+		{"a connection that only stalls", func(w http.ResponseWriter, r *http.Request, call int) { <-r.Context().Done() },
+			0, int64(len(body)), downloadAttempts, "no data for"},
+		{"a file that is not there", func(w http.ResponseWriter, r *http.Request, call int) { http.NotFound(w, r) },
+			0, int64(len(body)), 1, "HTTP 404"},
+		{"a busy site", func(w http.ResponseWriter, r *http.Request, call int) {
+			if call == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+		}, 0, int64(len(body)), 2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { tc.answer(w, r, int(calls.Add(1))) }))
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(path, body[:tc.kept], 0644); err != nil {
+				t.Fatal(err)
+			}
+			var last int64
+			sum, err := download(context.Background(), server.Client(), server.URL, path, tc.size, func(n int64) { last = n })
+			if int(calls.Load()) != tc.calls {
+				t.Errorf("%d requests, not %d", calls.Load(), tc.calls)
+			}
+			if tc.fails != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.fails) {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err != nil || sum != want || last != int64(len(body)) {
+				t.Fatalf("sum %s, reported %d, error %v", sum, last, err)
+			}
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := download(ctx, http.DefaultClient, "http://127.0.0.1:1/", filepath.Join(t.TempDir(), "file"), 5, nil); downloadFailure(err) != context.Canceled {
+		t.Errorf("a canceled download: %v", err)
+	}
+}
+
+// What an update that did not finish has downloaded is not downloaded again.
+func TestLinuxUpdateContinues(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-ins")
+	}
+	quickDownloads(t)
+	root, metadata := updatableInstall(t)
+	release := &fakeRelease{notices: []byte("new notice pack"), hide: "notices.zip.002"}
+	release.archive, release.digest = fakeRuntime(t, metadata, strings.Repeat("a", 64))
+	release.serve(t)
+	found := windowsRelease{Version: "99.0.0", Bunker: "9.9.9", Runtime: release.digest, Executable: release.digest,
+		Asset: linuxPrefix + "99.0.0.tar.gz", Size: int64(len(release.archive))}
+	downloads := linuxDownloadDir(root)
+	write(t, filepath.Join(downloads, strings.Repeat("d", 64)), "an older release", 0644)
+	err := linuxUpdate(context.Background(), root, found, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "aren’t available right now") {
+		t.Fatalf("a missing notice part: %v", err)
+	}
+	if kept, _ := os.ReadDir(downloads); len(kept) != 3 { // the runtime, the first part and an empty second one
+		t.Fatalf("kept %v", kept)
+	}
+	release.hide = linuxPrefix + "99.0.0.tar.gz" // it has to come from what is kept
+	var steps []string
+	if err := linuxUpdate(context.Background(), root, found, func(s string) { steps = append(steps, s) }); err != nil {
+		t.Fatalf("after %q: %v", steps, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "notices.zip")); string(got) != "new notice pack" {
+		t.Errorf("notices.zip = %q", got)
+	}
+	if _, err := os.Stat(downloads); !os.IsNotExist(err) {
+		t.Error("the downloads were left behind")
+	}
+	for _, step := range steps {
+		if strings.HasPrefix(step, "Downloading") && stepProgress.FindStringSubmatch(step) == nil {
+			t.Errorf("no progress in %q", step)
+		}
+	}
+}
+
 func TestLinuxUpdateFailuresKeepTheInstallation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stand-ins")
 	}
+	quickDownloads(t)
 	for name, spoil := range map[string]func(*fakeRelease, *windowsRelease){
 		"a runtime that differs from its digest": func(f *fakeRelease, r *windowsRelease) { f.archive[len(f.archive)-9] ^= 1 },
 		"an interrupted download":                func(f *fakeRelease, r *windowsRelease) { f.truncate = true },

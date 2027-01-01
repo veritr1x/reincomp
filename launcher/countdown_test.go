@@ -36,6 +36,16 @@ func TestCountdown(t *testing.T) {
 	at(205, "Preparing shaders for your graphics card (42%). About 40 seconds left.", "")
 	at(206, "Downloading game files · 43%", "")
 
+	// A download is followed by what has arrived, and not by its percentage.
+	at(300, "Downloading the update · 0% · 0.0 / 500.0 MB", "")
+	at(303, "Downloading the update · 0% · 2.0 / 500.0 MB", "")
+	at(306, "Downloading the update · 0% · 4.0 / 500.0 MB", "About 13 minutes left.")
+	at(350, "Downloading the update · 50% · 250.0 / 500.0 MB", "About 50 seconds left.")
+	at(351, "Downloading the update · 100% · 500.0 / 500.0 MB", "")
+	at(400, "Downloading the update · 0% · 0.0 / 500.0 MB", "")
+	at(410, "Downloading the update · 0% · 0.1 / 500.0 MB", "")
+	at(500, "Downloading the update · 0% · 2.0 / 500.0 MB", "About 7 hours left.")
+
 	if got := new(countdown).with("Starting the game…", start); got != "Starting the game…" {
 		t.Error(got)
 	}

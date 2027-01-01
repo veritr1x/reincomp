@@ -27,13 +27,14 @@ Windows. It runs Lunar Tear, serves the Bunker page and Pod Programs
 during play, and writes its logs (`server.log`, `game.log`, `player.log`,
 `pods.log`) in `.reincomp`.
 
-**Update and restart** in the Bunker page updates the installation in place.
+**Update** in the Bunker page updates the installation in place.
 The launcher downloads the new release's runtime and checks its SHA-256
 against the release's own `release.lock.json`, patches the metadata and the
 master data again from `game.apk` and `original-master.bin.e`, takes
 `Play.sh` and the notices from Bunker's site, and moves everything into place
 only when all of it has passed. The save, the game files and the settings
-stay. A failed or interrupted update leaves the installation as it was. An installation built
+stay. A failed, canceled or interrupted update leaves the installation as it was, and the next
+one continues from what it had downloaded in `.reincomp/update-download`. An installation built
 before `original-master.bin.e` was part of the download cannot update this way. Make a new build
 with the web builder instead.
 

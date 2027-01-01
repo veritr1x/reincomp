@@ -108,12 +108,15 @@ imported save. The previous save is kept in `.bunker-player/data/server.before-i
 
 Started from RecompLauncher, the launcher makes no update check and shows no offer.
 RecompLauncher installs each release, and Options says so in place of the update items.
+A web builder's player that was added to RecompLauncher is not updated by it. Options
+then says to open that player directly to update.
 
 In the portable Windows player, **Options → Check for updates** checks the latest
 published reincomp release. **About** shows the player and bundled Bunker versions.
-**Update and restart** appears when the matching Windows package is published.
-Until then, **Build this release** opens the tagged build instructions.
-During play, select **Update and restart** in **Ctrl+B** and confirm. The launcher
+**Update** appears when the matching Windows package is published. Until then the
+offer says that the release isn't ready to install yet. An installation that can't
+update itself gets **Open the web builder** instead.
+During play, select **Update** in **Ctrl+B** and confirm. The launcher
 closes the game and waits for Lunar Tear to finish saving before installation.
 With **Install updates automatically** enabled, installation waits until the launcher is idle.
 The launcher uses its existing WebView2 runtime to rebuild the release with the original APK and master data already
@@ -121,11 +124,22 @@ in the installation, verifies the executable against reincomp's tagged SHA-256,
 then restarts it in place. Imported resources, saves and settings stay in their
 existing folders. An offline startup can still enter the game.
 
+One progress bar covers the whole download. **Cancel** stops the update before
+anything is replaced. What has arrived is kept in `data/update-download`, so a
+canceled, closed or interrupted update continues from there. It is removed once
+the new version is installed. Notices that did not change are not downloaded again.
+If an update fails, the offer comes back with the reason and **Try again**.
+
+If the site does not serve the prepared runtime, the same **Update** installs the
+release's verified compiler package instead, and the next start compiles the game
+on the PC. A lost connection or a failed verification never leads to the compiler.
+
 Windows updates need write access to the game folder. For a two-file installation,
 keep the `.exe` and `.pak` together. If another program briefly holds either
 file open, the updater retries. If the package is read-only, clear **Read-only**
 in its Properties. If an update fails again, reopen the launcher and check
 `.bunker-player/data/last-update-error.log` before the next successful update.
+`.bunker-player/data/update.log` lists what the last update downloaded and built.
 
 ## The Bunker in the game (Ctrl+B)
 

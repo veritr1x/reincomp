@@ -47,6 +47,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <div class="kv"><span class="label">{{ t('launcher.main.save') }}</span><span id="save"></span>{{ info('launcher.main.save','launcher.main.save_info') }}</div>
 <div class="kv"><span class="label">{{ t('launcher.main.archive') }}</span><span id="archive-index"></span></div>
 <div class="meter" id="meter" role="progressbar" aria-label="{{ t('launcher.main.game_files') }}" aria-valuemin="0" aria-valuemax="100" hidden></div><span id="progress-label" hidden></span>
+<button class="outline" id="cancel-update" hidden>{{ t('common.cancel') }}</button>
 </div></section>
 <div class="column">
 <section class="section">{{ heading('launcher.main.play') }}<div class="panel"><button class="solid" id="deploy" aria-label="{{ t('launcher.main.deploy_hint') }}" disabled>{{ t('launcher.main.deploy') }} &nbsp;▶</button></div></section>
@@ -69,8 +70,8 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <dialog class="update" id="release" aria-labelledby="release-message"><div class="panel"><div class="scroll">
 <h2 id="release-message"></h2>
 <div class="update-line"><span id="installed-version"></span><a id="release-notes" target="_blank" rel="noopener">{{ t('launcher.main.whats_new') }} ›</a></div>
-<div class="update-actions"><button class="solid" id="install-update" hidden disabled>Update and restart</button><a class="solid" id="update-builder" target="_blank" rel="noopener">Build this release</a>
-<button class="outline" id="compile-update" hidden disabled>Compile locally</button>
+<p id="release-detail" hidden></p>
+<div class="update-actions"><button class="solid" id="install-update" hidden disabled>{{ t('launcher.main.update') }}</button><a class="solid" id="update-builder" href="https://veritr1x.github.io/bunker/" target="_blank" rel="noopener">Open the web builder</a>
 <button class="outline" id="later" autofocus>{{ t('launcher.main.later') }}</button><button class="outline" id="skip">{{ t('launcher.main.skip') }}</button></div></div></div></dialog>
 <iframe id="update-worker" title="{{ platform|default('Linux' if linux else 'Windows') }} update" hidden referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
 <dialog id="options" aria-label="{{ t('launcher.main.options') }}"><div class="panel"><div class="scroll">
@@ -113,6 +114,14 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <div class="options-actions">
   <button type="button" class="outline" data-close autofocus>{{ t('common.cancel') }}</button>
   <button type="button" class="solid" id="confirm-exit">{{ t('launcher.menu.exit', default='Exit') }}</button>
+</div>
+</div></dialog>
+<dialog id="update-dialog" aria-labelledby="update-title" aria-describedby="update-message"><div class="panel">
+<h2 id="update-title">Update now?</h2>
+<p id="update-message"></p>
+<div class="options-actions">
+  <button type="button" class="outline" data-close autofocus>{{ t('common.cancel') }}</button>
+  <button type="button" class="solid" id="confirm-update">{{ t('launcher.main.update') }}</button>
 </div>
 </div></dialog>
 {% macro close_button() -%}<button class="outline" data-close>{{ t('common.close') }}</button>{%- endmacro %}
@@ -205,7 +214,7 @@ let overview=el('overview');
 const design=el('new-design');
 const hostButtons=new Map([['files','choose'],['options','more'],['server','server-ports'],['deploy','deploy']]);
 const programs=new Map([['programs','/'],['archive','/bunker/archive']]);
-const updateButtons=new Map([['update-install','install-update'],['update-compile','compile-update'],['update-builder','update-builder'],
+const updateButtons=new Map([['update-install','install-update'],['update-builder','update-builder'],
   ['update-notes','release-notes'],['update-later','later'],['update-skip','skip']]);
 for(const page of ['users','items','story','patcher','missions','decks','costumes','weapons','display','backups'])programs.set(page,'/'+page);
 let filesReady=false,serviceBusy=false,requestingStop=false;
@@ -236,10 +245,20 @@ function syncOverview(target=overview){
 // A Bunker overview that answers ready with updates:true shows the update
 // offer and the install progress itself. Older ones keep the dialog below.
 function overviewUpdates(){return loaded&&!overview.hidden&&overview.dataset.updates==='1'}
-let offer=null, updating=null;
-function offerShown(){return !!offer&&!postponed&&settings?.skipped!==latest}
+// INSTALLING is from the click until the launcher reports the update itself.
+let offer=null, updating=null, installing=false, failure='';
+const failed='Update failed: ', updateLabel=el('install-update').textContent;
+function offerShown(){return !!offer&&!updating&&!installing&&!postponed&&settings?.skipped!==latest}
+// An update that failed is offered again with the reason, and only started again by the player.
+function offerText(){
+  return {title:failure?'The update didn’t finish':offer.title,installed:offer.installed,
+    detail:[failure,failure&&offer.portable?'':offer.note].filter(Boolean).join('\n'),install:failure?'Try again':updateLabel};
+}
 function overviewUpdate(){
-  if(updating)return {...updating,title:updating.title||words['update.installing'],working:true};
+  if(updating||installing){
+    const {cancelable,...now}=updating||{};
+    return {...now,title:now.title||words['update.installing'],working:true,...(cancelable&&{actions:{cancel:el('cancel-update').textContent}})};
+  }
   if(shaders)return {title:el('shader-heading').textContent,progress:shaders.percent,working:true,
     detail:skippingShaders?'Finishing…':(shaders.left+' '+el('shader-info').textContent).trim(),
     actions:skippingShaders?{}:{cancel:el('skip-shaders').textContent}};
@@ -247,16 +266,26 @@ function overviewUpdate(){
   // available keeps the overview's Update icon while Later has put the offer away.
   if(!offer||settings?.skipped===latest)return null;
   if(postponed)return {available:true};
-  return {available:true,title:offer.title,detail:offer.detail,actions:{
-    install:offer.portable?el('install-update').textContent:'',builder:offer.portable?'':el('update-builder').textContent,
-    compile:offer.localCompiler?el('compile-update').textContent:'',
+  const {title,installed,detail,install}=offerText();
+  return {available:true,title,detail:failure?detail:installed+(offer.portable?' · ':'\n')+detail,actions:{
+    install:offer.portable?install:'',builder:offer.builder?el('update-builder').textContent:'',
     notes:el('release-notes').textContent.replace(/\s*›$/,''),later:el('later').textContent,skip:el('skip').textContent}};
 }
 // Show the offer where the player looks: in the overview when it can, else
 // in the original dialog.
 function presentOffer(){
+  if(offer){
+    const {title,installed,detail,install}=offerText();
+    el('release-message').textContent=title;
+    el('installed-version').textContent=installed;
+    el('release-detail').textContent=detail;
+    el('release-detail').hidden=!detail;
+    el('install-update').textContent=install;
+    el('install-update').hidden=!offer.portable;
+    el('update-builder').hidden=!offer.builder;
+  }
   if(!offerShown()||overviewUpdates()){if(release.open)release.close();syncOverview();return}
-  if(!release.open)release.showModal();
+  if(!release.open&&!el('update-dialog').open)release.showModal();
 }
 function cancelPending(){
   if(!pending)return;
@@ -398,7 +427,10 @@ window.addEventListener('message',e=>{
   if(e.source!==overview.contentWindow)return;
   if(!loaded||overview.hidden||document.querySelector('dialog[open]'))return;
   if(name==='dismiss-notice')dismissNotice();
-  else if(name==='update-cancel'){if(shaders)el('skip-shaders').click()}
+  else if(name==='update-cancel'){
+    if(shaders)el('skip-shaders').click();
+    else if(updating?.cancelable)el('cancel-update').click();
+  }
   else if(name==='update-show'){
     // The overview's Update icon: the offer Later put away, back again.
     if(offer&&!updating&&settings?.skipped!==latest){postponed=false;presentOffer()}
@@ -474,7 +506,9 @@ function renderState(s){
   el('auto-deploy').textContent=words[s.autoDeploy?'menu.auto_deploy_on':'menu.auto_deploy_off'];
   el('auto-deploy').disabled=s.busy||s.deployed;
   activeSession=s.services||s.deployed;
-  el('compile-update').disabled=el('install-update').disabled=s.busy||(s.services&&!s.running);
+  el('install-update').disabled=s.busy||(s.services&&!s.running);
+  el('cancel-update').hidden=!s.cancelable;
+  el('cancel-update').disabled=false;
   el('auto-install').hidden=!s.portableUpdate||!!settings?.managed;
   el('deploy').disabled=s.busy||(!inGame&&(!s.ready||s.deployed||checkingStartup));
   const paired=settings?.serverHost?.includes('~');
@@ -484,9 +518,12 @@ function renderState(s){
   }
   const progress=(s.updating||s.busy&&!s.ready)&&s.message.match(/(\d+)%/), message=[s.message,s.left].filter(Boolean).join(' · ');
   el('meter').setAttribute('aria-label',s.updating?words['update.installing']:words['main.game_files']);
-  el('meter').hidden=el('progress-label').hidden=!progress;
-  if(progress){el('meter').style.setProperty('--progress',progress[0]);el('meter').setAttribute('aria-valuenow',progress[1]);el('progress-label').textContent=message}
-  if(progress)return s.updating?'':words['main.keep_open'];
+  el('meter').hidden=!progress;
+  el('progress-label').hidden=!progress&&!s.updating;
+  el('progress-label').textContent=message;
+  if(progress){el('meter').style.setProperty('--progress',progress[0]);el('meter').setAttribute('aria-valuenow',progress[1])}
+  if(s.updating)return '';
+  if(progress)return words['main.keep_open'];
   return message||(s.ready?'':words['main.choose_files_hint']);
 }
 // The overview shows the shaders in its banner, also when it loads during a
@@ -527,18 +564,22 @@ async function readState(){
   const percent=s.message.match(/(\d+)%/),lines=(...text)=>text.filter(Boolean).join('\n');
   const now={title:s.message.replace(/[\s·]*\d+%.*/,''),progress:percent&&Number(percent[1])};
   step=!s.updating&&percent&&(s.busy||starting)?{...now,detail:lines(s.left,s.busy&&words['main.keep_open']),working:true}:null;
-  const transfer=percent&&s.message.endsWith(' MiB')?s.message.slice(percent.index):'';
-  const nextUpdating=s.updating?{...now,detail:lines(transfer,s.left)}:null;
-  if(JSON.stringify(nextUpdating)!==JSON.stringify(updating)){updating=nextUpdating;if(updating)offer=null;syncOverview()}
-  if(s.updating){pendingAuto=false;release.close()}
+  const transfer=percent&&s.message.endsWith(' MB')?s.message.slice(percent.index):'';
+  const nextUpdating=s.updating?{...now,detail:lines(transfer,s.left),cancelable:!!s.cancelable}:null;
+  const nextFailure=!s.updating&&s.message.startsWith(failed)?s.message.slice(failed.length):'';
+  if(s.updating)installing=false;
+  if(nextFailure!==failure||JSON.stringify(nextUpdating)!==JSON.stringify(updating)){
+    updating=nextUpdating;failure=nextFailure;presentOffer();
+  }
+  if(s.updating)pendingAuto=false;
   if(pendingAuto&&!activeSession&&!el('install-update').disabled){
     pendingAuto=false;
-    if(!s.message.startsWith('Update failed:')){release.close();offer=null;act('install-update')}
+    if(!failure)installUpdate();
   }
   showOverview(s);
   renderShaders(s.shaders);
   reportConflict(blocked);
-  detail(el('port-conflict').open||s.shaders?'':stateMessage);
+  detail(el('port-conflict').open||s.shaders||failure&&offer?'':stateMessage);
 }
 // A return or completed command during a read needs one fresh response
 // after it. Never let a slow earlier response overwrite a newer one.
@@ -757,6 +798,7 @@ async function prefs(changes){
   // RecompLauncher installs every release itself: no check, no offer, one line in their place.
   el('updates').hidden=el('check-updates').hidden=!!settings.managed;
   el('managed-updates').hidden=!settings.managed;
+  if(settings.managedNote)el('managed-updates').textContent=settings.managedNote;
 }
 if(design)design.onclick=async()=>{
   design.disabled=true;
@@ -781,23 +823,17 @@ async function checkUpdate(manual,startup=false){
   if(waiting){checkingStartup=true;lastPaint='';el('deploy').disabled=true;syncOverview()}
   try{
     const r=await fetch('update',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error(await r.text());
-    const {version,current,available,portable,localCompiler}=await r.json();
+    const {version,current,available,portable,pending}=await r.json();
     if(!manual&&!settings.updates)return;
     if(!available){
       pendingAuto=false;offer=null;presentOffer();if(manual)notice(words['menu.check_updates'],'re[in]comp '+current+' is up to date.');return;
     }
     latest=version;
-    el('install-update').hidden=!portable;
-    el('compile-update').hidden=!portable||!localCompiler;
-    el('install-update').textContent=localCompiler?'Download runtime':'Update and restart';
-    el('update-builder').hidden=portable;
     if(manual){postponed=false;if(settings.skipped)await prefs({skipped:''})}
-    el('release-message').textContent=words['main.update_available'].replace('__VERSION__',version);
-    el('installed-version').textContent='Installed · '+current;
-    const tag='v'+encodeURIComponent(version);
-    el('release-notes').href='https://github.com/veritr1x/reincomp/releases/tag/'+tag;
-    el('update-builder').href={% if linux %}'https://veritr1x.github.io/bunker/'{% else %}'https://github.com/veritr1x/reincomp/blob/'+tag+'/BUILDING.md#build-the-portable-exe'{% endif %};
-    offer={title:el('release-message').textContent,detail:el('installed-version').textContent,portable,localCompiler};
+    el('release-notes').href='https://github.com/veritr1x/reincomp/releases/tag/v'+encodeURIComponent(version);
+    offer={title:words['main.update_available'].replace('__VERSION__',version),installed:'Installed · '+current,portable,builder:!portable&&!pending,
+      note:portable?'Your save and settings are kept.':pending?'It isn’t ready to install yet. Check for updates again in a few minutes.'
+        :'This installation can’t update itself. Build the new version from your game files in the web builder.'};
     if(postponed||settings.skipped===latest){pendingAuto=false;presentOffer();return}
     presentOffer();
     pendingAuto=portable&&!manual&&settings.autoInstall;
@@ -808,19 +844,26 @@ async function checkUpdate(manual,startup=false){
   }
 }
 el('check-updates').onclick=()=>{closeOptions();checkUpdate(true)};
-function installUpdate(local){
-  if(local&&!offer?.localCompiler)return;
-  if(local&&!confirm('Download the compiler and player files, then restart and compile on this PC? Compilation can take hours. Reopen the EXE to resume.'))return;
-  pendingAuto=false;
-  if(activeSession&&!confirm(inGame?'Close the game, stop Lunar Tear, and install the update?':'Stop Lunar Tear and install the update?'))return;
-  release.close();offer=null;syncOverview();
-  const params=new URLSearchParams();
-  if(activeSession)params.set('stop','1');
-  if(local)params.set('runtime','local');
-  act('install-update','install-update'+(params.size?'?'+params:''));
+async function installUpdate(){
+  pendingAuto=postponed=false;
+  installing=true;presentOffer();
+  await act('install-update',activeSession?'install-update?stop=1':'install-update');
+  installing=false;presentOffer();
 }
-el('install-update').onclick=()=>installUpdate(false);
-el('compile-update').onclick=()=>installUpdate(true);
+el('install-update').onclick=()=>{
+  pendingAuto=false;
+  if(!activeSession){installUpdate();return}
+  el('update-message').textContent=exitScope==='game'
+    ?'This closes the game, stops Lunar Tear and installs the update. Unsaved progress may be lost.'
+    :'This stops Lunar Tear and installs the update.';
+  release.close();
+  el('update-dialog').showModal();
+};
+// Unless the update was confirmed, the offer is back.
+el('update-dialog').addEventListener('close',presentOffer);
+el('confirm-update').onclick=()=>{el('update-dialog').close();installUpdate()};
+// The offer stays at hand behind the overview's Update icon and Check for updates.
+el('cancel-update').onclick=()=>{postponed=true;act('cancel-update')};
 el('auto-install').onclick=async()=>{try{await prefs({autoInstall:!settings.autoInstall})}catch(error){detail(error.message)}};
 el('later').onclick=()=>{pendingAuto=false;postponed=true;presentOffer();update()};
 release.addEventListener('cancel',()=>{pendingAuto=false;postponed=true});

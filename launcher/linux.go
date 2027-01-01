@@ -194,9 +194,9 @@ func linuxTerminalUpdate(root string, update *launcherUpdate) error {
 	if update.serverDone != nil {
 		<-update.serverDone
 	}
-	err := linuxUpdate(context.Background(), root, update.release, func(s string) { fmt.Println(s) })
+	err := linuxUpdate(context.Background(), root, update.release, terminalProgress())
 	if err != nil {
-		return fmt.Errorf("Update failed: %w", err)
+		return fmt.Errorf(updateFailed+"%w", err)
 	}
 	linuxRestart.Store(true)
 	return nil
@@ -225,7 +225,7 @@ func runLinux(root string, options linuxOptions) error {
 		linuxRestart.Store(true)
 		return nil
 	} else if err != errNoUpdate {
-		return fmt.Errorf("Update failed: %w", err)
+		return fmt.Errorf(updateFailed+"%w", err)
 	}
 	for _, f := range []string{l.server, l.python} {
 		if !regularFile(f) {

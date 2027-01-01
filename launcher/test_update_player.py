@@ -1,6 +1,7 @@
 """Regression tests for building a portable update in the launcher or a standalone browser."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -346,6 +347,103 @@ class LauncherWebViewTest(unittest.TestCase):
                 cancel.set()
 
 
+class DownloadTest(unittest.TestCase):
+    """What the proxy does with the release's large files."""
+
+    def setUp(self):
+        from update_player import DownloadUnavailable
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root, self.pages, self.fetched, self.said = Path(folder.name), queue.Queue(), [], []
+        self.parts = {"windows/player.part001": b"player", "windows/runtime/runtime.part001": b"runtime"}
+        self.pack = b"notices"
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        kit = json.dumps(dict(bunkerVersion="1.2.3", preparedRuntimeFormat=1, files={"player.part001": sha(b"player")})).encode()
+        manifest = json.dumps(dict(sourceExeSHA256="a" * 64, kitSHA256=sha(kit), parts=[dict(size=7, sha256=sha(b"runtime"))])).encode()
+        self.digest = sha(manifest)
+        self.files = {"windows/runtime/runtime.json": manifest, "windows/kit.json": kit, "bundles/notices.zip.001": self.pack,
+                      "bundles/notices.json": json.dumps(dict(parts=["notices.zip.001"], size=len(self.pack), sha256=sha(self.pack))).encode(),
+                      **self.parts}
+        self.fails = {}
+
+        def fetch(base, name, limit, digest=None, progress=None, partial=None):
+            self.fetched.append(name)
+            if name in self.fails:
+                raise DownloadUnavailable("no " + name, self.fails[name])
+            if progress:
+                progress(len(self.files[name]), len(self.files[name]), True)
+            if partial:
+                partial.write_bytes(self.files[name])
+            return self.files[name]
+
+        def show(line, **kwargs):
+            self.said.append(line)
+            if line.startswith("UPDATE_PAGE "):
+                self.pages.put(line.removeprefix("UPDATE_PAGE "))
+
+        for change in (patch("update_player.fetch", fetch), patch("builtins.print", show),
+                       patch("update_player.remote_size", lambda base, name: len(self.files[name]))):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def run_update(self, *names):
+        """What the worker page reads, and how the update ends after that."""
+        cancel, got = Event(), {}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            build = pool.submit(rebuild, self.root, self.root / "player.exe", "1.2.3", self.digest, cancel=cancel,
+                                launcher_origin="http://127.0.0.1:43210")
+            try:
+                page = self.pages.get(timeout=5)
+                for name in names:
+                    try:
+                        got[name] = urllib.request.urlopen(page + name, timeout=5).read()
+                    except (OSError, ValueError, http.client.HTTPException):
+                        got[name] = None
+            finally:
+                if None not in got.values():
+                    cancel.set()
+            return got, build.exception(timeout=5)
+
+    def test_an_update_continues_with_what_an_earlier_one_downloaded(self):
+        names = [*self.parts, "bundles/notices.zip.001"]
+        got, _ = self.run_update(*names)
+        self.assertEqual(got, {name: self.files[name] for name in names})
+        self.assertIn("Building the new version…", self.said)
+        percents = [line for line in self.said if line.startswith("Downloading the update · ")]
+        self.assertTrue(percents and all(line.endswith(" MB") for line in percents), self.said)
+        (self.root / "data/update-download/older").write_bytes(b"another release")
+        self.fetched.clear()
+        got, _ = self.run_update(*names)
+        self.assertEqual(got, {name: self.files[name] for name in names})
+        self.assertEqual(sorted(self.fetched), ["bundles/notices.json", "windows/kit.json", "windows/runtime/runtime.json"])
+        self.assertIn("Checking the download…", self.said)
+        self.assertFalse((self.root / "data/update-download/older").exists())
+
+    def test_installed_notices_are_used_again(self):
+        (self.root / "game").mkdir()
+        (self.root / "game/notices.zip").write_bytes(self.pack)
+        got, _ = self.run_update("bundles/notices.json", "bundles/notices.zip")
+        self.assertEqual(json.loads(got["bundles/notices.json"])["parts"], ["notices.zip"])
+        self.assertEqual(got["bundles/notices.zip"], self.pack)
+        self.assertNotIn("bundles/notices.zip.001", self.fetched)
+
+    def test_only_a_runtime_the_site_lacks_leads_to_the_compiler(self):
+        from update_player import DownloadUnavailable, RuntimeUnavailable
+        runtime, player = "windows/runtime/runtime.part001", "windows/player.part001"
+        for name, status, expected in ((runtime, 404, RuntimeUnavailable), (runtime, None, DownloadUnavailable),
+                                       (player, 404, DownloadUnavailable)):
+            with self.subTest(name=name, status=status):
+                self.fails = {name: status}
+                _, error = self.run_update(name)
+                self.assertIs(type(error), expected)
+
+    def test_says_how_much_space_is_missing(self):
+        from shutil import disk_usage
+        with patch("update_player.shutil.disk_usage", lambda path: disk_usage(path)._replace(free=5)):
+            with self.assertRaisesRegex(RuntimeError, "GB of free space on .*Free some space and try again"):
+                rebuild(self.root, self.root / "player.exe", "1.2.3", self.digest, launcher_origin="http://127.0.0.1:43210")
+
+
 @unittest.skipUnless(sys.platform == "win32", "requires Windows job objects")
 class BrowserJobTest(unittest.TestCase):
     def test_edge_handoff_and_cleanup(self):
@@ -401,7 +499,21 @@ class FetchTest(unittest.TestCase):
 
             def do_GET(self):
                 kind = plan[min(len(served), len(plan) - 1)]
-                served.append(kind)
+                asked = self.headers.get("Range")
+                served.append(kind if asked is None else (kind, asked))
+                if isinstance(kind, int):
+                    self.send_error(kind)
+                    return
+                if asked and kind.startswith("range"):
+                    start = int(asked.removeprefix("bytes=").removesuffix("-"))
+                    rest = FetchTest.body[start:]
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{len(FetchTest.body) - 1}/{len(FetchTest.body)}")
+                    self.send_header("Content-Length", str(len(rest)))
+                    self.end_headers()
+                    self.wfile.write({"range-cut": rest[:5000], "range-stop": b""}.get(kind, rest))
+                    self.close_connection = True
+                    return
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(FetchTest.body)))
                 self.end_headers()
@@ -430,7 +542,43 @@ class FetchTest(unittest.TestCase):
     def test_retries_a_cut_off_download(self):
         data, served = self.fetch(["cut", "cut", "ok"])
         self.assertEqual(data, self.body)
-        self.assertEqual(served, ["cut", "cut", "ok"])
+        self.assertEqual(served, ["cut", ("cut", "bytes=1000-"), ("ok", "bytes=1000-")])
+
+    def test_continues_where_the_connection_dropped(self):
+        data, served = self.fetch(["cut", "range-cut", "range"])
+        self.assertEqual(data, self.body)
+        self.assertEqual(served, ["cut", ("range-cut", "bytes=1000-"), ("range", "bytes=6000-")])
+
+    def test_a_later_update_continues_a_kept_download(self):
+        from update_player import DownloadUnavailable, explain, fetch
+        digest = hashlib.sha256(self.body).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp, patch("update_player.time.sleep"):
+            partial = Path(tmp) / "kept.part"
+            base, _ = self.serve(["cut", "range-cut", "range-stop"])
+            with self.assertRaises(DownloadUnavailable) as dropped:
+                fetch(base, "part", 1024**2, digest, partial=partial)
+            self.assertIn("continues where it stopped", explain(dropped.exception))
+            self.assertEqual(partial.read_bytes(), self.body[:6000])
+            base, served = self.serve(["range"])
+            self.assertEqual(fetch(base, "part", 1024**2, digest, partial=partial), self.body)
+            self.assertEqual(served, [("range", "bytes=6000-")])
+            # A whole file is not asked for again, and a damaged one is replaced.
+            base, served = self.serve(["ok"])
+            self.assertEqual(fetch(base, "part", 1024**2, digest, partial=partial), self.body)
+            self.assertEqual(served, [])
+            partial.write_bytes(b"damaged")
+            base, served = self.serve(["range", "ok"])
+            self.assertEqual(fetch(base, "part", 1024**2, digest, partial=partial), self.body)
+            self.assertEqual(served, [("range", "bytes=7-"), "ok"])
+
+    def test_a_missing_file_is_not_asked_for_again(self):
+        from update_player import DownloadUnavailable, explain
+        with self.assertRaises(DownloadUnavailable) as missing:
+            self.fetch([404])
+        self.assertEqual(missing.exception.status, 404)
+        self.assertIn("aren’t available right now (HTTP 404)", explain(missing.exception))
+        data, served = self.fetch([503, "ok"])
+        self.assertEqual((data, served), (self.body, [503, "ok"]))
 
     def test_progress_only_confirms_a_verified_response(self):
         from update_player import fetch
@@ -440,7 +588,7 @@ class FetchTest(unittest.TestCase):
             data = fetch(base, "part", len(self.body), hashlib.sha256(self.body).hexdigest(),
                          lambda *event: events.append(event))
         self.assertEqual(data, self.body)
-        self.assertEqual(served, ["cut", "corrupt", "ok"])
+        self.assertEqual(served, ["cut", ("corrupt", "bytes=1000-"), "ok"])
         self.assertIn((1000, len(data), False), events)
         self.assertEqual(sum(verified for _, _, verified in events), 1)
         self.assertEqual(events[-1], (len(data), len(data), True))

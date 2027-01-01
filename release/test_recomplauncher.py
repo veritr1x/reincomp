@@ -1,5 +1,5 @@
 """Easy Setup regression tests for both editions and their shared installation, without game files."""
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from fnmatch import fnmatchcase
 import io
 import json
@@ -177,6 +177,54 @@ class EasySetup(unittest.TestCase):
             self.assertEqual((root / "ready-jp").read_text(), "existing installation")
 
 
+    def test_a_check_keeps_one_number_and_an_update_keeps_the_resources(self):
+        """RecompLauncher takes two different numbers between 0 and 1 for a build and opens its window."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, setup = Path(tmp), Path(tmp, "setup")
+            files = [Path(root, name) for name in ("game.apk", "master.bin.e", "dump.7z")]
+            recipe = package.setup_recipe("windows", "global", dict(PROFILES["global"], metadata=dict(path="m", edits=[], patchedSHA256="")))
+            assets = root / "data/assets/assets"
+            for path in (*files, assets / "release" / prepare.MASTER, root / "game/WindowsPlayer_Data/globalgamemanagers",
+                         assets / "revisions/0/list.bin", assets / "revisions/0/info.json"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"")
+            for name in ("assetbundle", "resources"):
+                (assets / "revisions/0" / name).mkdir()
+            setup.mkdir()
+            (setup / "recipe.json").write_text(json.dumps(recipe))
+            info = files[2].stat()
+            ready = dict(version=recipe["version"], dump=[str(files[2]), info.st_size, info.st_mtime_ns])
+            hashes = [PROFILES["global"][kind + "SHA256"] for kind in ("apk", "master")]
+
+            def run(receipt):
+                (root / "ready").write_text(json.dumps(receipt))
+                shown, commands = io.StringIO(), []
+
+                @contextmanager
+                def popen(command, **options):
+                    commands.append(command)
+                    yield SimpleNamespace(stdout=['{"done":1,"total":2}'], wait=lambda: 0)
+
+                with (patch.object(prepare, "SETUP", setup), patch.object(prepare, "INSTALL", root), patch.object(prepare, "DATA", root),
+                      patch.object(prepare, "WINDOWS", True), patch.object(prepare, "digest", side_effect=hashes),
+                      patch.object(prepare, "complete_apk", lambda apk, *_: apk), patch.object(prepare, "ZipFile"),
+                      patch.object(prepare, "bytearray", lambda _: b"", create=True), patch.object(prepare, "prepare_windows"),
+                      patch.object(prepare.hashlib, "sha256", lambda _: SimpleNamespace(hexdigest=lambda: "")),
+                      patch.object(prepare.subprocess, "run"), patch.object(prepare.subprocess, "Popen", popen), redirect_stdout(shown)):
+                    prepare.prepare_own(*files)
+                lines = [line.split(" ", 2)[1:] for line in shown.getvalue().splitlines()]
+                return [float(number) for number, _ in lines], [text for _, text in lines], commands
+
+            numbers, _, commands = run(ready)
+            self.assertEqual((sorted(set(numbers)), commands), ([0.01, 1], []))
+            # A new release prepares the game again without the dump.
+            numbers, texts, commands = run(dict(ready, version="0.0.1"))
+            self.assertEqual(numbers, sorted(numbers))
+            self.assertGreater(len(set(numbers)), 3)
+            self.assertIn("Updating the master data", texts)
+            self.assertNotIn("-dump", commands[0])
+
+
 def filled(arguments, files):
     """RecompLauncher's own rule: an argument naming a file that was not chosen is left out."""
     result = []
@@ -237,8 +285,9 @@ class BothEditions(unittest.TestCase):
         other = lambda command: calls.append(("other", *command)) or unittest.mock.Mock(returncode=0)
         with (patch.object(prepare, "SETUP", root / "setup"), patch.object(prepare, "INSTALL", root),
               patch.object(prepare, "prepare_own", own), patch.object(prepare.subprocess, "run", other),
-              patch.object(prepare, "WINDOWS", True), redirect_stdout(io.StringIO())):
+              patch.object(prepare, "WINDOWS", True), redirect_stdout(io.StringIO()) as shown):
             prepare.prepare_editions(files)
+        self.shown = shown.getvalue()
         return calls
 
     def test_the_other_edition_is_completed_and_sets_itself_up(self):
@@ -264,9 +313,10 @@ class BothEditions(unittest.TestCase):
             self.assertEqual((jp / "game/shared.dll").read_text(), "both")
             self.assertEqual((jp / "setup/prepare.py").read_text(), "script")
             self.assertEqual((jp / "game/GuestRuntime.dll").read_text(), "japanese")
-            # A second run leaves the copies alone.
+            # A second run leaves the copies alone and reports no build.
             (jp / "setup/prepare.py").chmod(0o444)
             self.run_setup(root, {"apk-jp": apk, "master-jp": master, "resources": dump})
+            self.assertEqual(self.shown, "")
 
             for files in ({"resources": dump}, {"apk-jp": apk, "master-jp": master}, {"apk-jp": apk, "resources": dump}):
                 with self.assertRaises(ValueError):

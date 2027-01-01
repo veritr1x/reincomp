@@ -228,7 +228,9 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 			showLauncher = true
 		} else if regularFile(filepath.Join(root, "game", "resource-window.exe")) {
 			offer = startupOffer(prefs, latestWindowsRelease)
-			showLauncher = offer.Version != ""
+			// A release whose build is still being published does not hold up the game.
+			exe, _ := os.Executable()
+			showLauncher = offer.Version != "" && (offer.installable() || !canUpdatePortable(root, exe))
 		}
 	}
 	if !readyFiles || desktop && (showLauncher || regularFile(filepath.Join(data, "manual-deploy"))) {
