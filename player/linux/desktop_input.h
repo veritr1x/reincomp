@@ -46,6 +46,7 @@ class LinuxDesktopInput {
     bool remoteProfile=false;
     bool padBack=false,lastBack=false,walkTurn=false;
     int ring[3]{-1,-1,0};
+    double pointerAway=0;
     free_cam_controls::Controls camera;
     const bool trace=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
     const bool automated=std::getenv("REINCOMP_AUTOMATION")!=nullptr;  // test only: automation_pointer.h
@@ -95,7 +96,7 @@ class LinuxDesktopInput {
         }
     }
     // The controller's ring over the game, drawn by the window: Unity pixels from the top left.
-    void showRing(const play_controller::Output &out) {
+    void showRing(const play_controller::Output &out,double now) {
         // The GTK helper owns both the X11 pointer and the pane's own ring.
         // Send a revision, never a file path or an image over the view socket.
         if (view && (cursorRevision!=play.settingsRevision || screenSent==120)) {
@@ -104,6 +105,8 @@ class LinuxDesktopInput {
             if (view->send("cursor "+std::to_string(play.settingsRevision)+(remoteProfile ? " remote " : " local ")+mode+(t.enabled ? "" : " disabled")))
                 cursorRevision=play.settingsRevision;
         }
+        // The window hides the system's pointer, and shows it again by itself when the mouse is used.
+        if (view && out.pointerAside && now-pointerAway>=.1 && view->send("pointer away")) pointerAway=now;
         const int next[3]{out.ringX,out.ringY,out.ringAlpha};
         if (!view || (next[2]==0 && ring[2]==0) || (next[0]==ring[0] && next[1]==ring[1] && next[2]==ring[2])) return;
         if (view->send("ring "+std::to_string(next[0])+" "+std::to_string(next[1])+" "+std::to_string(next[2])))
@@ -297,7 +300,7 @@ class LinuxDesktopInput {
         }();
         const auto out=play.frame(f,pad);
         lastBack=padBack; padBack=out.back;
-        showRing(out);
+        showRing(out,now);
 
         const int padId=fingerFor(padPointer,{&pointer,&movement,&pinch.first,&pinch.second});
         padPointer.sample(padId,false,out.tap,false,out.cancelTap || physical,out.at,out.at,dt);

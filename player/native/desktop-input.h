@@ -2,6 +2,7 @@
 #include "../../host/mod_story_input.h"
 #include "control_latch.h"
 #include "pad-native.h"
+#include "pointer-aside.h"
 namespace desktop_input {
 // The native focus and movement rules every player shares, and the game side's half of them.
 static pad_native::Router padNative;
@@ -760,6 +761,25 @@ static void advance(){
             padConnected=true;
             pad.sThumbLX=SHORT(sx*32767);pad.sThumbLY=SHORT(sy*32767);
             scriptWalk=sw!=0;
+        }
+    }
+    {
+        static PointerAside pointerAside{};
+        static Point lastMouse{-1,-1};
+        static ULONGLONG told=0;
+        unsigned held=0;
+        if(padConnected && focused){
+            const auto stick=[](SHORT x,SHORT y,int rest){const auto p=thumb(x,y,int(rest*tuning.dead));return p.x || p.y;};
+            held=pad.wButtons|(pad.bLeftTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD)<<16|(pad.bRightTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD)<<17|
+                 stick(pad.sThumbLX,pad.sThumbLY,XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)<<18|stick(pad.sThumbRX,pad.sThumbRY,XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE)<<19|
+                 (tuning.touchpad && (swipe.x || swipe.y || touchpadClick))<<20;
+        }
+        const bool mouse=pos.x!=lastMouse.x || pos.y!=lastMouse.y || mouseHeld(0) || mouseHeld(1) || mouseHeld(2);
+        lastMouse=pos;
+        // Again while it is held: a page under the pointer can have put its own back.
+        if(const auto now=GetTickCount64();pointer_aside(&pointerAside,held,mouse) && held && now-told>=100){
+            told=now;
+            PostMessageW(window,bunker::web_controller::ControllerUsed,0,0);
         }
     }
     const bool backgroundPad=backgroundInput && padConnected;

@@ -35,7 +35,8 @@ class BunkerWindow(unittest.TestCase):
         read, before = Path.read_bytes, bundle_webkit.source_digest()
         with mock.patch.object(Path, "read_bytes", lambda p: read(p).replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")):
             self.assertEqual(bundle_webkit.source_digest(), before)
-        for name in ("game.c", "pad.h", "pad_devices.h", "view.c", "main.c", "stub.c", "build.sh", "desktop-cursor.h", "bundle_webkit.py"):
+        for name in ("game.c", "pad.h", "pad_devices.h", "view.c", "main.c", "stub.c", "build.sh", "desktop-cursor.h", "pointer-aside.h",
+                     "bundle_webkit.py"):
             with self.subTest(name), mock.patch.object(Path, "read_bytes", lambda p: read(p) + (b"\n" if p.name == name else b"")):
                 self.assertNotEqual(bundle_webkit.source_digest(), before)
 

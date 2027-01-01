@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace mouse_cursor {
 // Average covered source pixels in premultiplied space. Transparent padding
@@ -103,6 +104,28 @@ public:
             next=now+500;
         }
         return owned ? owned : LoadCursor(nullptr,IDC_ARROW);
+    }
+};
+
+// Out of sight from the controller's use (pointer-aside.h) to the mouse's next move, click or notch.
+class Rest {
+    LPARAM seen=-1;
+public:
+    bool away=false;
+    void begin() {
+        away=true;
+        hide();
+    }
+    // Unity puts its own arrow back, and a window that changes under a still pointer is told of a move.
+    void hide() const { if (away && GetCursor()) SetCursor(nullptr); }
+    // Every message of the window. True when the mouse was used and the pointer is to be shown again.
+    bool ends(UINT message,LPARAM position) {
+        if (message<WM_MOUSEFIRST || message>WM_MOUSELAST) return false;
+        if (message==WM_MOUSEMOVE) {
+            if (position==seen) return false;
+            seen=position;
+        }
+        return std::exchange(away,false);
     }
 };
 }

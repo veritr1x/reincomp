@@ -147,4 +147,36 @@ inline constexpr wchar_t bunkerNavigation[] = LR"js(
   }
 })();
 )js";
+
+// The pointer is out of sight while the controller is used, until the mouse moves, clicks or scrolls. A script of its
+// own, for the players' revisions of the view (bunker_view.cpp).
+inline constexpr wchar_t bunkerPointer[] = LR"js(
+(() => {
+  const framed = window !== top;
+  if (framed && (parent !== top || location.href !== 'about:srcdoc')) return;
+  const AWAY = 'reincomp-pointer-away';
+  let style;
+  function rest(away) {
+    if (away && !style) {
+      style = new CSSStyleSheet();
+      style.replaceSync('[data-reincomp-pad], [data-reincomp-pad] * { cursor: none !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
+    }
+    document.documentElement?.toggleAttribute('data-reincomp-pad', away);
+  }
+  function command(data) {
+    if (data !== AWAY && !(typeof data === 'string' && data.startsWith('pad-') && data !== 'pad-pointer')) return;
+    rest(true);
+    if (!framed) document.querySelector('iframe#overview')?.contentWindow?.postMessage(AWAY, '*');
+  }
+  for (const type of ['pointerdown', 'pointermove', 'wheel']) {
+    // A page that scrolls under a still pointer reports a move of nothing. The controller's ring is a finger.
+    addEventListener(type, e => {
+      if (e.isTrusted && (type === 'wheel' || e.pointerType === 'mouse' && (type === 'pointerdown' || e.movementX || e.movementY))) rest(false);
+    }, {capture:true, passive:true});
+  }
+  if (framed) addEventListener('message', e => { if (e.source === parent && e.data === AWAY) rest(true); });
+  else window.chrome?.webview?.addEventListener('message', e => command(e.data));
+})();
+)js";
 } // namespace bunker::windows

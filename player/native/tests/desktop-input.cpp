@@ -76,8 +76,13 @@ static bool display(HWND window,POINT client,BYTE opacity){
     return opacity!=0;
 }
 }
-static int launcherToggles=0;
+static int launcherToggles=0, controllerUses=0;
 static BOOL postInputMessage(HWND window,UINT message,WPARAM w,LPARAM l){
+    if(message==bunker::web_controller::ControllerUsed){
+        assert(window==HWND(1) && !w && !l);
+        ++controllerUses;
+        return TRUE;
+    }
     assert(window==HWND(1) && message==bunker::web_controller::ToggleLauncher && !w && !l);
     ++launcherToggles;
     return TRUE;
@@ -1011,6 +1016,24 @@ int main(){
     keys['d']=true;next();assert(movement.held && !padPointer.held);
     keys.fill(false);sonyConnected=false;
     next();assert(launcherToggles==before);
-    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages, resize, triggers, A and Enter, B and Escape with the pop-up, lists, Ctrl and wheel pinch.");
+
+    // The window is told that the controller is used, and not while the mouse is or another window has the keyboard.
+    tuning=desktop_pad::settings(defaults,"");
+    connected=true;pad={};next();
+    controllerUses=0;clockMs+=1000;next();assert(!controllerUses);
+    pad.wButtons=XINPUT_GAMEPAD_DPAD_DOWN;
+    next();assert(controllerUses==1);next();assert(controllerUses==1);
+    clockMs+=100;next();assert(controllerUses==2);
+    x+=3;clockMs+=100;next();assert(controllerUses==2);
+    clockMs+=100;next();assert(controllerUses==2);
+    pad={};clockMs+=100;next();assert(controllerUses==2);
+    pad.sThumbLX=3000;clockMs+=100;next();assert(controllerUses==2);
+    pad.sThumbLX=30000;clockMs+=100;next();assert(controllerUses==3);
+    pad={};clockMs+=100;next();assert(controllerUses==3);
+    pad.bLeftTrigger=255;clockMs+=100;next();assert(controllerUses==4);
+    pad={};focus=false;next();
+    pad.wButtons=XINPUT_GAMEPAD_A;clockMs+=100;next();assert(controllerUses==4);
+    pad={};focus=true;next();connected=false;next();
+    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages, resize, triggers, A and Enter, B and Escape with the pop-up, lists, Ctrl and wheel pinch, the pointer put away.");
     return 0;
 }

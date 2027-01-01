@@ -12,6 +12,7 @@
 #include "json.h"
 #include "pad_devices.h"
 #include "../../native/desktop-cursor.h"
+#include "../../native/pointer-aside.h"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -570,16 +571,97 @@ static void toggle(void) {
 
 // --- following the game's window ---
 
+// While the controller is used the system's pointer is out of sight, over the
+// game and over its pages, until the mouse moves or clicks.
+static struct {
+    gboolean away;
+    guint watch;
+    int x, y;                  // where the pointer was left
+    GdkCursor *blank, *arrow;  // both from the first time on
+} rest;
+
 // Only change the Unity client. The WebKit children retain their own text
 // and link pointers. Unity may restore its arrow on focus changes.
 static void apply_pointer(void) {
     if (!g.window) return;
     GdkDisplay *display = gdk_display_get_default();
     gdk_x11_display_error_trap_push(display);
-    if (g.cursor) XDefineCursor(g.x, g.window, gdk_x11_cursor_get_xcursor(g.cursor));
+    GdkCursor *cursor = rest.away ? rest.blank : g.cursor ? g.cursor : rest.arrow;
+    if (cursor) XDefineCursor(g.x, g.window, gdk_x11_cursor_get_xcursor(cursor));
     else XUndefineCursor(g.x, g.window);
     gdk_x11_display_error_trap_pop_ignored(display);
     XFlush(g.x);
+}
+
+// A page chooses its pointer as the controller's ring passes its links. It gets that one back afterwards.
+static void page_pointer(GObject *window, GParamSpec *spec, gpointer unused) {
+    GdkCursor *cursor = gdk_window_get_cursor(GDK_WINDOW(window));
+    if (!rest.away || cursor == rest.blank) return;
+    g_object_set_data_full(window, "page-pointer", cursor ? g_object_ref(cursor) : NULL, g_object_unref);
+    gdk_window_set_cursor(GDK_WINDOW(window), rest.blank);
+}
+
+static void rest_view(View *view) {
+    GdkWindow *window = view ? gtk_widget_get_window(view->widget) : NULL;
+    if (!window) return;
+    if (!g_object_get_data(G_OBJECT(window), "rests")) {
+        g_object_set_data(G_OBJECT(window), "rests", &rest);
+        g_signal_connect(window, "notify::cursor", G_CALLBACK(page_pointer), NULL);
+    }
+    if (rest.away) page_pointer(G_OBJECT(window), NULL, NULL);
+    else if (gdk_window_get_cursor(window) == rest.blank)
+        gdk_window_set_cursor(window, g_object_get_data(G_OBJECT(window), "page-pointer"));
+}
+
+static void rest_pointers(void) {
+    apply_pointer();
+    rest_view(g.pane);
+    GHashTableIter pages;
+    gpointer page;
+    g_hash_table_iter_init(&pages, g.pages);
+    while (g_hash_table_iter_next(&pages, NULL, &page)) rest_view(((Page *)page)->view);
+}
+
+static gboolean mouse_used(int *x, int *y) {
+    Window root, child;
+    int wx, wy;
+    unsigned buttons = 0;
+    const int px = *x, py = *y;
+    if (!XQueryPointer(g.x, g.root, &root, &child, x, y, &wx, &wy, &buttons)) return FALSE;
+    return *x != px || *y != py || (buttons & (Button1Mask | Button2Mask | Button3Mask));
+}
+
+static void pointer_back(void) {
+    if (!rest.away) return;
+    rest.away = FALSE;
+    if (rest.watch) g_source_remove(rest.watch);
+    rest.watch = 0;
+    rest_pointers();
+}
+
+static gboolean rest_tick(gpointer unused) {
+    if (mouse_used(&rest.x, &rest.y)) {
+        rest.watch = 0;
+        pointer_back();
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+// Told again while the controller is used: a page may have opened since, and Unity may have its arrow back.
+static void pointer_away(void) {
+    if (!g.window) return;
+    if (!rest.blank) {
+        GdkDisplay *display = gdk_display_get_default();
+        rest.blank = gdk_cursor_new_for_display(display, GDK_BLANK_CURSOR);
+        rest.arrow = gdk_cursor_new_from_name(display, "default");
+    }
+    if (!rest.away) {
+        rest.away = TRUE;
+        mouse_used(&rest.x, &rest.y);
+        rest.watch = g_timeout_add(30, rest_tick, NULL);
+    }
+    rest_pointers();
 }
 
 static void cursor_settings(unsigned revision, gboolean remote, gboolean hidden, gboolean always) {
@@ -619,6 +701,7 @@ static void cursor_settings(unsigned revision, gboolean remote, gboolean hidden,
 static gboolean find_tick(gpointer unused);
 static void detach(void) {
     if (!g.window) return;
+    pointer_back();
     g.window = None;
     g.viewable = FALSE;
     if (g.pane && g.pane->visible) view_show(g.pane, FALSE);
@@ -652,7 +735,7 @@ static GdkFilterReturn x_event(GdkXEvent *native, GdkEvent *event, gpointer unus
 // window nothing, so the window is also looked at now and then.
 static gboolean track_tick(gpointer unused) {
     if (g.window) follow();
-    if (g.cursor) apply_pointer();
+    if (g.cursor || rest.away) apply_pointer();
     if (g.window) return G_SOURCE_CONTINUE;
     g.tracker = 0;
     return G_SOURCE_REMOVE;
@@ -706,6 +789,7 @@ void game_player(unsigned long pid) {
         g.cursor_loaded = g.hide_ring = g.keep_ring = FALSE;
     }
     g.pid = (pid_t)pid;
+    pointer_back();
     g.window = None;
     g.viewable = FALSE;
     if (g.pane && g.pane->visible) view_show(g.pane, FALSE);
@@ -858,6 +942,8 @@ static struct {
     guint timer;
     gint64 last;
     gboolean disabled;
+    PointerAside aside;
+    int mouse_x, mouse_y;
     gboolean scrolling, aiming;  // for the log: a scroll or cursor run under way
 } pads;
 
@@ -927,6 +1013,11 @@ static gboolean pads_tick(gpointer unused) {
     if (aiming && !pads.aiming)
         pad_note(&pads.pool, "js%d moves the cursor: right stick %d,%d", pads.pool.active,
                  raw->axis[PAD_RIGHT_X], raw->axis[PAD_RIGHT_Y]);
+    unsigned use = (unsigned)aiming << 16 | (unsigned)(step.scroll != 0) << 17;
+    for (int i = 0; i < 16; ++i) use |= (unsigned)raw->held[i] << i;
+    if (pointer_aside(&pads.aside, use, px != pads.mouse_x || py != pads.mouse_y) && use) pointer_away();
+    pads.mouse_x = px;
+    pads.mouse_y = py;
     pads.scrolling = step.scroll != 0 || (pads.scrolling && raw->fraction != 0);
     pads.aiming = aiming;
     if (step.press) view_pointer(g.pane, VIEW_PRESS, step.x, step.y, 0);
@@ -996,6 +1087,7 @@ static void game_line(const char *line) {
         int x = 0, y = 0, alpha = 0;
         if (sscanf(line + 5, "%d %d %d", &x, &y, &alpha) == 3) play_ring(x, y, alpha);
     }
+    else if (!strcmp(line, "pointer away")) pointer_away();
     // "pad …" was the game passing its controller on. The window reads the controller itself.
 }
 

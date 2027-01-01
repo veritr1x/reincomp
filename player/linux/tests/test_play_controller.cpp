@@ -657,6 +657,39 @@ void native() {
     requests.clear(); scrolls.clear(); across.clear(); shown={};
 }
 
+// The system's pointer goes out of sight while the controller is used (pointer-aside.h), never while the mouse is.
+void pointerAside() {
+    Rig r;
+    shown={};
+    CHECK(!r.step().pointerAside);
+    r.pad.down=true;
+    CHECK(r.step().pointerAside && r.step().pointerAside);
+    r.pad.down=false;
+    CHECK(!r.step().pointerAside);
+    r.pad.lx=3000;
+    CHECK(!r.step().pointerAside);
+    r.pad.lx=30000;
+    CHECK(r.step().pointerAside);
+    // The mouse has it back at once, and keeps it from a stick that stays where it is.
+    r.f.mouse.x+=3;
+    CHECK(!r.step().pointerAside && !r.step().pointerAside);
+    r.f.mouseUsed=true;
+    r.pad.held[linux_pad::A]=true;
+    CHECK(!r.step().pointerAside);
+    r.f.mouseUsed=false;
+    r.pad.held[linux_pad::A]=false;
+    CHECK(!r.step().pointerAside);
+    r.pad.held[linux_pad::A]=true;
+    CHECK(r.step().pointerAside);
+    // Another window has the keyboard, or the controller is turned off.
+    r.f.focused=false;
+    CHECK(!r.step().pointerAside);
+    r.f.focused=true;
+    r.pad.connected=false;
+    CHECK(!r.step().pointerAside);
+    shown={};requests.clear();
+}
+
 // REINCOMP_VIRTUAL_PAD's file (linux_pad.h), as player/native/automate.py writes it.
 void virtualPad() {
     const char *path="virtual-pad.test";
@@ -679,6 +712,7 @@ int main() {
     customBindings();
     pauseKey();
     ringUnderTheLog();
+    pointerAside();
     joystick();
     refocus();
     backgroundGamepad();

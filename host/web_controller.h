@@ -13,6 +13,9 @@ enum Action : UINT {
 // Posted to the game window by a game page (bunker_view.cpp) when Escape is pressed in it: the page has
 // given the keyboard back, and the press is the game's Back however short it was.
 inline constexpr UINT PageEscape=WM_APP+0x372;
+// Posted to the game window while the controller is used: the system's pointer then stays out of sight
+// until the mouse is (player-window.h).
+inline constexpr UINT ControllerUsed=WM_APP+0x379;
 using HitTest = uint32_t (*)(HWND,POINT,uint32_t *);
 inline void post(HWND window,uint32_t view,Action action,POINT at,int scroll=0){
     const auto value=uint64_t(view)|(uint64_t(static_cast<uint16_t>(scroll))<<32);

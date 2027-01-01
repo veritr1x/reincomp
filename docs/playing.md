@@ -322,6 +322,8 @@ On Windows and Linux, open **Bunker → Pod Programs → Controller → Settings
 
 The mouse cursor applies to the game area. Bunker menus and window borders use their usual pointers.
 
+While you use the controller, the mouse cursor is hidden in the game and in Bunker. Move the mouse or click to bring it back.
+
 ## Display
 
 Open **Bunker → Display → Window mode** and choose **Windowed** or **Borderless fullscreen**. Select **Save** to apply it now and use it on your next launch.

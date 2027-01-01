@@ -4,6 +4,53 @@
 #include <X11/extensions/Xfixes.h>
 #include <assert.h>
 
+static gboolean blank(void) {
+    XFixesCursorImage *image = XFixesGetCursorImage(g.x);
+    gboolean empty = TRUE;
+    for (int i = 0; i < image->width * image->height; ++i) empty = empty && !(image->pixels[i] & 0xffffffffUL);
+    XFree(image);
+    return empty;
+}
+
+static void wait_for(int ms) {
+    const gint64 until = g_get_monotonic_time() + ms * 1000;
+    while (g_get_monotonic_time() < until) {
+        while (gtk_events_pending()) gtk_main_iteration();
+        g_usleep(5000);
+    }
+}
+
+// The controller puts the pointer away, over the game and over a page that keeps choosing its own; the mouse brings it back.
+static void controller_rest(void) {
+    GtkWidget *over = gtk_window_new(GTK_WINDOW_POPUP);
+    gtk_widget_realize(over);
+    GdkWindow *page = gtk_widget_get_window(over);
+    GdkCursor *link = gdk_cursor_new_from_name(gdk_display_get_default(), "pointer");
+    GdkCursor *text = gdk_cursor_new_from_name(gdk_display_get_default(), "text");
+    gdk_window_set_cursor(page, link);
+    View view = {.widget = over};
+    g.pane = &view;
+    assert(!blank());
+    game_line("pointer away");
+    assert(blank() && gdk_window_get_cursor(page) == rest.blank);
+    gdk_window_set_cursor(page, text);
+    assert(gdk_window_get_cursor(page) == rest.blank);
+    XUndefineCursor(g.x, g.window);  // Unity's own pointer
+    game_line("pointer away");
+    wait_for(120);
+    assert(rest.away && blank());
+    XWarpPointer(g.x, None, None, 0, 0, 0, 0, 1, 0);
+    XSync(g.x, False);
+    wait_for(120);
+    assert(!rest.away && !rest.watch && !blank() && gdk_window_get_cursor(page) == text);
+    game_line("pointer away");
+    assert(blank());
+    pointer_back();
+    assert(!blank());
+    g.pane = NULL;
+    gtk_widget_destroy(over);
+}
+
 int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     char *dir = g_dir_make_tmp("cursor-test-XXXXXX", NULL);
@@ -28,10 +75,14 @@ int main(int argc, char **argv) {
     assert(image->xhot == 6*factor && image->yhot == 12*factor);
     unsigned long center = image->pixels[(image->width * image->height + image->width)/2];
     assert((center & 0xffffffffUL) == 0x80804000UL);
+    controller_rest();
+    XFixesCursorImage *own = XFixesGetCursorImage(g.x);
+    assert(own->cursor_serial == image->cursor_serial);
+    XFree(own);
     game_line("cursor 2 remote auto");
     assert(!g.cursor && !g.hide_ring);
     XFixesCursorImage *after = XFixesGetCursorImage(g.x);
-    assert(after->cursor_serial == before->cursor_serial);
+    assert(after->width != image->width || after->xhot != image->xhot);
     XFree(before);
     XFree(image);
     XFree(after);
@@ -42,5 +93,5 @@ int main(int argc, char **argv) {
     g_free(path);
     g_free(pods);
     g_free(dir);
-    puts("X11 cursor pixels, hotspot and system restore passed");
+    puts("X11 cursor pixels, hotspot, system restore and the controller's rest passed");
 }

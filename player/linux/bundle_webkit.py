@@ -121,7 +121,8 @@ def source_digest():
     """
     here = Path(__file__).resolve().parent
     window = here / "bunker_window"
-    files = [here / "bundle_webkit.py", here.parent / "native" / "desktop-cursor.h", window / "build.sh",
+    native = here.parent / "native"
+    files = [here / "bundle_webkit.py", native / "desktop-cursor.h", native / "pointer-aside.h", window / "build.sh",
              *window.glob("*.c"), *window.glob("*.h")]
     total = hashlib.sha256()
     for path in sorted(files, key=lambda p: p.name):

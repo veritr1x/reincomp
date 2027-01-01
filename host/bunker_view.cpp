@@ -440,6 +440,7 @@ struct BunkerView::Impl:std::enable_shared_from_this<Impl> {
         }, true);)",nullptr);
 #if REINCOMP_VIEW_REVISION >= 1
     if(!pageEvent){
+      web->AddScriptToExecuteOnDocumentCreated(bunkerPointer,nullptr);
       // Keep mouse Back on the same close path as B/Circle. Chromium would
       // otherwise navigate its own history after the side-button release.
       web->AddScriptToExecuteOnDocumentCreated(

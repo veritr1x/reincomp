@@ -3,8 +3,9 @@ from pathlib import Path
 import unittest
 
 
-SCRIPT = (Path(__file__).resolve().parents[3] / "host/bunker_navigation.h").read_text(
-    encoding="utf-8").split('LR"js(', 1)[1].split(')js"', 1)[0]
+# Both scripts, one after the other as the view installs them.
+SCRIPT = "\n".join(part.split(')js"', 1)[0] for part in (Path(__file__).resolve().parents[3] / "host/bunker_navigation.h")
+                   .read_text(encoding="utf-8").split('LR"js(')[1:])
 
 
 class ControllerNavigation(unittest.TestCase):
@@ -62,6 +63,29 @@ class ControllerNavigation(unittest.TestCase):
         self.page.click("#b")
         self.assertEqual(self.page.locator("[data-reincomp-focus]").count(), 0)
 
+    def test_the_pointer_is_hidden_until_the_mouse_is_used(self):
+        self.load("""<button id=a style="position:absolute;left:200px;top:200px;cursor:pointer">A</button>""")
+        shown = lambda: self.page.evaluate(
+            "['#a','body'].map(s => getComputedStyle(document.querySelector(s)).cursor).join()")
+        self.page.mouse.move(20, 20)
+        self.assertEqual(shown(), "pointer,auto")
+        self.pad("down")
+        self.assertEqual(shown(), "none,none")
+        # The controller's ring going over the page is no mouse.
+        self.page.evaluate("""() => { for (const type of ['pointermove','pointerdown','wheel'])
+            dispatchEvent(new PointerEvent(type, {movementX:5, pointerType:'mouse'})) }""")
+        self.assertEqual(shown(), "none,none")
+        self.page.mouse.move(25, 20)
+        self.assertEqual(shown(), "pointer,auto")
+        self.pad("activate")
+        self.assertEqual(shown(), "none,none")
+        self.page.mouse.wheel(0, 40)
+        self.page.wait_for_function("getComputedStyle(document.body).cursor === 'auto'")
+        self.pad("down")
+        self.page.mouse.down()
+        self.page.mouse.up()
+        self.assertEqual(shown(), "pointer,auto")
+
     def test_settings_scroll_and_stale_selection(self):
         self.load("""<style>input,select,button{display:block;width:120px}</style>
             <select onchange="document.title=this.value"><option>A</option>
@@ -88,6 +112,11 @@ class ControllerNavigation(unittest.TestCase):
         frame = self.page.frame_locator("#overview")
         self.pad("down", "right")
         frame.locator("#options[data-reincomp-focus]").wait_for()
+        cursor = "e => getComputedStyle(e).cursor"
+        self.assertEqual(frame.locator("#options").evaluate(cursor), "none")
+        self.page.mouse.move(40, 40)
+        self.page.mouse.move(45, 45)
+        self.assertEqual(frame.locator("#options").evaluate(cursor), "default")
         self.pad("activate")
         self.page.locator("dialog[open]").wait_for()
         self.pad("down", "right")

@@ -10,6 +10,7 @@
 #include "../native/control_latch.h"
 #include "../native/desktop-touch.h"
 #include "../native/pad-native.h"
+#include "../native/pointer-aside.h"
 #include "linux_pad.h"
 #include "../../host/real_time_controls.h"
 extern "C" {
@@ -79,6 +80,7 @@ struct Output {
     bool bunker=false;                // the Bunker button is held (Options, View)
     bool coreCovered=true;            // what the core is told: nothing for the game this frame
     bool battleStick=false;           // the stick went to the battle's own pan listener: it steers, but makes no finger
+    bool pointerAside=false;          // the controller is being used and the mouse is not: the system's pointer goes out of sight
 };
 
 // A button held while focus returns or a controller reconnects is not a new press.
@@ -222,6 +224,7 @@ class Controller {
         {'1',desktop_pad::X,-1,0},{'2',desktop_pad::Y,-1,0}};
     bool popoverBack=false, confirming=false, lastConfirm=false, outsidePress=false, tapping=false;
     Point parked{-1,-1}, lastMouse{-1,-1};
+    PointerAside aside{};
     // The settings file: looked at once a second, read when it changes.
     double nextSettings=0;
     bool hadSettings=false;
@@ -282,6 +285,17 @@ public:
         const bool connected=tuning.enabled && pad.connected && (f.focused || background);
         const bool game=(f.focused || connected) && !f.covered;
         out.coreCovered=!game;
+        {
+            unsigned use=0;
+            if (connected && f.focused) {
+                const auto stick=[&](int x,int y,int rest){ const auto p=bunker::desktop_touch::thumb(x,y,rest*tuning.dead); return p.x || p.y; };
+                for (int i=0; i<Count; ++i) use|=unsigned(pad.held[i])<<i;
+                use|=unsigned(pad.up)<<Count|unsigned(pad.down)<<(Count+1)|unsigned(pad.left)<<(Count+2)|unsigned(pad.right)<<(Count+3)|
+                     unsigned(pad.lt>.12f)<<(Count+4)|unsigned(pad.rt>.12f)<<(Count+5)|
+                     unsigned(stick(pad.lx,pad.ly,7849))<<(Count+6)|unsigned(stick(pad.rx,pad.ry,8689))<<(Count+7);
+            }
+            out.pointerAside=pointer_aside(&aside,use,f.mouseUsed || (lastMouse.x>=0 && (f.mouse.x!=lastMouse.x || f.mouse.y!=lastMouse.y))) && use;
+        }
         CoreState state;
         if (game && core.state && (connected || bindings.active || (f.key && (f.key('r') || f.key('p') || f.key(9) || f.key(32))))) core.state(&state);
         const int screen=state.screen;

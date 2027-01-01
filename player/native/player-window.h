@@ -14,6 +14,7 @@
 
 namespace player_window {
 static mouse_cursor::Pointer pointer;
+static mouse_cursor::Rest pointerRest;
 static std::unique_ptr<bunker::windows::BunkerView> bunker;
 static std::atomic<HWND> attached;
 static std::atomic<HHOOK> setupHook;
@@ -170,7 +171,13 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
         fullscreen.constrain(window,*reinterpret_cast<WINDOWPOS *>(l));
         return result;
     }
+    if(message==bunker::web_controller::ControllerUsed){
+        pointerRest.begin();
+        return 0;
+    }
+    if(pointerRest.ends(message,l))SetCursor(pointer.get(window));
     if(message==WM_SETCURSOR && reinterpret_cast<HWND>(w)==window && LOWORD(l)==HTCLIENT){
+        if(pointerRest.away){SetCursor(nullptr);return TRUE;}
         // Leave link, text and resize cursors to WebView2 and the frame.
         if(auto cursor=pointer.get(window)){SetCursor(cursor);return TRUE;}
     }
@@ -295,7 +302,7 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     }
     const auto result=handled?0:DefSubclassProc(window,message,w,l);
     if(message==WM_MOUSEMOVE && !handled && !(bunker && bunker->IsVisible()))
-        pointer.afterMove(window,l);
+        pointerRest.away ? pointerRest.hide() : pointer.afterMove(window,l);
     return result;
 }
 static void attach(HWND window){

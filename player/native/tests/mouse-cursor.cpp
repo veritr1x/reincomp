@@ -7,6 +7,7 @@ static void changePointer(HCURSOR cursor) { current=cursor; }
 #define GetCursor readPointer
 #define SetCursor changePointer
 #include "../mouse-cursor.h"
+#include "../pointer-aside.h"
 #undef SetCursor
 #undef GetCursor
 #include <cassert>
@@ -60,5 +61,34 @@ int main() {
     assert(DeleteFileW(path));
     Sleep(510);
     assert(pointer.get(window)==arrow && current==arrow);
-    puts("Windows cursor pixels, DPI, hotspot, cache and system restore passed");
+
+    // Out of sight while the controller is used; a window that changes under a still pointer does not bring it back.
+    mouse_cursor::Rest rest;
+    assert(!rest.ends(WM_MOUSEMOVE,MAKELPARAM(10,10)) && !rest.ends(WM_LBUTTONDOWN,MAKELPARAM(10,10)));
+    rest.begin();
+    assert(rest.away && !current);
+    current=arrow;
+    assert(!rest.ends(WM_MOUSEMOVE,MAKELPARAM(10,10)) && !rest.ends(WM_SETCURSOR,0) && !rest.ends(WM_KEYDOWN,0) && rest.away);
+    rest.hide();
+    assert(!current);
+    assert(rest.ends(WM_MOUSEMOVE,MAKELPARAM(11,10)) && !rest.away);
+    current=arrow;
+    rest.hide();
+    assert(current==arrow);
+    for (UINT message:{WM_LBUTTONDOWN,WM_RBUTTONDOWN,WM_MOUSEWHEEL}) {
+        rest.begin();
+        assert(rest.ends(message,MAKELPARAM(11,10)) && !rest.away);
+    }
+
+    // Which of the two was used last (pointer-aside.h).
+    PointerAside last{};
+    const auto aside=[&](unsigned held,bool mouse) { return pointer_aside(&last,held,mouse); };
+    assert(!aside(0,false));
+    assert(aside(1,false) && aside(0,false));
+    assert(!aside(0,true) && !aside(0,false));
+    // A stick that does not quite rest leaves the mouse its pointer; a new press takes it.
+    assert(!aside(4,true) && !aside(4,false));
+    assert(aside(5,false));
+    assert(!aside(4,true) && !aside(0,false) && aside(4,false));
+    puts("Windows cursor pixels, DPI, hotspot, cache, system restore and the controller's rest passed");
 }
