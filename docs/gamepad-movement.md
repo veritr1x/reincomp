@@ -173,8 +173,9 @@ Other notes:
 ViGEmBus 1.17 is installed and plugs a virtual Xbox 360 or DS4 pad, but on this Windows build
 (26300) no report reaches XInput, DirectInput or raw HID (`work/gamepad-move/vpad.py`). Instead the
 input layer reads a test pad from a file: with `REINCOMP_VIRTUAL_PAD=virtual-pad.txt`, XInput slot 0
-is `lx ly buttons lt rt` from that file beside the player (missing or `off` = disconnected).
-`work/gamepad-move/padpress.sh` (`padpress BUTTONS`, `padtrigger LT RT`) and `padgoto.py NAME`
+is `lx ly buttons lt rt rx ry` from that file beside the player (missing or `off` = disconnected).
+`automate.py pad`, `stick` and `aim` (the right stick) write it over in one go: a file emptied first reads as an
+unplugged controller for a frame, which lets go of everything held. `work/gamepad-move/padpress.sh` (`padpress BUTTONS`, `padtrigger LT RT`) and `padgoto.py NAME`
 (steers the focus to a named control from `pad-focus.log`) drive it; `visit.sh` (`visit NAME`) opens a
 control and lists the next screen's controls. `PAD_FILE` and `PAD_GAME` point them at another install.
 `launch.ps1 [-Install DIR]` restarts an install with the traces on. Probe builds also compile Bunker's
@@ -200,7 +201,9 @@ battle while something covers them:
   Notices button, 65 px left but 141 px higher. It goes outside the cone only when nothing is in it (the battle
   menu's Quit, below and between its two upper buttons). At the end of a list it
   scrolls that list's own `ScrollRect` or `DarkScrollRect` (0 is the top of a `DarkScrollRect`) by
-  about 4/5 of a view, and stays in the list until it is at its end. On a slider, left and right step it
+  about 4/5 of a view, and stays in the list until it is at its end. A list scrolls only along the axes it moves on
+  (`_isVerticalScroll`, `_isHorizontalScroll`; the game's own one accepts a position for the other axis and drops it),
+  so left and right leave a list that runs up and down. On a slider, left and right step it
   (whole steps for ranges of 2–40, such as the 0–10 volumes).
 - **A** presses the focused control through its own handler: `DarkButton.OnTap` (`OnLongTap` after
   500 ms), `OnPointerClick` for a `Selectable`, `OnPointerDown`/`OnPointerUp` for a gesture detector.
@@ -208,6 +211,18 @@ battle while something covers them:
   A taps the full-screen tap layer frontmost at the centre ("Mama's News" `tap_skip_area`), but never the
   field's own drag area (`detector`). Elsewhere it goes on to Bunker's confirm (dialog OK, the field's
   prompt) as before.
+- **A with a focused control is always that control's.** With the ring at rest, A is otherwise the dialog's OK or the
+  field's prompt (`Router::focused`). Before 1.19.0 a dialog's OK took it on Windows once the ring had rested for a
+  second, so a checkbox reached with the D-pad could not be ticked
+  ([#66](https://github.com/veritr1x/reincomp/issues/66)). Moving the ring, a finger or the mouse lets the focus go
+  (`confirm` 4), and A is for what is under the ring again.
+- **A move never gets lost.** One made while A is held, or while the one before it is still being answered, comes right
+  after. When the last look at the screen is out of date, a move lists the controls, sorts them by how near they are that
+  way and tests them from the nearest on (`Seek`), which takes a few raycasts instead of hundreds.
+- **Unity's own navigation is off.** Its event system hears the controller and the keyboard too: Submit (A, Enter, Space)
+  pressed whatever a finger or the mouse last selected, so one press ticked a checkbox twice.
+  `controller_actions.c` clears `EventSystem.sendNavigationEvents` on every EventSystem a scene brings. Text
+  fields do not need it.
 - **B** on a page presses its header's `back_button` natively, as a tap (its gesture detector takes an up
   only after a down); some pages (Summons, the Menu screen) ignore the Android back key. With a dialog over
   the page the arrow is covered, and Bunker's back closes the dialog. On Windows and Linux **Esc** does the same: the

@@ -508,8 +508,8 @@ static bool controller(HWND window,XINPUT_GAMEPAD &result,POINT &swipe,bool &tou
         samples[i].connected=true;
     }
     // Test only (REINCOMP_VIRTUAL_PAD=file): an XInput pad in slot 0 read from a text file, for checks
-    // where no driver-level virtual pad works. The file holds "lx ly buttons lt rt" (sticks -1..1, up
-    // positive; buttons the XInput mask; triggers 0..1). No file, or "off", is a disconnected pad.
+    // where no driver-level virtual pad works. The file holds "lx ly buttons lt rt rx ry" (sticks
+    // -1..1, up positive; buttons the XInput mask; triggers 0..1). No file, or "off", is a disconnected pad.
     static const char *virtualPad=std::getenv("REINCOMP_VIRTUAL_PAD");
     if(virtualPad && *virtualPad){
         auto &slot=samples[0];
@@ -517,10 +517,11 @@ static bool controller(HWND window,XINPUT_GAMEPAD &result,POINT &swipe,bool &tou
         if(FILE *f=std::fopen(virtualPad,"r")){
             char line[128]{};
             if(std::fgets(line,sizeof line,f) && std::strncmp(line,"off",3)){
-                float lx=0,ly=0,lt=0,rt=0;unsigned buttons=0;
-                std::sscanf(line,"%f %f %i %f %f",&lx,&ly,reinterpret_cast<int *>(&buttons),&lt,&rt);
+                float lx=0,ly=0,lt=0,rt=0,rx=0,ry=0;unsigned buttons=0;
+                std::sscanf(line,"%f %f %i %f %f %f %f",&lx,&ly,reinterpret_cast<int *>(&buttons),&lt,&rt,&rx,&ry);
                 auto axis=[](float v){return SHORT(std::fmax(-32768.f,std::fmin(32767.f,std::round(v*32767.f))));};
                 slot.pad.sThumbLX=axis(lx);slot.pad.sThumbLY=axis(ly);
+                slot.pad.sThumbRX=axis(rx);slot.pad.sThumbRY=axis(ry);
                 slot.pad.wButtons=WORD(buttons);
                 slot.pad.bLeftTrigger=BYTE(std::fmin(255.f,std::fmax(0.f,lt*255)));
                 slot.pad.bRightTrigger=BYTE(std::fmin(255.f,std::fmax(0.f,rt*255)));
@@ -995,11 +996,12 @@ static void advance(){
     if(popoverBack)pad.wButtons&=~XINPUT_GAMEPAD_B;
     lastBack=padConnected && padBack;
     padBack=(pad.wButtons&XINPUT_GAMEPAD_B)!=0;
-    // With the ring at rest, A belongs to a dialog's button or to the field's prompt when the game has one.
+    // With the ring at rest, A belongs to a dialog's button or to the field's prompt when the game has one,
+    // unless the D-pad has put the focus on a control: then A is that control's, however long it has stood there.
     static bool confirming=false,lastConfirm=false;
     const bool confirmHeld=(pad.wButtons&XINPUT_GAMEPAD_A)!=0;
     if(confirmHeld && !lastConfirm){
-        confirming=padConnected && !dashboard && canConfirm && controllerCursor.atRest() && padLink.request;
+        confirming=padConnected && !dashboard && canConfirm && !padNative.focused() && controllerCursor.atRest() && padLink.request;
         if(confirming){
             padLink.request(desktop_pad::A);
             if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){

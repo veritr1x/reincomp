@@ -35,7 +35,7 @@ struct State {
 };
 
 // Test only (REINCOMP_VIRTUAL_PAD=file), as on Windows (desktop-input.h): a controller read from a text
-// file holding "lx ly buttons lt rt" (sticks -1..1, up positive; buttons the XInput mask; triggers
+// file holding "lx ly buttons lt rt rx ry" (sticks -1..1, up positive; buttons the XInput mask; triggers
 // 0..1). No file, or "off", is no controller. player/native/automate.py writes it (pad, stick).
 inline bool virtualPad(const char *file,State &s) {
     s={};
@@ -45,12 +45,12 @@ inline bool virtualPad(const char *file,State &s) {
     const bool read=std::fgets(line,sizeof line,f) && std::strncmp(line,"off",3);
     std::fclose(f);
     if (!read) return false;
-    float lx=0,ly=0,lt=0,rt=0;
+    float lx=0,ly=0,lt=0,rt=0,rx=0,ry=0;
     unsigned buttons=0;
-    std::sscanf(line,"%f %f %i %f %f",&lx,&ly,reinterpret_cast<int *>(&buttons),&lt,&rt);
+    std::sscanf(line,"%f %f %i %f %f %f %f",&lx,&ly,reinterpret_cast<int *>(&buttons),&lt,&rt,&rx,&ry);
     const auto axis=[](float v){ return short(std::fmax(-32767.f,std::fmin(32767.f,std::round(v*32767.f)))); };
     s.connected=true;
-    s.lx=axis(lx); s.ly=axis(-ly);
+    s.lx=axis(lx); s.ly=axis(-ly); s.rx=axis(rx); s.ry=axis(-ry);
     s.lt=std::fmin(1.f,std::fmax(0.f,lt)); s.rt=std::fmin(1.f,std::fmax(0.f,rt));
     s.up=buttons&0x0001; s.down=buttons&0x0002; s.left=buttons&0x0004; s.right=buttons&0x0008;
     s.held[Menu]=buttons&0x0010; s.held[Bunker]=buttons&0x0020; s.held[L3]=buttons&0x0040; s.held[R3]=buttons&0x0080;

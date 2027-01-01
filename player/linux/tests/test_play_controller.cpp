@@ -701,6 +701,9 @@ void virtualPad() {
     assert(!s.held[linux_pad::B] && !s.down && s.lx==16384 && s.ly==-32767 && s.lt==0 && s.rt==1);
     write("0 0 0x2200 0 0\n");   // B and RB
     assert(linux_pad::virtualPad(path,s) && s.held[linux_pad::B] && s.held[linux_pad::RB] && !s.held[linux_pad::A] && !s.lx);
+    assert(!s.rx && !s.ry);
+    write("0 0 0 0 0 -1 0.5\n");   // the right stick, left and up
+    assert(linux_pad::virtualPad(path,s) && s.rx==-32767 && s.ry==-16384 && !s.lx && !s.ly);
     write("off\n");
     assert(!linux_pad::virtualPad(path,s) && !s.connected);
     std::remove(path);

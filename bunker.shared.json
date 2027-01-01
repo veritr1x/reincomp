@@ -273,7 +273,7 @@
   },
   "player/native/pad-native.h": {
     "from": "native/pad-native.h",
-    "sha256": "39c45e6f0a2c8fbf100c0920487b661b59a96c4ccd254a64669829287269d944"
+    "sha256": "9a2fa13807080388a8650d6466acd8cda5ccb0fb0861708a538b0dca83d04166"
   },
   "player/native/summons/bunker_variation_stock.go": {
     "from": "overlays/server/internal/masterdata/bunker_variation_stock.go",

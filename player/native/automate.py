@@ -19,7 +19,7 @@ Pressing things (TARGET: "#index", a control's name, or text:words on it)
     touch X Y    drag X1 Y1 X2 Y2 [ms]    wheel X Y NOTCHES    (shares of the screen from the top left)
     key NAME|CODE       (these four are real input: the game takes them only while its window is in front)
     speed N
-    pad BUTTONS [ms]    stick LX LY [ms] [BUTTONS]    (the virtual pad: A B X Y LB RB LT RT Start Back L3 R3 Up Down Left Right, joined with +)
+    pad BUTTONS [ms]    stick LX LY [ms] [BUTTONS]    aim RX RY [ms] [BUTTONS]    (the virtual pad: A B X Y LB RB LT RT Start Back L3 R3 Up Down Left Right, joined with +)
 The game's own objects (REF: Namespace.Class[#n], static:Namespace.Class or #index, then /field, /Method(), /index)
     objects CLASS [words]    get REF    fields REF [words]    methods REF [words]
     call REF METHOD [args]   set REF/field VALUE
@@ -123,8 +123,8 @@ class Player:
             time.sleep(0.1)
         return ok and path.exists(), text
 
-    def pad(self, buttons='', ms=150, lx=0.0, ly=0.0):
-        """Hold pad buttons (and the left stick) for ms, then let go. Needs the virtual pad file."""
+    def pad(self, buttons='', ms=150, lx=0.0, ly=0.0, rx=0.0, ry=0.0):
+        """Hold pad buttons (and the sticks) for ms, then let go. Needs the virtual pad file."""
         if not self.pad_file:
             return False, 'fail no pad file: --pad PATH or REINCOMP_VIRTUAL_PAD (set for the player too)'
         mask, lt, rt = 0, 0, 0
@@ -137,11 +137,17 @@ class Player:
                 mask |= BUTTONS[name]
             else:
                 return False, f'fail no pad button {name}'
-        self.pad_file.write_text(f'{float(lx)} {float(ly)} {mask} {lt} {rt}\n')
+        self._pad_state(f'{float(lx)} {float(ly)} {mask} {lt} {rt} {float(rx)} {float(ry)}')
         time.sleep(float(ms) / 1000)
-        self.pad_file.write_text('0 0 0 0 0\n')
+        self._pad_state('0 0 0 0 0 0 0')
         time.sleep(0.1)
         return True, 'ok pad'
+
+    def _pad_state(self, line):
+        """Write over the last state in one go: emptied first, the file reads as an unplugged controller for a frame."""
+        fresh = not self.pad_file.exists()
+        with self.pad_file.open('wb' if fresh else 'r+b', buffering=0) as file:
+            file.write(line.ljust(79).encode() + b'\n')
 
     def command(self, args):
         """One command as the command line takes it; returns (ok, text)."""
@@ -166,6 +172,8 @@ class Player:
             return self.pad(rest[0] if rest else '', seconds(1, 150))
         if verb == 'stick':
             return self.pad(rest[3] if len(rest) > 3 else '', seconds(2, 500), rest[0], rest[1])
+        if verb == 'aim':
+            return self.pad(rest[3] if len(rest) > 3 else '', seconds(2, 500), rx=rest[0], ry=rest[1])
         if verb == 'script':
             return self.script(Path(rest[0]).read_text(encoding='utf-8').splitlines())
         return self.run(*args, timeout=60 if verb == 'drag' else 30)
