@@ -178,13 +178,21 @@ class EasySetup(unittest.TestCase):
 
 
     def test_a_check_keeps_one_number_and_an_update_keeps_the_resources(self):
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                self.check_then_update(platform == "windows")
+
+    def check_then_update(self, windows):
         """RecompLauncher takes two different numbers between 0 and 1 for a build and opens its window."""
         with tempfile.TemporaryDirectory() as tmp:
             root, setup = Path(tmp), Path(tmp, "setup")
             files = [Path(root, name) for name in ("game.apk", "master.bin.e", "dump.7z")]
-            recipe = package.setup_recipe("windows", "global", dict(PROFILES["global"], metadata=dict(path="m", edits=[], patchedSHA256="")))
-            assets = root / "data/assets/assets"
-            for path in (*files, assets / "release" / prepare.MASTER, root / "game/WindowsPlayer_Data/globalgamemanagers",
+            recipe = package.setup_recipe("windows" if windows else "linux", "global", dict(PROFILES["global"], metadata=dict(path="m", edits=[], patchedSHA256="")))
+            state = root / ("data" if windows else ".reincomp")
+            assets = state / ("assets/assets" if windows else "resources/assets")
+            player = root / "game/WindowsPlayer_Data" if windows else state / "player-1.2.0/Reincarnation_Data"
+            earlier, save = state / "player-1.1.0/Reincarnation_Data/globalgamemanagers", state / "save/game.db"
+            for path in (*files, assets / "release" / prepare.MASTER, player / "globalgamemanagers", earlier, save,
                          assets / "revisions/0/list.bin", assets / "revisions/0/info.json"):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"")
@@ -206,7 +214,8 @@ class EasySetup(unittest.TestCase):
                     yield SimpleNamespace(stdout=['{"done":1,"total":2}'], wait=lambda: 0)
 
                 with (patch.object(prepare, "SETUP", setup), patch.object(prepare, "INSTALL", root), patch.object(prepare, "DATA", root),
-                      patch.object(prepare, "WINDOWS", True), patch.object(prepare, "digest", side_effect=hashes),
+                      patch.object(prepare, "WINDOWS", windows), patch.object(prepare, "digest", side_effect=hashes),
+                      patch.object(prepare.sys, "executable", str(root / "runtime/1.2.0/python/bin/python3")), patch.object(prepare, "prepare_linux"),
                       patch.object(prepare, "complete_apk", lambda apk, *_: apk), patch.object(prepare, "ZipFile"),
                       patch.object(prepare, "bytearray", lambda _: b"", create=True), patch.object(prepare, "prepare_windows"),
                       patch.object(prepare.hashlib, "sha256", lambda _: SimpleNamespace(hexdigest=lambda: "")),
@@ -223,6 +232,8 @@ class EasySetup(unittest.TestCase):
             self.assertGreater(len(set(numbers)), 3)
             self.assertIn("Updating the master data", texts)
             self.assertNotIn("-dump", commands[0])
+            # Linux prepares a player for each release, and only the newest one is of use.
+            self.assertEqual((earlier.exists(), save.exists(), (player / "globalgamemanagers").exists()), (windows, True, True))
 
 
 def filled(arguments, files):

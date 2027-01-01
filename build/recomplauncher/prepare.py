@@ -215,6 +215,11 @@ def prepare(apk, master, dump):
         pending = work / "ready"
         pending.write_text(json.dumps(receipt))
         pending.replace(ready)
+        if not WINDOWS:
+            # The prepared players of earlier releases are of no use now.
+            for earlier in state.glob("player-*"):
+                if earlier != player.parent:
+                    shutil.rmtree(earlier, ignore_errors=True)
     print("progress 1 Game files are ready", flush=True)
 
 
