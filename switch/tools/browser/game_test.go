@@ -87,3 +87,16 @@ func TestSummonTableScrolls(t *testing.T) {
 		t.Fatal("oversized page not rejected before painting")
 	}
 }
+
+func TestCampaignArtDoesNotOverlapArticle(t *testing.T) {
+	path := "/ja/information/?informationId=1900000093"
+	body := []byte(`<html><head><style>
+	.campaign-banner {position:relative;overflow:hidden;aspect-ratio:1174/150;border:1px solid #8a817c}
+	.campaign-banner img {position:absolute;display:block}
+	</style></head><body><article><div class="campaign-banner limited_93"><img class="scene"><img class="headline"></div>
+	<a href="?tab=event">After</a></article></body></html>`)
+	_, links := renderDetails(noticeHTML(body, path), path, &http.Client{})
+	if len(links) != 1 || links[0].Rect.Min.Y < 246 || links[0].Rect.Min.Y > 300 {
+		t.Fatalf("expected the link just below the JP poster, got %v", links)
+	}
+}

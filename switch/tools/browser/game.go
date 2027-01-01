@@ -178,6 +178,16 @@ var noticeImagePath = regexp.MustCompile(`^/(?:[a-z]{2}(?:-[a-zA-Z]{2,4})?/)?inf
 var noticeTime = regexp.MustCompile(`<time data-ms="([0-9]+)"></time>`)
 var noticeBack = regexp.MustCompile(`(<a class="back" [^>]*>)</a>`)
 
+// The JP posters already include the title. WebEngine can't mask the two
+// absolutely positioned layers, so show the central 246px of the original
+// 512px square in normal flow, without painting across the article.
+const campaignStyle = `<style>
+article .campaign-banner {height:246px!important;width:512px!important;max-width:100%;margin:0 auto 10px;overflow:hidden}
+article .campaign-banner .headline,article .campaign-banner:after {display:none!important}
+article .campaign-banner .scene {display:block!important;position:static!important;transform:none!important;
+margin:-133px auto 0!important;width:512px!important;height:512px!important}
+</style>`
+
 // Bunker's web page normally lazy-loads hundreds of images and formats times
 // with JS. Keep the original tabs, rows and articles, but limit each paint to
 // a small set of rows on the static in-game renderer.
@@ -217,6 +227,9 @@ func noticeHTML(body []byte, path string) []byte {
 			html = html[:start] + pager + chunk + pager + "</main>" + tail
 		}
 	} else {
+		if strings.Contains(html, `class="campaign-banner `) {
+			html = strings.Replace(html, "</head>", campaignStyle+"</head>", 1)
+		}
 		// The arrow itself is a CSS pseudo-element. Give its empty anchor a
 		// text box so WebEngine includes it in the document's link map.
 		html = noticeBack.ReplaceAllString(html, "$1&nbsp;</a>")
