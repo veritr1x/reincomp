@@ -138,6 +138,7 @@ struct PadLink {
     void (*settings)(const char *,float *)=nullptr;
     void (*scroll)(float,float,float,float)=nullptr;
     unsigned (*backs)()=nullptr;
+    void (*camera)()=nullptr;
     bool resolved=false;
     void resolve(){
         if(resolved)return;
@@ -151,6 +152,7 @@ struct PadLink {
         settings=reinterpret_cast<void(*)(const char *,float *)>(GetProcAddress(dll,"DesktopPadSettings"));
         scroll=reinterpret_cast<void(*)(float,float,float,float)>(GetProcAddress(dll,"DesktopPadScroll"));
         backs=reinterpret_cast<unsigned(*)()>(GetProcAddress(dll,"DesktopPadHostBacks"));
+        camera=reinterpret_cast<void(*)()>(GetProcAddress(dll,"DesktopBattleCamera"));
     }
 };
 static PadLink padLink;
@@ -1091,10 +1093,13 @@ static void advance(){
     static Shortcut leftSkill;
     if (leftSkill.sample(playing,padConnected,false,(pad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT)!=0) && padLink.request)
         padLink.request(desktop_pad::X|desktop_pad::Key);
+    static Shortcut cameraStyle;
+    if (cameraStyle.sample(playing,padConnected,heldKey('C'),(pad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN)!=0) && padLink.camera)
+        padLink.camera();
     if (playing) {
         // X attacks, B dodges. Keep both equipped skill shortcuts available.
         padBack=false;
-        battleButtons = pad.wButtons & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_DPAD_LEFT);
+        battleButtons = pad.wButtons & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_DOWN);
         pad.wButtons &= ~battleButtons;
     }
     const bool space=heldKey(VK_SPACE);

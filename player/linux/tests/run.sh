@@ -128,10 +128,10 @@ if [ -f "$core/real_time_battle.h" ]; then
         case "${header##*/}" in
             real_time_arena.h)  base=8be3e1feb40f012ffa574a83e292789afcaa1bb879fe75284ed53e7b4f26b6c7 ;;
             real_time_battle.h) base=296c2a5d3544764f433d1ff82161b78c73291db3161e23f20ebf57f723f0f4b3 ;;
-            real_time_camera.h) base=35b2d431c45b33418482b1a5f3660d7c709b56921ed7a50e2f76bc090671d12b ;;
+            real_time_camera.h) base=be191157a078abf39c974bc787a0f02273db8bf95174b0ad028864b20e75697d ;;
             real_time_controls.h) base=efe11252395e3d55ab1cda477ad8df19c1393752d11083febdecf987fec8c0bb ;;
-            real_time_scene.h)  base=4466af7287d846fa8c818eeae47155d66fdc4d5d7d09c95abbca836b682a0edf ;;
-            real_time_view.h)   base=ffe8ede529aa5c47f6f5a6c7bad9fb33fa344498aa6791dfe0351ef7db9ecae7 ;;
+            real_time_scene.h)  base=86042a03a56a7f2719ba0b2ce2ffe3a954add00b3c7af83bf4816ae641eb5566 ;;
+            real_time_view.h)   base=be01e6516ed9c811779365c0ce6ed86c3ea7350055b6d618440414df3c736bf5 ;;
             *) cmp "$header" "$upstream"; continue ;;
         esac
         printf '%s  %s\n' "$base" "$upstream" | sha256sum -c -

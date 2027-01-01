@@ -11,6 +11,7 @@
 #include <string>
 
 void *linuxBunkerResolve(const char *name);
+int linuxBattleRunning();
 extern "C" {
 #include "bunker_button.h"
 #include "battle_mods.h"
@@ -82,6 +83,7 @@ void prepare() {
         const auto path=std::string(root)+"/save/battle_mods.conf";
         if (update && battle_mods_init(linuxBunkerResolve,say,path.c_str())==0 &&
             battle_mods_ui_init(linuxBunkerResolve,say)==0) {
+            battle_mods_set_real_time(linuxBattleRunning);
             battleMethod.store(update,std::memory_order_release);
             say("Bunker Arena mods: ready");
         } else say("Bunker Arena mods: could not resolve the original battle HUD");

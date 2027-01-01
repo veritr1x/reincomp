@@ -54,6 +54,8 @@ struct Scene {
     int impact=-1, perfect=-1;
     bool ending=false;
     bool touch = false;
+    int camera = -1;
+    uint64_t noteUntil = 0;
 
     void update(const Display *data,uint64_t now,MotionSample *motion=nullptr) {
         if (motion) *motion=active(now) ? arena.motion : MotionSample{};
@@ -71,8 +73,21 @@ struct Scene {
         received=now;
     }
 
+    // The player's camera style, each frame. A new one is named on screen.
+    void watch(int style,uint64_t now) {
+        if (style!=camera && camera>=0) noteUntil=now+1800;
+        camera=rig.style=style;
+        static const char *const names[CameraStyles]{"CAMERA   CINEMATIC","CAMERA   TACTICAL","CAMERA   ORIGINAL"};
+        view.note=now<noteUntil ? names[style>=0 && style<CameraStyles ? style : CinematicCamera] : nullptr;
+    }
+
     bool active(uint64_t now) const {
         return state.wave && state.player && now-received<=250;
+    }
+
+    // For the menu and the camera key: also through a long frame, which active() takes for a pause.
+    bool running(uint64_t now) const {
+        return state.wave && state.player && now-received<=2000;
     }
 
     void render(Resolve api,Log log,uint64_t now) {

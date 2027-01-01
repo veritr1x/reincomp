@@ -120,10 +120,20 @@ extern "C" __declspec(dllexport) bool ModStoryInput(const reincomp::stories::Inp
 }
 namespace battle_hud {
 static bunker::battle::Scene scene;
+static_assert(int(bunker::battle::CinematicCamera)==BATTLE_CAMERA_CINEMATIC && int(bunker::battle::TacticalCamera)==BATTLE_CAMERA_TACTICAL &&
+              int(bunker::battle::OriginalCamera)==BATTLE_CAMERA_ORIGINAL && int(bunker::battle::CameraStyles)==BATTLE_CAMERAS,
+              "the camera styles must match battle_mods_settings.h");
 extern "C" __declspec(dllexport) void RealTimeBattleHud(const bunker::battle::Display *d,bunker::battle::MotionSample *motion) {
     scene.update(d,GetTickCount64(),motion);
 }
+// C or D-pad down in a real-time battle (desktop-input.h): the next camera style.
+static std::atomic<bool> nextCamera{false};
+extern "C" __declspec(dllexport) void DesktopBattleCamera(){nextCamera.store(true,std::memory_order_relaxed);}
+static int running() { return scene.running(GetTickCount64()); }
 static void render() {
+    const auto now=GetTickCount64();
+    if (nextCamera.exchange(false,std::memory_order_relaxed) && scene.running(now)) battle_mods_next_camera();
+    scene.watch(battle_mods_camera(),now);
     scene.render(bunkerApi,bunkerLog,GetTickCount64());
 }
 static void late(P brain) {
@@ -316,6 +326,7 @@ static void prepareBunkerMenuCallbacks(){
         P battle=il2cpp_class_from_name(image,"Dark.View.HeadUpDisplay","BattleSystemMenuPresenter");
         const bool arenaReady=battle && desktop_arena_tap_address(0) &&
             battle_mods_init(bunkerApi,bunkerLog,"../data/server/battle_mods.conf")==0 && battle_mods_ui_init(bunkerApi,bunkerLog)==0;
+        battle_mods_set_real_time(battle_hud::running);
         if(arenaReady)battleHudUpdate.store(il2cpp_class_get_method_from_name(battle,"Update",0),std::memory_order_release);
         bunkerLog(arenaReady?"Bunker Arena mods: ready":"Bunker Arena mods: could not resolve the original battle HUD");
         P mama=il2cpp_class_from_name(image,"Subsystem.MiniGame.FlyingMom","FlyingMomPresenter");

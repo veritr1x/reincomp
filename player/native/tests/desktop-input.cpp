@@ -951,6 +951,20 @@ int main(){
     assert(requests.size()==fired);
     pad.wButtons=XINPUT_GAMEPAD_DPAD_LEFT;next();frame();
     assert(requests.size()==fired+1 && requests.back()==(desktop_pad::X|desktop_pad::Key));
+    // C and D-pad down: the next camera style, once a press, and nothing else of the battle's.
+    static int styles;
+    padLink.camera=[]{++styles;};
+    pad.wButtons=XINPUT_GAMEPAD_DPAD_DOWN;next();frame();next();frame();
+    assert(styles==1 && requests.size()==fired+1 && !movement.visible && input.vertical==0);
+    pad.wButtons=0;next();frame();
+    windowsKey='C';next();frame();next();frame();assert(styles==2);
+    windowsKey=0;next();frame();
+    cb_parse(&desktop_input::bindings,"bind.3.131=154\nbind.3.15=14\nbind.3.14=15\n");next();frame();
+    windowsKey='C';next();frame();assert(styles==2);
+    windowsKey='Z';next();frame();next();frame();assert(styles==3);
+    windowsKey=0;next();frame();
+    pad.wButtons=XINPUT_GAMEPAD_DPAD_LEFT;next();frame();assert(styles==4 && requests.size()==fired+1);
+    pad.wButtons=0;cb_parse(&desktop_input::bindings,"");next();frame();
     pad.wButtons=XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_B;next();frame();
     assert(input.attack && input.held && input.dodge && !padBack);
     next();frame();assert(!input.attack && input.held && !input.dodge && !padBack);

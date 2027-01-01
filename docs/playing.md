@@ -269,7 +269,9 @@ Move with **WASD**. **Left-click** in the arena or press **J** to attack.
 Hold either to keep attacking. **Right-click** or press **K** when **DODGE**
 appears. Use **T** to cycle targets and **Q/E** to switch characters.
 **1** and **2** use your side skills. **3** uses your character's ultimate.
-Each of these skills has its own camera move.
+Each of these skills has its own camera move. Press **C** or **D-pad down** to
+switch between the **Cinematic**, **Tactical** and **Original** cameras, or choose
+one in the in-battle **MODS** dialog. Your choice is kept.
 
 See [Real-time battles](real-time-combat.md) for controller bindings and
 supported quests. The controls below describe the standard battle system.

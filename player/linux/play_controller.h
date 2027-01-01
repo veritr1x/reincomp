@@ -46,6 +46,8 @@ struct Core {
     void (*pause)()=nullptr;
     // Unity's Application.runInBackground: on while the controller plays behind other windows.
     void (*background)(bool)=nullptr;
+    // The next camera style of a real-time battle.
+    void (*camera)()=nullptr;
 };
 
 // Unity's key codes: letters and digits are their ASCII values.
@@ -210,7 +212,7 @@ class Controller {
     Cursor cursor;
     bunker::desktop_touch::ListWheel listWheel;
     desktop_pad::Tuning tuning;
-    Shortcut skip, autoRun, walkToggle, pauseKey, enterKey, pageUp, pageDown, leftSkill;
+    Shortcut skip, autoRun, walkToggle, pauseKey, enterKey, pageUp, pageDown, leftSkill, cameraStyle;
     pad_native::Router native;
     bool backgroundSet=false;
     unsigned consumedKeys=0, consumedPad=0;
@@ -333,7 +335,8 @@ public:
                      std::abs(int(pad.ly))>7849) padHints=true;
             combat->pending.pad=padHints;
             if (leftSkill.sample(playing,connected,false,left)) request(desktop_pad::X|desktop_pad::Key);
-            if (playing) left=false;
+            if (cameraStyle.sample(playing,connected,read('c'),down) && core.camera) core.camera();
+            if (playing) left=down=false;
             // Require release before a held dodge can become Back, or a
             // held attack can turn on Auto Run when the wave ends.
             consumedKeys=playing ? keys : consumedKeys&keys;

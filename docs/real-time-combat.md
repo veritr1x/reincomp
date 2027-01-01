@@ -17,6 +17,7 @@ The setting is off by default and independent of gameplay presets. It applies to
 | Second weapon skill | 2 | Y / Triangle |
 | Character skill (ultimate) | 3 | RT / R2 |
 | Companion skills | 4 | LT / L2 |
+| Next camera style | C | D-pad down |
 | External techniques, when enabled | 5–8 or click the labeled button | Aim the ring with the right stick and press A / Cross |
 
 [External battle packs](portable-campaigns.md#battle-actions) can add up to four technique buttons. On a phone, tap a button while moving. A technique sends timed inputs through the normal action system. A manual action interrupts it. A quest can also supply its own tactics or activate real-time controls just for that encounter. Disable the relevant pack or its option and apply changes to release the override.
@@ -53,11 +54,21 @@ Your companions wait longer between attacks while you are attacking yourself, an
 
 A short sound plays when **DODGE** appears, on an assist and when an enemy breaks. A stronger blow pauses the picture longer, and a break pushes the camera hardest.
 
+On Bunker for Android and iOS, drag on the left to steer. Tap or hold **Attack** on the right. Use **Dodge**, **Target** and **Switch** above the party bar.
+
+## Camera
+
+Press **C** or **D-pad down** during a battle to change the camera. The name of the new style shows under the controls for a moment. The same choice is the **Camera Style** row of the in-battle **MODS** dialog. It is kept for your next battles, also after a restart.
+
+- **Cinematic** (default): behind your fighter and a little above, with a wider view of the arena.
+- **Tactical**: high above the fight, to see every enemy around you. This is the only view earlier versions had.
+- **Original**: low and close, near the height of the turn-based battle camera.
+
+Every style follows both your fighter and your target. When you run past the enemies, the lower two rise until the target is in view again. Skill shots, the push on a hit or a break and the free camera work the same in all three.
+
 Your two weapon skills sweep the camera in opposite directions. The ultimate starts with a closer, lower shot and pulls back to show the impact. The camera eases out for incoming hits and dodges. Switching characters or ending the skill returns you to the arena view. Free camera keeps priority.
 
 On desktop the arena camera measures the enemies once per wave. For a tall enemy it aims higher, lowers the viewing angle and pulls back to fit the enemy and your fighter above the party bar. It leaves room for a giant even when you target a smaller enemy, then gives the giant more space when it attacks you. The range depends on the window shape and field of view. Walls and pillars still limit how far it can pull back.
-
-On Bunker for Android and iOS, drag on the left to steer. Tap or hold **Attack** on the right. Use **Dodge**, **Target** and **Switch** above the party bar.
 
 ## Implementation
 
@@ -67,7 +78,7 @@ The controlled fighter's basic attacks use the game's own moves in order of hit 
 
 The arena samples each fighter's position on the Unity thread. Only the selected fighter uses the new gait rules. The battle controller still blends walking, running and braking. A dodge uses the original front or back step with a floor-checked landing up to 2.1 units away. Basic attacks use a quick front step to close short gaps beyond weapon reach. The game's distance checks decide when a stationary strike is enough. Skill approaches, companion movement and knockback retain their original rules.
 
-[The desktop adapter](../player/native/real-time-battle.h) resolves guest addresses for Global and Japanese 3.7.1 through [the selected profile](../game/guest.h). It checks the saved switch and encounter type before taking over the order queue. The [Unity HUD](../host/real_time_view.h) follows the actors and uses the wave counter’s font. The [arena adapter](../host/real_time_arena.h) releases the original movement lane on supported fields and retains floor and wall checks. The [camera](../host/real_time_camera.h) frames both subjects unless the free camera is active.
+[The desktop adapter](../player/native/real-time-battle.h) resolves guest addresses for Global and Japanese 3.7.1 through [the selected profile](../game/guest.h). It checks the saved switch and encounter type before taking over the order queue. The [Unity HUD](../host/real_time_view.h) follows the actors and uses the wave counter’s font. The [arena adapter](../host/real_time_arena.h) releases the original movement lane on supported fields and retains floor and wall checks. The [camera](../host/real_time_camera.h) frames both subjects unless the free camera is active. Its styles are one table in that file: the angle, the distance and how much wider than the game's own lens. Bunker's [battle mods](https://github.com/veritr1x/bunker/blob/main/native/battle/battle_mods.h) hold the chosen one and save it in `real_time_camera.conf`, beside `battle_mods.conf`.
 
 The desktop build includes Bunker's shared battle headers with desktop changes to the scheduler, controls, arena, scene, HUD and camera. When updating the pin, compare `host/real_time_*.h` with `native/real_time` in Bunker. The Linux suite checks the upstream versions of the files with desktop changes and compares the remaining headers directly. The Mods page and its battle choice come with the pinned Bunker. A fresh player build includes both combat modes.
 
@@ -75,4 +86,4 @@ The desktop build includes Bunker's shared battle headers with desktop changes t
 
 Run `player/linux/tests/run.sh /path/to/bunker` on Linux. On Windows, build `player/native/tests/real-time-battle.cpp` and `player/native/tests/desktop-input.cpp` with the same C++17 compiler used for the player. The latter links against `dinput8`, `dxguid` and `hid`.
 
-For an in-game check, start an ordinary multi-wave quest with three party members. Move toward an arena edge, hold left-click, change target and switch twice. Right-click on **DODGE**. Trigger each skill from the party bar and again with 1, 2 and 3. Check that shots begin on playback, clear obstacles and ease back after a cast or switch. Pause, resume, save the opposite mode in Mods, and check the controls and camera in the next wave. Verify that the quest completes, rewards are recorded once and the save can be reopened.
+For an in-game check, start an ordinary multi-wave quest with three party members. Move toward an arena edge, hold left-click, change target and switch twice. Right-click on **DODGE**. Trigger each skill from the party bar and again with 1, 2 and 3. Check that shots begin on playback, clear obstacles and ease back after a cast or switch. Press C or D-pad down three times and check that each style keeps both fighters in view. Pause, resume, save the opposite mode in Mods, and check the controls and camera in the next wave. Verify that the quest completes, rewards are recorded once and the save can be reopened.

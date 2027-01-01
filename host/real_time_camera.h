@@ -5,9 +5,46 @@
 #include <cstdlib>
 
 namespace bunker::battle {
+// How the player likes to watch: a low view like the turn-based battles'
+// own, the same a little higher and further back, or the overview.
+// Everything that reacts to the fight works from these and is shared.
+struct CameraStyle {
+    float pitch;        // down, in radians
+    float aim;          // the height looked at, above the player's feet
+    float base, reach;  // the distance, and what each unit to the target adds
+    float least;        // never closer than this
+    float wider;        // degrees added to the game's own field of view
+};
+// In the order of BATTLE_CAMERA_* (native/battle/battle_mods_settings.h).
+enum { CinematicCamera, TacticalCamera, OriginalCamera, CameraStyles };
+constexpr CameraStyle cameraStyles[CameraStyles]{
+    {.297f,.62f,7.4f,.347f,6.3f,4.f},
+    {.55f,.73f,7.9f,.31f,7.5f,0},
+    {.183f,.55f,6.6f,.31f,5.6f,0},
+};
+inline const CameraStyle &cameraStyle(int which) {
+    return cameraStyles[which>=0 && which<CameraStyles ? which : CinematicCamera];
+}
+// A change of style is a move of the camera, not a cut.
+inline CameraStyle toward(const CameraStyle &from,const CameraStyle &to,float k) {
+    auto mix=[k](float a,float b) { return a+(b-a)*k; };
+    return {mix(from.pitch,to.pitch),mix(from.aim,to.aim),mix(from.base,to.base),
+            mix(from.reach,to.reach),mix(from.least,to.least),mix(from.wider,to.wider)};
+}
+
+// The game's camera sets its field of view every frame. Should a frame keep
+// ours, it is not widened again.
+struct Lens {
+    float game=0, ours=0;
+    float read(float now) {
+        if (!ours || now!=ours) game=now;
+        return game;
+    }
+};
+
 struct CameraRig {
     Unity u{};
-    Object output{}, transform{}, forward{}, setForward{}, position{}, setPos{}, fov{}, dt{}, ray{};
+    Object output{}, transform{}, forward{}, setForward{}, position{}, setPos{}, fov{}, setFov{}, dt{}, ray{};
     size_t distanceOffset = 0;
     bool prepared = false;
     unsigned wave = 0;
@@ -18,6 +55,10 @@ struct CameraRig {
     bool posed=false;
     int lastImpact=-1, lastPerfect=-1;
     float recoil=0;
+    int style=CinematicCamera;  // the player's choice, and the camera on its way there
+    CameraStyle now=cameraStyles[CinematicCamera];
+    Lens lens;
+    float lastWider=0;
     static constexpr float ordinary = 2.2f;
     unsigned measuredWave=0;
     struct Size { Id id=0; float height=ordinary; };
@@ -73,6 +114,7 @@ struct CameraRig {
         position = u.method(tr,"get_position");
         setPos = u.method(tr,"set_position",1);
         fov = u.method(u.klass("UnityEngine","Camera"),"get_fieldOfView");
+        setFov = u.method(u.klass("UnityEngine","Camera"),"set_fieldOfView",1);
         dt = u.method(u.klass("UnityEngine","Time"),"get_unscaledDeltaTime");
         ray = u.method(u.klass("UnityEngine","Physics"),"Raycast",6);
         distanceOffset = u.offset(u.klass("UnityEngine","RaycastHit"),"m_Distance");
@@ -127,6 +169,7 @@ struct CameraRig {
     Frame compose(const Display &d,Vec3 me,Vec3 target,float degrees,float aspect,float seconds,bool start,
                   float targetHeight=ordinary) {
         const float size=boundedHeight(targetHeight), extra=size-ordinary;
+        now=start ? cameraStyle(style) : toward(now,cameraStyle(style),1.f-std::exp(-seconds*5.f));
         if (!std::isfinite(aspect) || aspect<=0) aspect=16.f/9;
         const bool ultimate=d.shot==SkillShot::Ultimate, second=d.shot==SkillShot::Second;
         const float age=d.shotAge;
@@ -172,7 +215,7 @@ struct CameraRig {
         Vec3 aim=add(me,delta,weight);
         // Aim between the player's feet and the enemy's crown. A skill
         // close-up follows its caster, then opens back out onto the pair.
-        aim.y=me.y+.73f+.33f*focus+.50f*extra*(1-focus);
+        aim.y=me.y+now.aim+(1.06f-now.aim)*focus+.50f*extra*(1-focus);
         // A distant lock-on can legitimately put the player over five
         // units from the centre. Never snap to the aim point on that basis.
         const float lag=length(add(aim,centre,-1));
@@ -180,14 +223,16 @@ struct CameraRig {
         const float track=start || lag>18.f ? 1.f : 1.f-std::exp(-seconds*rate);
         centre=add(centre,add(aim,centre,-1),track);
         const float zoom=std::clamp(44.f/std::clamp(degrees,30.f,78.f),.80f,1.24f);
-        const float tangent=std::tan(std::clamp(degrees,30.f,78.f)*.0087266463f);
-        const float pitch=.55f+std::clamp(-ahead*.042f,0.f,.18f)-.43f*focus
-                          -std::min(.24f,extra*.05f)*(1-focus);
-        const float wide=(7.9f+spacing*.31f)*zoom;
+        const float tangent=std::tan(std::clamp(degrees+now.wider,30.f,78.f)*.0087266463f);
+        // A close-up is the same shot in every style. A low camera gives up
+        // less of its angle to a giant.
+        const float pitch=now.pitch+std::clamp(-ahead*.042f,0.f,.18f)-(now.pitch-.12f)*focus
+                          -std::min(.24f,extra*.05f)*(now.pitch/.55f)*(1-focus);
+        const float wide=(now.base+spacing*now.reach)*zoom;
         const float pair=std::max(wide,framing(target,axis,pitch,tangent,aspect,size));
         const float range=std::max(pair+(4.4f*zoom-pair)*focus,
                                    framing(me,axis,pitch,tangent,aspect));
-        return {axis,pitch,std::clamp(range,7.5f-3.2f*focus,14.8f+2.8f*extra)};
+        return {axis,pitch,std::clamp(range,now.least-(now.least-4.3f)*focus,14.8f+2.8f*extra)};
     }
 
     float handoff(bool start,bool cleared,float seconds) {
@@ -214,7 +259,14 @@ struct CameraRig {
         follow(pos,look,seconds);
         u.set(setPos,root,lastEye);
         u.set(setForward,root,lastLook);
+        widen(cam,lens.read(u.value<float>(u.call(fov,cam))),lastWider*=std::exp(-seconds*4.f));
         return !u.failed;
+    }
+    void widen(Object cam,float game,float more) {
+        lens.ours=0;
+        if (std::abs(more)<.01f || !std::isfinite(game) || game<=1) return;
+        lens.ours=std::min(game+more,100.f);
+        u.set(setFov,cam,lens.ours);
     }
     // One step of the bridge: most of the way to the game's camera within
     // a second, never a jump.
@@ -257,7 +309,8 @@ struct CameraRig {
         }
         const float seconds=std::clamp(u.value<float>(u.call(dt)),.001f,.08f);
         const float aspect=view.v.h ? float(view.v.w)/view.v.h : 16.f/9.f;
-        const auto frame=compose(d,me,target,u.value<float>(u.call(fov,cam)),aspect,seconds,start,
+        const float game=lens.read(u.value<float>(u.call(fov,cam)));
+        const auto frame=compose(d,me,target,game,aspect,seconds,start,
                                  encounterHeight(d,goal,actor,view.actorHeight));
         float desired=frame.pitch;
         const float range=start ? frame.range :
@@ -294,6 +347,7 @@ struct CameraRig {
         }
         u.set(setPos,root,eye);
         u.set(setForward,root,look);
+        widen(cam,game,lastWider=now.wider*weight);
         lastEye=eye;
         lastLook=look;
         posed=!u.failed;

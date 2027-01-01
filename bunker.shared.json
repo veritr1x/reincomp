@@ -157,7 +157,7 @@
   },
   "host/real_time_art.h": {
     "from": "native/real_time_art.h",
-    "sha256": "a1a224825f80d2f0453ae36662e8ea5544a3a90d425bb16c058169862e30c300"
+    "sha256": "1e2b3d7c80f30c0128c184e0b3987d8a83f19c9c2acbfd4fd4965d4291fa0909"
   },
   "host/real_time_touch.h": {
     "from": "native/real_time_touch.h",

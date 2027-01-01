@@ -443,9 +443,24 @@ void realTime() {
     r.pad.lx=32767;
     CHECK(tick().stick.x>.9f);
     r.pad.lx=0;
+    // C and D-pad down: the next camera style, once a press, and nothing else of the battle's.
+    static int styles;
+    styles=0;
+    r.c.core.camera=[]{ ++styles; };
+    r.pad.down=true;
+    CHECK(tick().stick.y==0);
+    tick();
+    CHECK(styles==1 && requests.empty());
+    r.pad.down=false; tick();
+    keys={'c'}; tick(); tick();
+    CHECK(styles==2);
+    keys.clear(); tick();
     r.f.covered=true;
     tick(); tick();
     CHECK(input.cancel && !input.held);
+    r.pad.down=true; tick();
+    CHECK(styles==2);
+    r.pad.down=false; tick();
     r.f.covered=false;
     tick(); tick();
     CHECK(!input.attack && !input.dodge && !input.held);

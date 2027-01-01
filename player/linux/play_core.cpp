@@ -40,6 +40,7 @@ bool linuxStoryInput(const reincomp::stories::Input &input) {
 extern "C" {
 void *il2cpp_resolve_icall(const char *);
 #include "controller_actions.h"
+#include "battle_mods.h"
 #include "free_cam.h"
 #include "voice_language.h"
 #define IL2CPP(name) void il2cpp_##name();
@@ -104,6 +105,9 @@ void state(play_controller::CoreState *out) {
     std::memcpy(out,&s,sizeof s);
 }
 bunker::battle::Scene battleScene;
+static_assert(int(bunker::battle::CinematicCamera)==BATTLE_CAMERA_CINEMATIC && int(bunker::battle::TacticalCamera)==BATTLE_CAMERA_TACTICAL &&
+              int(bunker::battle::OriginalCamera)==BATTLE_CAMERA_ORIGINAL && int(bunker::battle::CameraStyles)==BATTLE_CAMERAS,
+              "the camera styles must match battle_mods_settings.h");
 void settings(const char *text,float *out) {
     control_hints::refresh(battleScene.view,text);
     linuxPadNativeSettings(text);
@@ -123,6 +127,7 @@ static unsigned hostBacks() {
     return (arrow>>1)==(backs>>1) ? arrow : backs;
 }
 
+int linuxBattleRunning();
 play_controller::Core linuxPadCore() {
     play_controller::Core core;
     core.request=bunker_pad_request;
@@ -133,6 +138,8 @@ play_controller::Core linuxPadCore() {
     core.backs=hostBacks;
     core.native=linuxPadNative();
     core.background=linuxPadBackground;
+    // The press and the frame that shows it both come on Unity's main thread.
+    core.camera=[] { if (linuxBattleRunning()) battle_mods_next_camera(); };
 #ifdef REINCOMP_STORY_LOG
     core.pause=story_pause_key;
 #endif
@@ -188,6 +195,7 @@ void RealTimeBattleFrame(const bunker::battle::Display *state,bunker::battle::In
 void RealTimeBattleHud(const bunker::battle::Display *state,bunker::battle::MotionSample *motion) {
     battleScene.update(state,combatMs(),motion);
 }
+int linuxBattleRunning() { return battleScene.running(combatMs()); }
 void *linuxFreeCamLateUpdate() { return freeCamLateUpdate.load(std::memory_order_acquire); }
 void linuxFreeCamLate(void *brain) {
     free_cam_late(brain);
@@ -246,6 +254,7 @@ void linuxPadFrame(bool covered) {
     linuxStoryFrame(resolve,say,shown.screen==PAD_SCREEN_FIELD && !modStories.opened);
 #endif
     freeCamFrame();
+    battleScene.watch(battle_mods_camera(),combatMs());
     battleScene.render(resolve,say,combatMs());
     static const ReincompSceneHost sceneHost{resolve,il2cpp_resolve_icall,say};
     external_scenes::frame(sceneHost);

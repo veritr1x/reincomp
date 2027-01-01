@@ -652,6 +652,7 @@ static void feedback() {
     assert(!tempo.applied && rate==0);
 
     CameraRig rig;
+    rig.style=TacticalCamera;
     rig.heading={0,0,1};
     Display d{};
     d.shot=SkillShot::Ultimate;
@@ -925,8 +926,10 @@ static void cinematics() {
             assert(CameraRig::length(CameraRig::add(walk.lastEye,before,-1))<.5f);
         }
         assert(CameraRig::length(CameraRig::add(eye,walk.lastEye,-1))<2.f && walk.lastEye.z>-4.f);
+        for (int style : {CinematicCamera,TacticalCamera,OriginalCamera})
         for (auto shot : {SkillShot::First,SkillShot::Second,SkillShot::Ultimate}) {
             CameraRig rig;
+            rig.style=style;
             rig.heading={0,0,1};
             Display d;
             const auto frame=[&](bool start=false) {
@@ -940,7 +943,10 @@ static void cinematics() {
                 assert(std::abs(CameraRig::length(f.axis)-1)<.0001f && f.range>=4 && f.range<=14.8f);
                 if (i==fps/2) {
                     assert((shot==SkillShot::Second ? -1 : 1)*f.axis.x>.16f);
-                    assert(f.range<wide.range-1 && f.pitch<wide.pitch-.12f);
+                    // A push in every style: the lower it is, the less it drops.
+                    const float push=(wide.pitch-.12f)/.43f;
+                    assert(f.range<wide.range-(style==OriginalCamera ? .3f : .6f) && f.pitch<wide.pitch-.12f*push);
+                    if (style==TacticalCamera) assert(f.range<wide.range-1);
                     if (shot==SkillShot::Ultimate) assert(f.range<6 && f.pitch<.25f);
                 }
             }
@@ -989,11 +995,12 @@ static void targetFraming() {
 
     rig.heading={0,0,1};
     Vec3 me{};
-    for (float aspect:{9.f/16,4.f/3,16.f/9,21.f/9}) {
+    for (int style:{CinematicCamera,OriginalCamera,TacticalCamera}) for (float aspect:{9.f/16,4.f/3,16.f/9,21.f/9}) {
         for (float height:{4.f,8.f,12.f}) for (float fov:{36.f,44.f,60.f}) {
             for (auto target:{Vec3{0,0,4},Vec3{2,0,2},Vec3{-1,0,-2}}) {
+                rig.style=style;
                 const auto f=rig.compose(d,me,target,fov,aspect,1.f/60,true,height);
-                const float tangent=std::tan(fov*.0087266463f);
+                const float tangent=std::tan((fov+rig.now.wider)*.0087266463f);
                 // Independently project the player's feet and the target's
                 // crown into the space between the two HUD bands.
                 for (auto p:{me,target,Vec3{target.x,height,target.z}}) {
@@ -1018,6 +1025,56 @@ static void targetFraming() {
     assert(rig.centre.y<high && rig.centre.y>2);
     for (int i=0;i<90;++i) step(2,false);
     assert(std::abs(rig.centre.y-.73f)<.01f);
+}
+
+// What each style shows of an ordinary fight, at the field of view the
+// game's own battles use.
+static void styles() {
+    Display d{};
+    d.wave=1;
+    CameraRig rig;
+    rig.heading={0,0,1};
+    const auto shot=[&](int style,bool start=true) {
+        rig.style=style;
+        return rig.compose(d,{0,0,0},{0,0,4},55,16.f/9,1.f/60,start);
+    };
+    const float degrees=57.29578f;
+    const auto low=shot(OriginalCamera);
+    const float lowHeight=rig.centre.y+low.range*std::sin(low.pitch);
+    const auto middle=shot(CinematicCamera);
+    const float middleHeight=rig.centre.y+middle.range*std::sin(middle.pitch);
+    const auto high=shot(TacticalCamera);
+    assert(low.pitch*degrees>10 && low.pitch*degrees<12 && lowHeight>1.4f && lowHeight<2);
+    assert(middle.pitch*degrees>16 && middle.pitch*degrees<18 && middleHeight>lowHeight+.5f);
+    assert(middle.range>low.range*1.10f && middle.range<low.range*1.15f);
+    assert(std::abs(high.pitch-.55f)<.0001f && std::abs(high.range-7.5f)<.0001f && rig.centre.y==.73f);
+    // Changing it is one smooth move, and lands on the same picture.
+    auto last=high;
+    for (int i=0;i<90;++i) {
+        const auto f=shot(OriginalCamera,false);
+        assert(f.pitch<=last.pitch && last.pitch-f.pitch<.035f && std::abs(last.range-f.range)<.2f);
+        last=f;
+    }
+    assert(std::abs(last.pitch-low.pitch)<.002f && std::abs(last.range-low.range)<.01f);
+    Scene scene;
+    scene.watch(OriginalCamera,50);
+    assert(!scene.view.note && scene.rig.style==OriginalCamera);
+    scene.watch(CinematicCamera,60);
+    assert(scene.view.note && scene.rig.style==CinematicCamera);
+    scene.watch(CinematicCamera,1860);
+    assert(!scene.view.note);
+    // A long frame is no end of the battle for the MODS dialog's row.
+    Display fighting;
+    fighting.wave=1;
+    fighting.player=17;
+    scene.update(&fighting,2000);
+    assert(scene.running(2400) && !scene.active(2400) && !scene.running(4100));
+    scene.update(nullptr,2500);
+    assert(!scene.running(2500));
+    Lens lens;
+    lens.read(55);
+    lens.ours=59;
+    assert(lens.read(59)==55 && lens.read(45)==45);
 }
 
 static void footwork() {
@@ -1226,6 +1283,7 @@ int main() {
     feedback();
     cinematics();
     targetFraming();
+    styles();
     footwork();
     devices();
     simulation();

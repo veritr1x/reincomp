@@ -276,7 +276,7 @@ Level-349 save (`work/userdump/install`, probe DLLs swapped in for the test, the
 | LT / RT | — | companion (none here) / own skill | — |
 | L3 / R3 | walk toggle / — | — / target | — |
 | Start | Mom menu | battle menu | — |
-| D-pad | walks; focus under overlays | up: auto, right: speed; focus in menus | focus |
+| D-pad | walks; focus under overlays | up: auto, right: speed, left: skill 1, down: camera style; focus in menus | focus |
 
 Resolved on 2026-12-19:
 - **Y in a story.** The scene SKIP is `Dark.View.HeadUpDisplay.Mission.RecollectionMenuAction`. A tap in its
