@@ -3,12 +3,22 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.18.0 (2027-01-01)
+
+### Story controls
+
+- Open **LOG** beside SKIP or AUTO to reread up to 120 recent lines and see who said them. The story pauses while the log is open. Your recent dialogue stays available after a restart.
+- Press **P** on Windows or Linux to pause and resume the story. In **Pod Programs › Mods › Interface**, you can add a pause button or hide LOG. These controls leave battles and movies running.
+
+### Brazilian Portuguese
+
+- [Bunker 2.19.0](https://github.com/veritr1x/bunker/releases/tag/v2.19.0) includes **Português (Brasil)** for the game, the Archive and Bunker. Thanks to **HunterBr2099** for the translation. Choose it in **Pod Programs › Language**, keep Global set to English and return to the title screen if prompted.
 
 ### Switch
 
 - The player checks for a new release when it starts and can install it on the console. Your game files, saves and settings stay in place, and the previous version is kept until the new one has started twice. Choose whether to check, and whether to ask first, under **Options**. Replace the NRO by hand once more to get this version.
 - Global and JP now include the Notices list, articles and Premium announcement artwork in the NRO. The updater reuses the installed pack when it matches the new release and downloads a verified replacement when needed.
+- Back up your Switch folder and replace only the NRO from the [web builder](https://veritr1x.github.io/bunker/). Keep your saves and `revision/0` in place.
 
 ## 1.17.0 (2027-01-01)
 
