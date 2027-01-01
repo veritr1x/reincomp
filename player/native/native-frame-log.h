@@ -391,7 +391,7 @@ static void pollBunkerTitle(){
 // The story's recent dialogue, its pause and the buttons for both (Bunker's story_log.c, story_pause.c and story_hud.c;
 // issue 63): each line the game shows goes to dialogue.log beside the save, which the log in the game reads. The story
 // pauses for the key (P), for the button beside the game's SKIP, and while the log is open.
-// story_buttons.conf hides the buttons (Pod Programs > Mods).
+// story_buttons.conf says which buttons show (Pod Programs > Mods).
 static void storyFrame(bool key){
 #ifdef REINCOMP_STORY_LOG
     static const bool installed=std::getenv("REINCOMP_INSTALL_ROOT")!=nullptr;

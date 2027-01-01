@@ -163,7 +163,7 @@ def main():
         app.state.desktop_controller = 'windows'
         # This player flies the camera (Bunker's free_cam.c, desktop-input.h): Pod Programs > Mods offers the switch.
         app.state.free_camera = True
-        # The story's pause and LOG buttons (Bunker's story_hud.c): Mods offers to hide them.
+        # The story's pause and LOG buttons (Bunker's story_hud.c): Mods chooses which of them show.
         app.state.story_buttons = True
         app.state.real_time_battles = "desktop"
         @app.get('/bunker/archive')

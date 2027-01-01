@@ -13,7 +13,6 @@ inline bool storyHudInput(const reincomp::stories::Input &input) {
     next.width=input.width; next.height=input.height;
     next.seconds=input.dt;
     next.press=input.click;
-    next.choose=input.choose;
     next.held=input.pointerHeld;
     next.back=input.back;
     next.buttons=input.gameButtons!=0;

@@ -116,9 +116,11 @@ This also changes the event and summon schedule. You don’t need to use
 
 ## Reading recent dialogue again
 
-Missed a line in a 3D scene or on a walk through the Cage? On Windows and Linux, press **LOG** beside the game's SKIP or AUTO button. It shows the latest lines with their speakers over the scene, the newest at the bottom. Scroll with the mouse wheel, by dragging, or with the arrow keys, the D-pad or the left stick. The X, Esc or B closes it. The story stays paused while it is open. Battles don't pause.
+Missed a line in a 3D scene or on a walk through the Cage? Press **LOG** beside the game's SKIP or AUTO button. It shows the latest lines with their speakers over the scene, the newest at the bottom. Scroll with the mouse wheel, by dragging or swiping, or with the arrow keys, the D-pad or the left stick. The X, Esc or B closes it. The story stays paused while it is open. Battles don't pause.
 
-The pause button next to it holds the story until you press it again, like the P key. In a story scene both buttons come and go with SKIP: click or tap near the top right corner to see them. In the Cage they show with AUTO and while somebody speaks. To hide either button, use **Pod Programs → Mods → Interface**. The change shows at once, and the P key keeps working.
+In a story scene LOG comes and goes with SKIP: click or tap near the top right corner to see it. In the Cage it comes and goes with AUTO. Lines from a talk without AUTO are in the log afterwards.
+
+On Windows and Linux, P pauses the story. For a pause button next to LOG, turn on **Pod Programs → Mods → Interface → Show the story’s pause button**. You can hide LOG there too. Both changes show at once. While the story is paused, the buttons fade after a moment. Click or tap anywhere to bring them back.
 
 Lines appear as the game shows them, in the game's language, and stay in the log after a restart. It shows up to 120 of the latest lines. Movie subtitles are not included. Every scene is also in the [Archive](#archive).
 
@@ -283,7 +285,7 @@ Xbox and PlayStation show different names for the same controller buttons. **Bas
 - Mouse or touch: tap and drag.
 - Move with WASD, the arrow keys, the left stick or the D-pad. Hold Left Shift to walk, or toggle walking with Tab or a left-stick click (L3). A gentle stick tilt also gives you fine movement.
 - Press R, Xbox X or PlayStation Square to toggle field auto-run when the Auto button is available.
-- Press P, or the pause button beside SKIP or AUTO, to pause the story while you read, and again to go on. Two bars at the top of the screen show that it is paused. This works in 3D scenes, in the storybook and while you walk, but not in battles or movies.
+- Press P to pause the story while you read, and again to go on. Mods can add a [pause button](#reading-recent-dialogue-again) as well. Two bars at the top of the screen show that it is paused. This works in 3D scenes, in the storybook and while you walk, but not in battles or movies.
 - Aim with the right stick or swipe the DualSense touchpad with one finger. By default the controller ring fades after one second and hides as soon as you use the mouse.
 - Press A, Cross or the DualSense touchpad to tap at the controller ring’s position. Esc, Mouse Back, B or Circle goes back. Space, Y or Triangle skips.
 - On Windows and Linux, the controller also acts directly on the screen the game shows, and each action below has a key. Bunker → Pod Programs → Controller shows them with pictures and holds the settings.
