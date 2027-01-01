@@ -233,6 +233,20 @@ class Publishing(unittest.TestCase):
         self.assertNotIn("switchRelease", lock)
         self.assertIn("switchRelease", old)
 
+    def test_companion_rebuild_keeps_the_tagged_template_pins(self):
+        world = {"region": "global", "sha256": "a" * 64}
+        japan = {"region": "jp", "sha256": "b" * 64, "noticePack": {"size": 100}}
+        jp = {"switchRelease": japan, "portable": {"bunkerVersion": "2.19.0"}}
+        release = {"switchRelease": world, "jp": jp}
+        argv = ["jp_pages.py", "offline.zip", "--bunker", "bunker", "--out", "site", "--switch-dir", "templates"]
+        with (patch.object(sys, "argv", argv), patch.object(jp_pages, "desktop_release"),
+              patch.object(jp_pages.json, "loads", return_value=release),
+              patch.dict(sys.modules, {"build_site": Mock()}), patch.object(jp_pages, "stage") as stage,
+              patch.object(sys, "path", sys.path.copy())):
+            jp_pages.main()
+        self.assertEqual(stage.call_args.args[1], jp)
+        self.assertEqual(stage.call_args.args[4:], (Path("templates/BunkerJP.nro"), (Path("templates/BunkerGlobal.nro"), world)))
+
     def test_publisher_requires_both_original_console_templates(self):
         def pin(region, data):
             return {"format": 3, "region": region, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}

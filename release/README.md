@@ -174,7 +174,7 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
    `--jp-output preview/reincomp --output preview/bunker`. Serve the common
    parent and test both input pairs on both desktop tabs. For the complete
    Pages preview, include the matching mobile bundles and add
-   `--pages --switch-source . --switch-runtime "$templates/BunkerGlobal.nro"`
+   `--pages --switch-companion --switch-source . --switch-runtime "$templates/BunkerGlobal.nro"`
    and `--switch-jp-runtime "$templates/BunkerJP.nro"`. Check both
    Switch builds and confirm that mixed-region inputs fail. Keep complete
    Windows compiler kits for the offline builder. The hosted page can omit
@@ -210,7 +210,8 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
    ```
 
    This stages the JP browser kit, Linux runtime, JP-only offline builder
-   and both empty console templates. The public release lists each template
+   and both empty console templates. The companion site hosts both compressed
+   templates so the mobile language packs fit on the main site. The public release lists each template
    as `reincomp-switch-<region>-template-<version>.nro.bin` and pins its
    uncompressed size and SHA-256. Keep the player EXE, PAK, game TAR, originals, test
    profiles and resource library private. Restage Bunker with

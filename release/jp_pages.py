@@ -92,8 +92,8 @@ def check_contents(archive, base, files, jp):
         raise ValueError("The JP builder files do not match the kit and release pins")
 
 
-def stage(builder, jp, out, bunker, template=None):
-    """Reconstruct just the public, hash-checked kit and notice parts."""
+def stage(builder, jp, out, bunker, template=None, global_template=None):
+    """Host both empty Switch templates alongside the JP kit and notice parts."""
     sys.path.insert(0, str(bunker / "web"))
     import build_site
 
@@ -147,6 +147,11 @@ def stage(builder, jp, out, bunker, template=None):
             staged = build_site.desktop_release(out, package["bunkerVersion"], kit, runtime, pin, "jp")
         if {**staged, "separateSite": True} != info:
             raise ValueError("JP Pages metadata does not match the release")
+        if global_template:
+            path, expected = global_template
+            pin = build_site.switch_release(out, path, "global", pages=True, versions=(package["bunkerVersion"], VERSION))
+            if pin != expected:
+                raise ValueError("Global Switch template does not match the release")
         build_site.notice_bundle(notices, out / "bundles")
     (out / "desktop-jp.json").write_text(json.dumps(info), encoding="utf-8")
     size = build_site.check_output(out)
@@ -225,11 +230,10 @@ def main():
         p.error("--publish-dir requires --jp-lock and --linux-runtime")
     if a.publish_dir and not a.switch_dir:
         p.error("--publish-dir requires --switch-dir with both console templates")
-    if a.switch_dir and not a.jp_lock:
-        p.error("--switch-dir needs a local JP candidate")
     desktop_release("jp", a.jp_lock)
     lock = ROOT / "release.lock.json"
-    jp = json.loads((a.jp_lock or lock).read_bytes())["jp"]
+    release = json.loads((a.jp_lock or lock).read_bytes())
+    jp = release["jp"]
     if a.jp_lock:
         jp["offline"] = {"file": a.builder.name, "sha256": digest(a.builder)}
     templates = {}
@@ -237,14 +241,17 @@ def main():
         sys.path.insert(0, str(a.bunker.resolve() / "web"))
         import build_site
         versions = (jp["portable"]["bunkerVersion"], VERSION)
-        # Check both regions before copying anything to the publish folder.
-        with tempfile.TemporaryDirectory() as tmp:
-            for region, label in (("global", "Global"), ("jp", "JP")):
-                path = a.switch_dir / f"Bunker{label}.nro"
-                pin = build_site.switch_release(Path(tmp), path, region, pages=True, versions=versions)
-                templates[region] = path, pin
+        for region, label in (("global", "Global"), ("jp", "JP")):
+            path = a.switch_dir / f"Bunker{label}.nro"
+            if a.jp_lock:
+                pin = build_site.switch_release(None, path, region, pages=True, versions=versions)
+            else:
+                pin = (jp if region == "jp" else release)["switchRelease"]
+            templates[region] = path, pin
         a.switch_jp_runtime, jp["switchRelease"] = templates["jp"]
-    stage(a.builder, jp, a.out.resolve(), a.bunker.resolve(), a.switch_jp_runtime)
+    if "noticePack" in jp.get("switchRelease", {}) and not a.switch_dir:
+        p.error("This release hosts both Switch templates. Supply --switch-dir.")
+    stage(a.builder, jp, a.out.resolve(), a.bunker.resolve(), a.switch_jp_runtime, templates.get("global"))
     if a.publish_dir:
         attach(a.publish_dir, lock, jp, (a.jp_lock.with_name(jp["browserKit"]["file"]), a.linux_runtime, a.builder), templates)
 

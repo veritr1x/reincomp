@@ -54,6 +54,14 @@ jobs:
           gh release download "$TAG" --pattern "$template"
           echo "$sha  $template" | sha256sum --check
           echo "template=$template" >> "$GITHUB_OUTPUT"
+          if jq -e '.switchRelease.noticePack' release.lock.json >/dev/null; then
+            mkdir templates
+            mv "$template" templates/BunkerJP.nro
+            sha=$(jq -er '.switchRelease | select(.format == 3 and .region == "global") | .sha256' release.lock.json)
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+            gh release download "$TAG" --pattern "reincomp-switch-global-template-$version.nro.bin" --output templates/BunkerGlobal.nro
+            echo "$sha  templates/BunkerGlobal.nro" | sha256sum --check
+          fi
           echo "bunker=v$bunker" >> "$GITHUB_OUTPUT"
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -66,11 +74,14 @@ jobs:
             web
             fonts/noto
           persist-credentials: false
-      - name: Stage the checked JP desktop kit, notices and empty Switch template
+      - name: Stage the checked JP desktop kit, notices and empty Switch templates
         env:
           BUILDER: ${{ steps.inputs.outputs.asset }}
           TEMPLATE: ${{ steps.inputs.outputs.template }}
-        run: python3 release/jp_pages.py "$BUILDER" --out site --bunker .bunker --switch-jp-runtime "$TEMPLATE"
+        run: |
+          args=(--switch-jp-runtime "$TEMPLATE")
+          if [ -d templates ]; then args=(--switch-dir templates); fi
+          python3 release/jp_pages.py "$BUILDER" --out site --bunker .bunker "${args[@]}"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
