@@ -70,6 +70,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 <h2 id="release-message"></h2>
 <div class="update-line"><span id="installed-version"></span><a id="release-notes" target="_blank" rel="noopener">{{ t('launcher.main.whats_new') }} ›</a></div>
 <div class="update-actions"><button class="solid" id="install-update" hidden disabled>Update and restart</button><a class="solid" id="update-builder" target="_blank" rel="noopener">Build this release</a>
+<button class="outline" id="compile-update" hidden disabled>Compile locally</button>
 <button class="outline" id="later" autofocus>{{ t('launcher.main.later') }}</button><button class="outline" id="skip">{{ t('launcher.main.skip') }}</button></div></div></div></dialog>
 <iframe id="update-worker" title="{{ platform|default('Linux' if linux else 'Windows') }} update" hidden referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
 <dialog id="options" aria-label="{{ t('launcher.main.options') }}"><div class="panel"><div class="scroll">
@@ -204,7 +205,7 @@ let overview=el('overview');
 const design=el('new-design');
 const hostButtons=new Map([['files','choose'],['options','more'],['server','server-ports'],['deploy','deploy']]);
 const programs=new Map([['programs','/'],['archive','/bunker/archive']]);
-const updateButtons=new Map([['update-install','install-update'],['update-builder','update-builder'],
+const updateButtons=new Map([['update-install','install-update'],['update-compile','compile-update'],['update-builder','update-builder'],
   ['update-notes','release-notes'],['update-later','later'],['update-skip','skip']]);
 for(const page of ['users','items','story','patcher','missions','decks','costumes','weapons','display','backups'])programs.set(page,'/'+page);
 let filesReady=false,serviceBusy=false,requestingStop=false;
@@ -248,6 +249,7 @@ function overviewUpdate(){
   if(postponed)return {available:true};
   return {available:true,title:offer.title,detail:offer.detail,actions:{
     install:offer.portable?el('install-update').textContent:'',builder:offer.portable?'':el('update-builder').textContent,
+    compile:offer.localCompiler?el('compile-update').textContent:'',
     notes:el('release-notes').textContent.replace(/\s*›$/,''),later:el('later').textContent,skip:el('skip').textContent}};
 }
 // Show the offer where the player looks: in the overview when it can, else
@@ -472,7 +474,7 @@ function renderState(s){
   el('auto-deploy').textContent=words[s.autoDeploy?'menu.auto_deploy_on':'menu.auto_deploy_off'];
   el('auto-deploy').disabled=s.busy||s.deployed;
   activeSession=s.services||s.deployed;
-  el('install-update').disabled=s.busy||(s.services&&!s.running);
+  el('compile-update').disabled=el('install-update').disabled=s.busy||(s.services&&!s.running);
   el('auto-install').hidden=!s.portableUpdate||!!settings?.managed;
   el('deploy').disabled=s.busy||(!inGame&&(!s.ready||s.deployed||checkingStartup));
   const paired=settings?.serverHost?.includes('~');
@@ -480,10 +482,12 @@ function renderState(s){
     const unavailable=paired&&link.pathname!=='/';
     link.setAttribute('aria-disabled',String(unavailable||!s.ready||s.busy||(s.deployed&&!inGame)));
   }
-  const progress=s.busy&&!s.ready&&s.message.match(/(\d+)%/), message=[s.message,s.left].filter(Boolean).join(' · ');
+  const progress=(s.updating||s.busy&&!s.ready)&&s.message.match(/(\d+)%/), message=[s.message,s.left].filter(Boolean).join(' · ');
+  el('meter').setAttribute('aria-label',s.updating?words['update.installing']:words['main.game_files']);
   el('meter').hidden=el('progress-label').hidden=!progress;
   if(progress){el('meter').style.setProperty('--progress',progress[0]);el('meter').setAttribute('aria-valuenow',progress[1]);el('progress-label').textContent=message}
-  return progress?words['main.keep_open']:message||(s.ready?'':words['main.choose_files_hint']);
+  if(progress)return s.updating?'':words['main.keep_open'];
+  return message||(s.ready?'':words['main.choose_files_hint']);
 }
 // The overview shows the shaders in its banner, also when it loads during a
 // start: the page stays blank for it until reveal(). The original page and older
@@ -522,8 +526,9 @@ async function readState(){
   fastPoll=s.busy||s.updating||(s.services&&!s.running)||(s.deployed&&!inGame);
   const percent=s.message.match(/(\d+)%/),lines=(...text)=>text.filter(Boolean).join('\n');
   const now={title:s.message.replace(/[\s·]*\d+%.*/,''),progress:percent&&Number(percent[1])};
-  step=percent&&(s.busy||starting)?{...now,detail:lines(s.left,s.busy&&words['main.keep_open']),working:true}:null;
-  const nextUpdating=s.updating?{...now,detail:lines(s.left)}:null;
+  step=!s.updating&&percent&&(s.busy||starting)?{...now,detail:lines(s.left,s.busy&&words['main.keep_open']),working:true}:null;
+  const transfer=percent&&s.message.endsWith(' MiB')?s.message.slice(percent.index):'';
+  const nextUpdating=s.updating?{...now,detail:lines(transfer,s.left)}:null;
   if(JSON.stringify(nextUpdating)!==JSON.stringify(updating)){updating=nextUpdating;if(updating)offer=null;syncOverview()}
   if(s.updating){pendingAuto=false;release.close()}
   if(pendingAuto&&!activeSession&&!el('install-update').disabled){
@@ -776,13 +781,15 @@ async function checkUpdate(manual,startup=false){
   if(waiting){checkingStartup=true;lastPaint='';el('deploy').disabled=true;syncOverview()}
   try{
     const r=await fetch('update',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error(await r.text());
-    const {version,current,available,portable}=await r.json();
+    const {version,current,available,portable,localCompiler}=await r.json();
     if(!manual&&!settings.updates)return;
     if(!available){
       pendingAuto=false;offer=null;presentOffer();if(manual)notice(words['menu.check_updates'],'re[in]comp '+current+' is up to date.');return;
     }
     latest=version;
     el('install-update').hidden=!portable;
+    el('compile-update').hidden=!portable||!localCompiler;
+    el('install-update').textContent=localCompiler?'Download runtime':'Update and restart';
     el('update-builder').hidden=portable;
     if(manual){postponed=false;if(settings.skipped)await prefs({skipped:''})}
     el('release-message').textContent=words['main.update_available'].replace('__VERSION__',version);
@@ -790,7 +797,7 @@ async function checkUpdate(manual,startup=false){
     const tag='v'+encodeURIComponent(version);
     el('release-notes').href='https://github.com/veritr1x/reincomp/releases/tag/'+tag;
     el('update-builder').href={% if linux %}'https://veritr1x.github.io/bunker/'{% else %}'https://github.com/veritr1x/reincomp/blob/'+tag+'/BUILDING.md#build-the-portable-exe'{% endif %};
-    offer={title:el('release-message').textContent,detail:el('installed-version').textContent,portable};
+    offer={title:el('release-message').textContent,detail:el('installed-version').textContent,portable,localCompiler};
     if(postponed||settings.skipped===latest){pendingAuto=false;presentOffer();return}
     presentOffer();
     pendingAuto=portable&&!manual&&settings.autoInstall;
@@ -801,12 +808,19 @@ async function checkUpdate(manual,startup=false){
   }
 }
 el('check-updates').onclick=()=>{closeOptions();checkUpdate(true)};
-el('install-update').onclick=()=>{
+function installUpdate(local){
+  if(local&&!offer?.localCompiler)return;
+  if(local&&!confirm('Download the compiler and player files, then restart and compile on this PC? Compilation can take hours. Reopen the EXE to resume.'))return;
   pendingAuto=false;
   if(activeSession&&!confirm(inGame?'Close the game, stop Lunar Tear, and install the update?':'Stop Lunar Tear and install the update?'))return;
   release.close();offer=null;syncOverview();
-  act('install-update',activeSession?'install-update?stop=1':'install-update');
-};
+  const params=new URLSearchParams();
+  if(activeSession)params.set('stop','1');
+  if(local)params.set('runtime','local');
+  act('install-update','install-update'+(params.size?'?'+params:''));
+}
+el('install-update').onclick=()=>installUpdate(false);
+el('compile-update').onclick=()=>installUpdate(true);
 el('auto-install').onclick=async()=>{try{await prefs({autoInstall:!settings.autoInstall})}catch(error){detail(error.message)}};
 el('later').onclick=()=>{pendingAuto=false;postponed=true;presentOffer();update()};
 release.addEventListener('cancel',()=>{pendingAuto=false;postponed=true});

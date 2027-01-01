@@ -2,7 +2,36 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 import {profiles} from "../build-objects.mjs";
-import {compileWindows} from "../compiler.mjs";
+import {createHash} from "node:crypto";
+import {compileWindows,runtimeDownload} from "../compiler.mjs";
+
+const sha = text => createHash("sha256").update(text).digest("hex");
+
+test("runtime progress spans parts and only reaches 100% after verification", async t => {
+  const pieces = ["abc", "defgh"];
+  const parts = pieces.map(data => ({sha256:sha(data),size:data.length}));
+  const progress = [];
+  t.mock.method(globalThis, "fetch", async url => new Response(pieces[Number(url.pathname.slice(-3))-1]));
+  const blob = await runtimeDownload(parts, ({received,total}) => progress.push([received,total]));
+  assert.equal(await blob.text(), "abcdefgh");
+  assert.deepEqual(progress, [[0,8],[3,8],[8,8]]);
+  pieces[1] = "xxxxx";
+  progress.length = 0;
+  await assert.rejects(runtimeDownload(parts, ({received}) => progress.push(received)), /Damaged browser kit/);
+  assert.deepEqual(progress,[0,3]);
+});
+
+test("local mode requires a matching manifest and never silently downloads the runtime", async t => {
+  const kit = JSON.stringify({files:{}});
+  const manifest = JSON.stringify({format:1,size:1,parts:[{}],kitSHA256:sha(kit)});
+  const fetched = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    fetched.push(url.pathname.split("/").at(-1));
+    return new Response(url.pathname.endsWith("kit.json")?kit:manifest);
+  });
+  await assert.rejects(compileWindows({preparedRuntime:sha(manifest),compileLocally:true}),/no local Windows compiler/);
+  assert.deepEqual(fetched,["runtime.json","kit.json"]);
+});
 
 test("the browser and native builders verify the same regional masters", async () => {
   const regions = JSON.parse(await readFile(new URL("../../../game/regions.json", import.meta.url), "utf8"));

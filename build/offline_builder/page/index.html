@@ -28,6 +28,8 @@
 <label>Original <span id="regions">Global</span> 3.7.1 ARM64 game (.apk, .apkm, .xapk or .apks) <input type="file" id="game" accept=".apk,.apkm,.xapk,.apks" multiple></label>
 <label>Original master data, <code id="expected">20240404193219.bin.e</code> <input type="file" id="master" accept=".e"></label>
 <p id="file-status" role="status"></p>
+<label id="compiler" hidden><input type="checkbox" id="local"> Compile the Windows runtime on first launch instead of using the bundled runtime. This can take hours.</label>
+<progress id="runtime-progress" aria-label="Loading bundled runtime" hidden></progress>
 <p><button id="build" disabled>Build</button></p>
 <pre id="log" aria-live="polite"></pre>
 <script type="module" src="builder.js"></script>

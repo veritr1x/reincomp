@@ -18,12 +18,14 @@ def windows_executable(path, expected=None):
     return data
 
 
-def bundle_compiler(kit, index, tools, node):
+def bundle_compiler(kit, index, tools, node, *, dual=False):
     """Use a separate archive so prepared downloads never have to fetch it."""
     native = Path(__file__).resolve().parents[1]/'recompiler/native'
     manifest = json.loads((tools/'tools.json').read_bytes())
     if manifest['format'] != 1:
         raise ValueError('Unsupported native compiler version')
+    if dual and manifest.get('host') != 'x86_64-w64-mingw32':
+        raise ValueError('Set first_launch_tools to the standalone Windows x64 compiler bundle built with --host x86_64-w64-mingw32')
     members = {'game/compiler/node.exe': windows_executable(node),
                'licenses/compiler/node.txt': (node.parent/'LICENSE').read_bytes()}
     for name in ('lift', 'poll', 'coff', 'ld'):
@@ -59,14 +61,29 @@ def bundle_compiler(kit, index, tools, node):
     config = {'files': {name:index['files'][name] for name in inputs}, 'worker':manifest.get('worker', 0)}
     members['game/compiler/web/kit.json'] = json.dumps(config, sort_keys=True).encode()
     buf = io.BytesIO()
+    # Global and JP use identical tool binaries. Put those first so the two
+    # Pages projects can each serve half, without duplicating them per region.
+    common = sorted(name for name in members if name.endswith('.exe'))
     with ZipFile(buf, 'w') as archive:
-        for name, data in sorted(members.items()):
+        for name in common:
+            archive.writestr(ZipInfo(name), members[name], ZIP_DEFLATED, compresslevel=5)
+        shared = buf.tell()
+        for name in sorted(members.keys() - set(common)):
+            data = members[name]
             archive.writestr(ZipInfo(name), data, ZIP_DEFLATED, compresslevel=5)
     buf.seek(0)
     parts = []
-    while block := buf.read(48*1024*1024):
-        name = f'compiler.part{len(parts)+1:02d}'
+
+    def add(name, block):
         (kit/name).write_bytes(block)
         parts.append(name)
         index['files'][name] = hashlib.sha256(block).hexdigest()
+
+    if dual:
+        add('compiler.common01', buf.read(shared//2))
+        add('compiler.common02', buf.read(shared - shared//2))
+    number = 1
+    while block := buf.read(48*1024*1024):
+        add(f'compiler.part{number:02d}', block)
+        number += 1
     index['firstLaunchCompiler'] = {'parts':parts, 'members':sorted(members)}

@@ -27,6 +27,8 @@ var updatePageURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}/[a-f0-9]
 
 type windowsRelease struct {
 	Version, Bunker, Runtime, Executable string
+	FirstLaunchSHA256                    string
+	CompileLocally                       bool
 	SeparateSite                         bool
 	// Linux: the runtime archive, whose digest is in both Runtime and Executable.
 	Asset string
@@ -149,7 +151,7 @@ func checkWindowsRelease(ctx context.Context, current string, client *http.Clien
 	if !feed.Windows || feed.ReincompVersion != release.Version || !updateHash.MatchString(feed.WindowsRuntime) {
 		return release, nil
 	}
-	type portablePin struct{ BunkerVersion, SHA256 string }
+	type portablePin struct{ BunkerVersion, SHA256, FirstLaunchSHA256, RuntimeManifestSHA256 string }
 	var lock struct {
 		Portable portablePin
 		JP       struct{ Portable portablePin }
@@ -171,6 +173,9 @@ func checkWindowsRelease(ctx context.Context, current string, client *http.Clien
 	}
 	if err := readReleaseJSON(ctx, client, "https://veritr1x.github.io/"+project+"/"+windowsKit+"/runtime/runtime.json", &manifest, feed.WindowsRuntime); err == nil && manifest.SourceExeSHA256 == lock.Portable.SHA256 {
 		release.Bunker, release.Runtime, release.Executable = feed.Version, feed.WindowsRuntime, lock.Portable.SHA256
+		if lock.Portable.RuntimeManifestSHA256 == release.Runtime && updateHash.MatchString(lock.Portable.FirstLaunchSHA256) {
+			release.FirstLaunchSHA256 = lock.Portable.FirstLaunchSHA256
+		}
 	}
 	return release, nil
 }
@@ -324,6 +329,13 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 // unseen, and the players are swapped before this returns: the new one is
 // not started. STATUS is given what the builder reports.
 func updatePlayer(ctx context.Context, root, exe string, release windowsRelease, origin string, status, page func(string)) error {
+	expected := release.Executable
+	if release.CompileLocally {
+		expected = release.FirstLaunchSHA256
+		if !updateHash.MatchString(expected) {
+			return errors.New("this release has no verified local compiler")
+		}
+	}
 	if !canUpdatePortable(root, exe) || !newerVersion(release.Version, version) || !release.installable() {
 		return errors.New("No newer compatible Windows release is available.")
 	}
@@ -349,7 +361,10 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 	defer guard.Close()
 	python := filepath.Join(root, "pods", "python", "python.exe")
 	args := []string{"-I", "-B", "-u", "-X", "utf8", "-c", updateHelper}
-	buildArgs := append(args, "build", root, candidate, release.Bunker, release.Runtime, release.Executable, origin)
+	buildArgs := append(args, "build", root, candidate, release.Bunker, release.Runtime, expected, origin)
+	if release.CompileLocally {
+		buildArgs = append(buildArgs, "local")
+	}
 	if gameRegion == "jp" && release.SeparateSite {
 		buildArgs = append(buildArgs, "jp-site")
 	}
@@ -390,7 +405,7 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 	if err = scanner.Err(); err != nil {
 		return err
 	}
-	if digest != release.Executable {
+	if digest != expected {
 		return errors.New("The update did not pass verification.")
 	}
 	if err = ctx.Err(); err != nil {

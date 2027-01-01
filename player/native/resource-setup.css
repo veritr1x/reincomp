@@ -82,6 +82,7 @@ dialog.update {margin:auto}
 .update-actions {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:4px}
 .update-actions .solid {min-height:44px;grid-column:1/-1;font-size:13px;letter-spacing:.1em}
 .update-actions .outline {letter-spacing:.1em;padding-inline:6px}
+#compile-update {grid-column:1/-1}
 footer {margin-top:auto;padding:28px 0 18px;text-align:center;font-size:10px;letter-spacing:.24em;color:var(--mid)}
 footer::before {content:"";display:block;border-block:1px solid var(--ink);height:2px;margin-bottom:14px}
 dialog {width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 24px);padding:8px;border:0;background:transparent;color:var(--ink);overflow:visible}

@@ -257,7 +257,10 @@ def prepare_site(a, work, windows, bunker, release, verify=True):
     manifest = windows/'kit.json'
     index = json.loads(manifest.read_bytes())
     for name in index.pop('firstLaunchCompiler', {}).get('parts', []):
+        if name not in index['files'] or Path(name).name != name or not name.startswith('compiler.'):
+            raise ValueError('Invalid previous compiler part')
         index['files'].pop(name, None)
+        (windows/name).unlink(missing_ok=True)
     # The package may now have a different number of parts.
     for name in [n for n in index['files'] if n.startswith('player.part')]:
         (windows/name).unlink(missing_ok=True)
@@ -271,8 +274,18 @@ def prepare_site(a, work, windows, bunker, release, verify=True):
     if region == 'jp':
         index['region'] = region
     index['files'] = {name:digest(windows/name) for name in index['files']}
-    if getattr(a, 'first_launch_tools', None):
+    dual = getattr(a, 'release_compiler', None)
+    if dual or getattr(a, 'first_launch_tools', None):
         from first_launch import bundle_compiler
-        bundle_compiler(windows, index, a.first_launch_tools, a.node)
+        bundle_compiler(windows, index, dual or a.first_launch_tools, a.node, dual=bool(dual))
+    if dual:
+        # Pin the exact alternative installer. It has the same verified game
+        # inputs, but contains the native compiler instead of GuestRuntime.dll.
+        manifest.write_text(json.dumps(index,sort_keys=True),encoding='utf-8')
+        local = work/'first-launch.exe'
+        local.unlink(missing_ok=True)
+        run(a.node, ROOT/'build/portable_first_launch.mjs', windows, a.apk, a.master, local)
+        report['firstLaunchSHA256'] = digest(local)
+        index['firstLaunchCompiler']['exeSHA256'] = report['firstLaunchSHA256']
     manifest.write_text(json.dumps(index,sort_keys=True),encoding='utf-8')
     return report

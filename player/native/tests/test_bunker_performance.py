@@ -569,6 +569,29 @@ class LauncherPolling(BrowserChecks):
                                                        detail="About 40 seconds left."))
         self.assertEqual(self.status()["notice"], "")
 
+    def test_runtime_transfer_when_game_files_are_already_installed(self):
+        self.overview("same")
+        self.state.update(busy=True, updating=True, message="Downloading runtime · 25% · 8.0 / 32.0 MiB")
+        self.page.evaluate("() => update()")
+        self.assertEqual(self.status()["update"], dict(title="Downloading runtime", progress=25, working=True,
+                                                       detail="25% · 8.0 / 32.0 MiB"))
+        self.assertEqual(self.page.locator("#meter").get_attribute("aria-valuenow"), "25")
+        self.assertTrue(self.page.locator("#launcher-notice").evaluate("notice => notice.hidden"))
+        self.state.update(message="Packaging the Windows game…")
+        self.advance(650)
+        self.assertIsNone(self.status()["update"]["progress"])
+        self.assertTrue(self.page.locator("#meter").is_hidden())
+
+    def test_explicit_local_compile_update(self):
+        page = self.page
+        page.route("http://launcher.test/update", lambda r: r.fulfill(json=dict(
+            version="2.0", current="1.0", available=True, portable=True, localCompiler=True)))
+        page.evaluate("() => checkUpdate(true)")
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_request("http://launcher.test/install-update?runtime=local"):
+            page.locator("#compile-update").click()
+        self.assertEqual(self.actions, ["/install-update"])
+
     def test_import_keeps_the_new_design_and_then_shows_the_game_files(self):
         page = self.page
         self.state.update(ready=False)

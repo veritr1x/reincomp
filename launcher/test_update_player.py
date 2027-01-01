@@ -270,6 +270,44 @@ class InstallUpdateTest(unittest.TestCase):
 
 
 class LauncherWebViewTest(unittest.TestCase):
+    def test_local_update_uses_the_selected_pin_and_never_serves_runtime_parts(self):
+        result = b"local compiler package"
+        digest = hashlib.sha256(result).hexdigest()
+        kit = json.dumps(dict(region="jp", bunkerVersion="1.2.3", preparedRuntimeFormat=1,
+                              firstLaunchCompiler={"exeSHA256": digest}, files={})).encode()
+        manifest = json.dumps(dict(sourceExeSHA256="a" * 64, kitSHA256=hashlib.sha256(kit).hexdigest(),
+                                   parts=[dict(size=32, sha256="b" * 64)])).encode()
+        files = {"windows-jp/runtime/runtime.json": manifest, "windows-jp/kit.json": kit, "bundles/notices.json": b'{"parts":[]}'}
+        urls = queue.Queue()
+        cancel = Event()
+
+        def progress(line, **kwargs):
+            if line.startswith("UPDATE_PAGE "):
+                urls.put(line.removeprefix("UPDATE_PAGE "))
+
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=1) as pool, \
+                patch("update_player.fetch", side_effect=lambda base, name, *args: files[name]), \
+                patch("builtins.print", side_effect=progress):
+            args = (Path(tmp) / ".bunker-player-jp", Path(tmp) / "player.exe", "1.2.3", hashlib.sha256(manifest).hexdigest())
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                rebuild(*args, expected_exe="a" * 64, compile_locally=True)
+            build = pool.submit(rebuild, *args, expected_exe=digest, compile_locally=True, cancel=cancel,
+                                launcher_origin="http://127.0.0.1:43210")
+            try:
+                page = urls.get(timeout=5)
+                with urllib.request.urlopen(page + "build.mjs", timeout=5) as response:
+                    self.assertIn(b"compileLocally:true", response.read())
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(page + "windows/runtime/runtime.part001", timeout=5)
+                self.assertEqual(caught.exception.code, 404)
+                request = urllib.request.Request(page + "result", data=result, headers={"Origin": "http://" + urlsplit(page).netloc})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                self.assertEqual(build.result(timeout=5), digest)
+                self.assertEqual(args[1].read_bytes(), result)
+            finally:
+                cancel.set()
+
     def test_existing_webview_builds_without_edge(self):
         result = b"portable update"
         digest = hashlib.sha256(result).hexdigest()
@@ -393,6 +431,19 @@ class FetchTest(unittest.TestCase):
         data, served = self.fetch(["cut", "cut", "ok"])
         self.assertEqual(data, self.body)
         self.assertEqual(served, ["cut", "cut", "ok"])
+
+    def test_progress_only_confirms_a_verified_response(self):
+        from update_player import fetch
+        base, served = self.serve(["cut", "corrupt", "ok"])
+        events = []
+        with patch("update_player.time.sleep"):
+            data = fetch(base, "part", len(self.body), hashlib.sha256(self.body).hexdigest(),
+                         lambda *event: events.append(event))
+        self.assertEqual(data, self.body)
+        self.assertEqual(served, ["cut", "corrupt", "ok"])
+        self.assertIn((1000, len(data), False), events)
+        self.assertEqual(sum(verified for _, _, verified in events), 1)
+        self.assertEqual(events[-1], (len(data), len(data), True))
 
     def test_reports_a_connection_that_keeps_dropping(self):
         with self.assertRaisesRegex(ValueError, r"was cut off \(1000 of 262144 bytes\)"):

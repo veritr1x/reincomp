@@ -104,6 +104,11 @@ def pack(args):
     pin = {"portable": {"bunkerVersion": bunker, "runtimeManifestSHA256": runtime, "sha256": args.exe_sha256},
            "linuxRuntime": linux, "browserKit": {"file": archive.name, "sha256": digest(archive)},
            "workers": {name: digest(args.web / name) for name in WEB}}
+    local = manifest.get("firstLaunchCompiler", {}).get("exeSHA256")
+    if local:
+        if digest(kit.parents[1] / "first-launch.exe") != local:
+            raise ValueError("The JP local compilation package changed after building")
+        pin["portable"]["firstLaunchSHA256"] = local
     lock = args.out / "jp.lock.json"
     lock.write_text(json.dumps({"jp": pin}, indent=2) + "\n", encoding="utf-8")
     desktop_release("jp", lock)

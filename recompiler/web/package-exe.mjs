@@ -35,7 +35,9 @@ export async function packageExe(launcher, files, {firstLaunch = false} = {}) {
     }
     const entry = { path, size: blob.size, chunks };
     let packed = blob;
-    if (path === "game/GuestRuntime.dll" || (firstLaunch && path.startsWith("game/compiler/") && blob.size >= 1024 * 1024)) {
+    // Compiler entries must produce identical installer bytes in Node and
+    // WebView2. Their gzip encoders can differ even for identical inputs.
+    if (path === "game/GuestRuntime.dll") {
       // Translated x64 code repeats instruction sequences across methods.
       // Store it compressed to keep the single-file download comfortably
       // below the Windows PE file-size limit.

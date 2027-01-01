@@ -135,6 +135,20 @@ func TestWindowsUpdateChannel(t *testing.T) {
 		bodies[feed] = local
 	}
 	check("0.2.5", true)
+	// An old release, a different regional manifest or a bad pin must never
+	// authorize an installer that contains a compiler instead of the runtime.
+	originalLock := bodies[lock]
+	local := strings.Repeat("b", 64)
+	for _, tc := range []struct{ manifest, pin, want string }{
+		{sha, local, local}, {exe, local, ""}, {sha, "bad", ""},
+	} {
+		bodies[lock] = strings.Replace(originalLock, "\"sha256\":", "\"firstLaunchSHA256\":\""+tc.pin+"\",\"runtimeManifestSHA256\":\""+tc.manifest+"\",\"sha256\":", 1)
+		r, err := checkWindowsRelease(context.Background(), "0.2.5", client)
+		if err != nil || !r.installable() || r.FirstLaunchSHA256 != tc.want {
+			t.Fatalf("unexpected local compiler offer: %+v %v", r, err)
+		}
+	}
+	bodies[lock] = originalLock
 	check("0.2.6", false)
 	check("0.2.7", false)
 	bodies[lock] = strings.Replace(bodies[lock], exe, strings.Repeat("b", 64), 1)
@@ -161,6 +175,10 @@ func updateChild() {
 	player := os.Getenv("UPDATE_CHILD")
 	switch args[0] {
 	case "build": // ROOT CANDIDATE BUNKER RUNTIME EXECUTABLE ORIGIN
+		if player == "local compiler" && (!slices.Contains(args[7:], "local") || args[5] != fmt.Sprintf("%x", sha256.Sum256([]byte(player)))) {
+			fmt.Fprintln(os.Stderr, "missing compiler choice or its pin")
+			os.Exit(1)
+		}
 		if args[6] != "" {
 			fmt.Fprintln(os.Stderr, "the build was given a launcher window")
 			os.Exit(1)
@@ -227,4 +245,15 @@ func TestWindowsTerminalUpdate(t *testing.T) {
 		t.Fatalf("an unpublished build: %v", err)
 	}
 	check("new player")
+	local := release("local compiler")
+	local.CompileLocally = true
+	if err := update(local); err == nil {
+		t.Fatal("accepted local compilation without a separate installer pin")
+	}
+	check("new player")
+	local.FirstLaunchSHA256, local.Executable = local.Executable, strings.Repeat("b", 64)
+	if err := update(local); err != nil {
+		t.Fatal(err)
+	}
+	check("local compiler")
 }

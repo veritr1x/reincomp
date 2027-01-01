@@ -42,9 +42,21 @@ including `ld.exe`, `tools.json` and the generated `licenses` directory, and
 a Windows x64 Node.js distribution with its adjacent `LICENSE` file (tested
 with 22.14.0). This creates a development build with its own digest.
 
-The published builder uses its matching prepared runtime by default.
-First-launch compilation is an alternative for a separate site. For a local
-Global build, give Bunker's `web/build_site.py` the generated
+The published builder uses its matching prepared runtime by default. Dual
+Windows releases also offer **Compile locally on first launch** for Global
+and JP. This still downloads the player, compiler tools and notices. Local
+builds skip the release machine's tuning pass. Automatic updates use the
+prepared runtime. Select **Compile locally** on an update offer to build
+that version on the PC. A failed verification never changes modes.
+
+For dual releases, set `first_launch_tools` in the release machine configuration
+to the Windows x64 bundle described below if the build machine's `native`
+tools are different. Both editions need the same standalone tools and Node
+distribution. The release build creates a second installer in its private
+work directory and pins its SHA-256 separately. Each Pages project hosts
+half of the common compiler binaries. Offline kits contain both halves.
+
+For a local Global build, give Bunker's `web/build_site.py` the generated
 `work/site/windows` directory with `--windows-kit` and select
 `--windows-first-launch` (Japanese: `--windows-jp-first-launch`). These
 switches exclude the corresponding prepared runtime options. A runtime

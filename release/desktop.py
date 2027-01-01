@@ -115,6 +115,8 @@ def machine(path, tools_needed=TOOLS):
         tools['wasm_tools'] = Path(config['wasm_tools']).resolve()
     if config.get('native'):
         tools['native'] = Path(config['native']).resolve()
+    if config.get('first_launch_tools'):
+        tools['first_launch_tools'] = Path(config['first_launch_tools']).resolve()
     if config.get('software_renderer'):
         tools['software_renderer'] = Path(config['software_renderer']).resolve()
     # Compiled shards of the native EXE build, shared by every release built here.
@@ -258,6 +260,7 @@ def build(version, tools, native=None, check_shards=0, resume=False):
         raise SystemExit('The DLSS bridge changed since the previous release: build from a Visual Studio x64 '
                          'developer prompt (vcvars64.bat) so DlssBridge.dll is rebuilt')
     log('Kit')
+    a.release_compiler = tools.get('first_launch_tools') or native
     report = prepare_site(a, work, windows, bunker, release, verify=False)
     check_kit(windows)
     exe = out/'Nier Reincarnation.exe'
@@ -333,6 +336,9 @@ def new_pins(release_lock, bunker_lock, report, runtime_digest, kit, linux):
     release_lock.pop('jp', None)
     release_lock.pop('switchRelease', None)
     portable = release_lock['portable']
+    portable.pop('firstLaunchSHA256', None)
+    if report.get('firstLaunchSHA256'):
+        portable['firstLaunchSHA256'] = report['firstLaunchSHA256']
     portable.update(bunkerVersion=report['bunker'], sha256=report['exe']['sha256'], size=report['exe']['size'],
                     runtimeManifestSHA256=runtime_digest, playerMembers=player_members(portable['playerMembers'], report))
     # The kit's own link manifest holds the rebuilt link objects' digests.
@@ -360,6 +366,10 @@ def pack(version, out):
         raise SystemExit('The Linux runtime has no passed test: run it, then `tested <version> linux`')
     check_kit(kit_dir)
     manifest = read(kit_dir/'kit.json')
+    if manifest.get('firstLaunchCompiler', {}).get('exeSHA256') != report.get('firstLaunchSHA256'):
+        raise SystemExit('The local compilation package differs from the build report')
+    if report.get('firstLaunchSHA256') and sha256(out/'work/first-launch.exe') != report['firstLaunchSHA256']:
+        raise SystemExit('The local compilation package changed after building')
     if manifest.get('reincompVersion') != version or manifest.get('bunkerVersion') != report['bunker']:
         raise SystemExit('The kit names another release')
     publish_dir = out/'publish'
@@ -383,6 +393,8 @@ def pack(version, out):
                'bunkerRelease': bunker['release'], 'bunkerRepository': bunker['repository'],
                'bunkerCommit': report['bunkerCommit'],
                'exe': report['exe'], 'runtimeManifestSHA256': runtime_digest, 'kit': kit, 'linux': linux}
+    if report.get('firstLaunchSHA256'):
+        release['firstLaunchSHA256'] = report['firstLaunchSHA256']
     write(publish_dir/'release.json', release)
     write(ROOT/'release.lock.json', release_lock)
     write(ROOT/'bunker.lock.json', bunker_lock)
@@ -506,6 +518,7 @@ def check_checkout(release):
             problems.append('changed since the build (rebuild to ship them): ' + ', '.join(sorted(extra)))
     portable = read(ROOT/'release.lock.json')
     pins = (portable['portable']['sha256'] == release['exe']['sha256']
+            and portable['portable'].get('firstLaunchSHA256') == release.get('firstLaunchSHA256')
             and portable.get('jp') == release.get('jp')
             and portable.get('switchRelease') == release.get('switchRelease')
             and portable['portable']['runtimeManifestSHA256'] == release['runtimeManifestSHA256']

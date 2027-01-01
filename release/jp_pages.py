@@ -27,6 +27,8 @@ def feed(jp):
             "linuxRelease": jp["linuxRuntime"], "separateSite": True}
     if "switchRelease" in jp:
         info["switchRelease"] = jp["switchRelease"]
+    if jp["portable"].get("firstLaunchSHA256"):
+        info["windowsLocal"] = True
     return info
 
 
@@ -175,6 +177,18 @@ def attach(files, lock, jp, sources, templates=None):
         if not dest.exists():
             shutil.copyfile(path, dest)
     check_files(files, jp)
+    if pins["portable"].get("firstLaunchSHA256") or jp["portable"].get("firstLaunchSHA256"):
+        # Each Pages project hosts one half. Refuse mismatched Node/tool builds
+        # before deploying either half of this release.
+        with ZipFile(files / release["kit"]["file"]) as global_zip, ZipFile(files / jp["browserKit"]["file"]) as jp_zip:
+            kits = [json.loads(z.read("kit.json")) for z in (global_zip, jp_zip)]
+            for entry, kit in zip((pins, jp), kits):
+                if not entry["portable"].get("firstLaunchSHA256") or (
+                        kit["firstLaunchCompiler"]["exeSHA256"] != entry["portable"]["firstLaunchSHA256"]):
+                    raise ValueError("Mismatched Windows local installer pin")
+            for name in ("compiler.common01", "compiler.common02"):
+                if kits[0]["files"][name] != kits[1]["files"][name]:
+                    raise ValueError("Windows compiler tools differ between Global and JP")
     if templates:
         release["switchRelease"] = pins["switchRelease"] = templates["global"][1]
         for region, (path, _) in templates.items():

@@ -22,6 +22,7 @@ import urllib.request
 
 
 SITE = "https://veritr1x.github.io/bunker/"
+JP_SITE = "https://veritr1x.github.io/reincomp/"
 SHA = re.compile(r"[0-9a-f]{64}")
 LIMIT = 4 * 1024**3
 CHUNK = 1024**2
@@ -30,7 +31,7 @@ CHUNK = 1024**2
 FETCH_ATTEMPTS = 4
 
 
-def fetch(base, name, limit, digest=None):
+def fetch(base, name, limit, digest=None, progress=None):
     """Download one release file, retrying a dropped connection.
 
     http.client returns a short body without an error when the connection
@@ -43,7 +44,17 @@ def fetch(base, name, limit, digest=None):
         try:
             with urllib.request.urlopen(base + name, timeout=90) as response:
                 declared = response.headers.get("Content-Length")
-                data = response.read(limit + 1)
+                if progress is None:
+                    data = response.read(limit + 1)
+                else:
+                    data = bytearray()
+                    length = int(declared) if declared and declared.isdigit() else 0
+                    progress(0, length, False)
+                    while block := response.read1(min(256 * 1024, limit + 1 - len(data))):
+                        data.extend(block)
+                        progress(len(data), length, False)
+                        if len(data) > limit:
+                            break
         except urllib.error.HTTPError as error:
             if error.code < 500:
                 raise ValueError(f"Could not download {name}: HTTP {error.code}") from error
@@ -61,6 +72,8 @@ def fetch(base, name, limit, digest=None):
         if digest and hashlib.sha256(data).hexdigest() != digest:
             problem = "Release file failed verification: " + name
             continue
+        if progress is not None:
+            progress(len(data), len(data), True)
         return data
     raise ValueError(problem)
 
@@ -136,7 +149,8 @@ def browser_job(args):
         _winapi.CloseHandle(job.value)
 
 
-def rebuild(root, output, version, manifest_hash, base=SITE, cancel=None, expected_exe=None, launcher_origin=None):
+def rebuild(root, output, version, manifest_hash, base=SITE, cancel=None, expected_exe=None, launcher_origin=None,
+            compile_locally=False):
     if launcher_origin is not None and not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", launcher_origin):
         raise ValueError("Invalid launcher origin")
     if not SHA.fullmatch(manifest_hash):
@@ -152,20 +166,29 @@ def rebuild(root, output, version, manifest_hash, base=SITE, cancel=None, expect
     runtime_bytes = fetch(base, remote("windows/runtime/runtime.json"), CHUNK, manifest_hash)
     runtime = json.loads(runtime_bytes)
     expected = runtime["sourceExeSHA256"]
-    if expected_exe is not None and expected != expected_exe:
-        raise ValueError("The Windows runtime does not match the published reincomp player")
     if not SHA.fullmatch(expected) or not SHA.fullmatch(runtime["kitSHA256"]):
         raise ValueError("Invalid Windows release manifest")
     kit_bytes = fetch(base, remote("windows/kit.json"), CHUNK, runtime["kitSHA256"])
     kit = json.loads(kit_bytes)
+    if compile_locally:
+        expected = kit.get("firstLaunchCompiler", {}).get("exeSHA256", "")
+        if not expected_exe or not SHA.fullmatch(expected):
+            raise ValueError("This release has no verified local compiler")
+    if expected_exe is not None and expected != expected_exe:
+        raise ValueError("The Windows runtime does not match the published reincomp player")
     if kit["bunkerVersion"] != version or kit.get("preparedRuntimeFormat") != 1 or kit.get("region", "global") != region:
         raise ValueError("The Windows kit does not match this release")
     files = {"windows/" + key: digest for key, digest in kit["files"].items()
              if re.fullmatch(r"[\w.+/-]+", key) and ".." not in key.split("/") and SHA.fullmatch(digest)}
-    for i, part in enumerate(runtime["parts"], 1):
+    offsets = {}
+    total = 0
+    for i, part in enumerate([] if compile_locally else runtime["parts"], 1):
         if not SHA.fullmatch(part["sha256"]):
             raise ValueError("Invalid runtime part checksum")
-        files[f"windows/runtime/runtime.part{i:03}"] = part["sha256"]
+        key = f"windows/runtime/runtime.part{i:03}"
+        files[key] = part["sha256"]
+        offsets[key] = total
+        total += part["size"]
     notices = fetch(base, "bundles/notices.json", CHUNK)
     notice_parts = {"bundles/" + p for p in json.loads(notices)["parts"]
                     if re.fullmatch(r"notices\.zip(?:\.\d+)?", p)}
@@ -178,16 +201,52 @@ import {compileWindows} from './windows/compiler.mjs';
 const read = async name => { const r=await fetch(name); if(!r.ok)throw Error('Could not read '+name); return r.blob(); };
 try {
   const blob=await compileWindows({apk:await read('apk'),master:await read('master'),
-    preparedRuntime:HASH,log:value=>fetch('progress',{method:'POST',body:value})});
+    preparedRuntime:HASH,compileLocally:LOCAL,proxyProgress:true,log:value=>fetch('progress',{method:'POST',body:value})});
   const r=await fetch('result',{method:'POST',body:blob});
   if(!r.ok)throw Error(await r.text());
 } catch(e) { await fetch('failed',{method:'POST',body:String(e.message||e)}); }
-""".replace(b"HASH", json.dumps(manifest_hash).encode())
+""".replace(b"HASH", json.dumps(manifest_hash).encode()).replace(b"LOCAL", json.dumps(compile_locally).encode())
     memory.update({"": b'<script src="start.js"></script>', "build.mjs": worker,
                    "start.js": b"new Worker('./build.mjs',{type:'module'}).onerror=e=>fetch('failed',{method:'POST',body:e.message});"})
     finished = threading.Event()
     worker_loaded = threading.Event()
     failure = []
+    last_activity = time.monotonic()
+
+    def load(key):
+        upstream, name = base, remote(key)
+        if base in (SITE, JP_SITE):
+            if key == "windows/compiler.common01":
+                upstream, name = SITE, key
+            elif key == "windows/compiler.common02":
+                upstream, name = JP_SITE, "windows-jp/compiler.common02"
+        last = 0
+
+        def report(count, length, verified):
+            nonlocal last_activity, last
+            last_activity = time.monotonic()
+            if cancel and cancel.is_set():
+                raise RuntimeError("Update canceled")
+            if not verified and last_activity - last < .4:
+                return
+            last = last_activity
+            if key in offsets:
+                title = "Downloading runtime"
+                count, length = offsets[key] + count, total
+            elif key.startswith("windows/compiler."):
+                parts = kit["firstLaunchCompiler"]["parts"]
+                title = f"Downloading compiler part {parts.index(key.split('/')[-1]) + 1} of {len(parts)}"
+            elif key.startswith("windows/player.part"):
+                title = "Downloading player part " + key.split("part")[-1]
+            elif key in notice_parts:
+                title = "Downloading notices" if len(notice_parts) == 1 else "Downloading notices " + key.split(".")[-1]
+            else:
+                return
+            if length:
+                percent = min(100 if verified else 99, count * 100 // length)
+                print(f"{title} · {percent}% · {count / CHUNK:.1f} / {length / CHUNK:.1f} MiB", flush=True)
+
+        return fetch(upstream, name, 128 * CHUNK, files.get(key), report)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -208,6 +267,8 @@ try {
             return None
 
         def do_GET(self):
+            nonlocal last_activity
+            last_activity = time.monotonic()
             key = self.route()
             if key == "build.mjs":
                 worker_loaded.set()
@@ -220,7 +281,7 @@ try {
                         self.reply(200, os.fstat(src.fileno()).st_size, "application/octet-stream")
                         shutil.copyfileobj(src, self.wfile, CHUNK)
                     return
-                body = memory[key] if key in memory else fetch(base, remote(key), 128 * CHUNK, files.get(key))
+                body = memory[key] if key in memory else load(key)
                 mime = ("application/javascript" if key.endswith((".js", ".mjs")) else
                         "text/html" if not key else mimetypes.guess_type(key)[0] or "application/octet-stream")
                 self.reply(200, len(body), mime)
@@ -232,11 +293,13 @@ try {
                 finished.set()
 
         def do_POST(self):
+            nonlocal last_activity
             key = self.route()
             if key not in ("progress", "failed", "result") or self.headers.get("Origin") != "http://" + authority:
                 self.reply(403, 0)
                 return
             try:
+                last_activity = time.monotonic()
                 size = int(self.headers.get("Content-Length", "-1"))
                 if size < 0 or size > (LIMIT if key == "result" else 8192):
                     raise ValueError("Invalid update response size")
@@ -248,6 +311,7 @@ try {
                             if not block:
                                 raise ValueError("Incomplete Windows update")
                             size -= len(block)
+                            last_activity = time.monotonic()
                             digest.update(block)
                             out.write(block)
                         out.flush()
@@ -289,7 +353,7 @@ try {
                         raise RuntimeError("Update canceled")
                     if launcher_origin and not worker_loaded.is_set() and time.monotonic() - start > 90:
                         raise RuntimeError("The launcher could not open the update page. Reopen the launcher and try again.")
-                    if (browser_active and not browser_active()) or time.monotonic() - start > 1800:
+                    if (browser_active and not browser_active()) or time.monotonic() - last_activity > 1800:
                         raise RuntimeError("The local update build did not finish")
                 if failure:
                     raise RuntimeError(failure[0])
@@ -478,10 +542,11 @@ if __name__ == "__main__":
                 os.read(0, 1)
                 cancel.set()
             threading.Thread(target=watch_launcher, daemon=True).start()
-            base = "https://veritr1x.github.io/reincomp/" if args[5:] == ["jp-site"] and root.name == ".bunker-player-jp" else SITE
+            base = JP_SITE if "jp-site" in args[5:] and root.name == ".bunker-player-jp" else SITE
             # Without a launcher window to show the builder, it runs in Microsoft Edge.
             print("VERIFIED " + rebuild(root, Path(args[0]), args[1], args[2], cancel=cancel, base=base,
-                                        expected_exe=args[3], launcher_origin=args[4] or None), flush=True)
+                                        expected_exe=args[3], launcher_origin=args[4] or None,
+                                        compile_locally="local" in args[5:]), flush=True)
         elif mode == "apply":
             apply_update(Path(args[0]), Path(args[1]), args[2], int(args[3]), args[4:], guard=sys.stdin, root=root)
         elif mode == "install":

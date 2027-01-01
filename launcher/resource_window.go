@@ -632,7 +632,8 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			available = release
 			w.mu.Unlock()
 			out.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(out).Encode(map[string]any{"version": release.Version, "current": version, "available": newerVersion(release.Version, version), "portable": portableUpdate && release.installable()})
+			json.NewEncoder(out).Encode(map[string]any{"version": release.Version, "current": version, "available": newerVersion(release.Version, version), "portable": portableUpdate && release.installable(),
+				"localCompiler": portableUpdate && !linuxPlayer && updateHash.MatchString(release.FirstLaunchSHA256)})
 		case "":
 			if r.Method != http.MethodGet {
 				http.Error(out, "Method", 405)
@@ -735,13 +736,19 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 					http.Error(out, "No newer compatible Windows release is available.", 409)
 					return
 				}
+				choice := available
+				choice.CompileLocally = r.URL.Query().Get("runtime") == "local"
+				if choice.CompileLocally && (linuxPlayer || !updateHash.MatchString(choice.FirstLaunchSHA256)) {
+					http.Error(out, "No verified local compiler is available.", 409)
+					return
+				}
 				mustStop := w.services || w.deployed
 				if mustStop && (!w.running || r.URL.Query().Get("stop") != "1") {
 					http.Error(out, "Confirm the shutdown before updating a running session.", 409)
 					return
 				}
 				w.busy = true
-				w.update = &launcherUpdate{release: available}
+				w.update = &launcherUpdate{release: choice}
 				if mustStop {
 					w.update.serverDone = make(chan error, 1)
 					w.status = "Stopping Lunar Tear for the update…"

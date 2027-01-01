@@ -27,6 +27,8 @@ ph.dependencies(windows,release)
 ph.build_go(bunker,work,a.go,release/'game','jp')
 prepare_windows_pod_files(release/'pods',bunker)
 ph.build_native(a,work,bunker,release,abi)
+if tools := data.get('first_launch_tools') or data.get('native'):
+    a.release_compiler=Path(tools)
 report=ph.prepare_site(a,work,windows,bunker,release,verify=False)
 check_kit(windows)
 (jpout/'build-report.json').write_text(json.dumps(report,indent=2))

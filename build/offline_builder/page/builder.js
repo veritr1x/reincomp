@@ -51,7 +51,9 @@ async function update() {
     element.disabled = building || (element.name === "platform" && !info[element.value]);
   }
   $("build").disabled = true;
+  $("local").disabled = building;
   if (building) return;
+  $("compiler").hidden = true;
   const files = [...$("game").files], master = $("master").files[0];
   const status = $("file-status");
   if (inputs) {
@@ -60,8 +62,9 @@ async function update() {
   }
   status.textContent = files.length || master ? "Checking the selected files…" : "";
   try {
-    const {game, profile} = await selection(platform(), files, master);
+    const {game, profile, region} = await selection(platform(), files, master);
     if (id !== revision) return;
+    $("compiler").hidden = platform() !== "windows" || !info.compiler?.[region || "global"];
     status.textContent = "";
     if (profile) {
       $("expected").textContent = profile.masterName;
@@ -89,11 +92,21 @@ async function build(target, files, master) {
       const end = (act, value) => { worker.terminate(); act(value); };
       worker.onerror = event => end(reject, Error(event.message || "The build worker could not start."));
       worker.onmessage = ({data}) => {
-        if (data.type === "log") log(data.value);
+        if (data.type === "runtime-progress") {
+          const bar = $("runtime-progress");
+          bar.max = data.value.total;
+          bar.value = data.value.received;
+          bar.hidden = false;
+        }
+        if (data.type === "log") {
+          $("runtime-progress").hidden = true;
+          log(data.value);
+        }
         if (data.type === "error") end(reject, Error(data.value));
         if (data.type === "done") end(resolve, data.value.blob);
       };
-      worker.postMessage({platform: target, game, master, windowsRuntime: release.windowsRuntime, linuxRelease: release.linuxRelease});
+      worker.postMessage({platform: target, game, master, windowsRuntime: release.windowsRuntime, linuxRelease: release.linuxRelease,
+        compileLocally: target === "windows" && !!info.compiler?.[region || "global"] && $("local").checked});
     });
     log("Saving the build…");
     const saved = await fetch("result/" + target + (jp ? "-jp" : ""), {method: "POST", body: blob});
@@ -106,6 +119,7 @@ async function build(target, files, master) {
     $("log").textContent += "Build failed: " + (error.message || error) + "\n";
     await fetch("failed", {method: "POST", body: "Build failed: " + (error.stack || error)}).catch(() => {});
   } finally {
+    $("runtime-progress").hidden = true;
     building = false;
     update();
   }

@@ -199,7 +199,11 @@ func (b *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"version": b.m.Version, "bunkerVersion": b.m.BunkerVersion, "windowsRuntime": b.m.WindowsRuntime,
 			"linuxRelease": b.m.LinuxRelease, "auto": b.auto, "apks": b.apks, "out": b.out,
-			"jp":      b.m.JP,
+			"jp": b.m.JP,
+			"compiler": map[string]bool{
+				"global": b.m.Files["site/windows/compiler.common01"] != "",
+				"jp":     b.m.Files["site/windows-jp/compiler.common01"] != "",
+			},
 			"windows": b.m.WindowsRuntime != "" || b.m.JP != nil && b.m.JP.WindowsRuntime != "",
 			"linux":   b.m.LinuxRelease.Asset != "" || b.m.JP != nil && b.m.JP.LinuxRelease.Asset != "",
 		})
