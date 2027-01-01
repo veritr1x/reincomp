@@ -57,7 +57,7 @@ type buildDialog struct {
 	value                                     atomic.Pointer[buildProgress] // nil in the choice dialog
 	skip                                      chan struct{}                 // only when the shaders are prepared
 	skipped                                   atomic.Bool
-	all, updating                             bool
+	all, updating, long                       bool
 	scale                                     int
 	brush                                     uintptr
 	fonts                                     map[int]uintptr
@@ -172,6 +172,8 @@ func (d *buildDialog) surface(dc uintptr) {
 			sub = "This update is compiled on this PC. Your save and settings are kept."
 		}
 		step, rule = "[   01   C O M P I L A T I O N", 231
+	} else if d.long {
+		sub = "Compiling the game can take tens of minutes. You can minimize this window."
 	} else if d.skip != nil {
 		badge, sub = "REINCOMP // GRAPHICS", "This keeps battles smooth."
 		step, rule = "[   S H A D E R S", 146
@@ -364,6 +366,11 @@ func (d *buildDialog) process(hwnd, msg, wparam, lparam uintptr) uintptr {
 		text := v.label + " " + strconv.Itoa(v.percent) + "%"
 		buildUser.NewProc("SetWindowTextW").Call(d.status, uintptr(unsafe.Pointer(buildString(text))))
 		buildInvalidate.Call(d.status, 0, 0)
+		// The startup code alone takes a few minutes, the whole game far longer.
+		if !d.long && strings.HasPrefix(v.label, "Compiling ") && !strings.HasPrefix(v.label, "Compiling startup ") {
+			d.long = true
+			buildInvalidate.Call(hwnd, 0, 0)
+		}
 		return 1
 	case 0x111: // WM_COMMAND
 		if d.value.Load() != nil {
