@@ -3,6 +3,7 @@
     python release/desktop.py check 0.6.1
     python release/desktop.py notes 0.6.1
     python release/desktop.py build 0.6.1
+    python release/desktop.py build 0.6.1 --reuse-runtime <folder>
     python release/desktop.py tested 0.6.1 windows linux
     python release/desktop.py pack 0.6.1
     python release/desktop.py publish 0.6.1 [--files <folder>]
@@ -20,6 +21,9 @@ build  The Windows player is built from source with build/portable.py's steps
        previous release, with the EXE's SHA-256 and size. The native compiler
        is the default. Use --native TOOLS to override its location or --browser
        to build the EXE in a browser.
+       --reuse-runtime takes the translated game from the previous release's
+       prepared runtime instead of compiling it, when nothing it is made from
+       has changed (release/reuse.py).
 
 tested Record that the in-game tests passed: windows for the built EXE, linux
        for <work>/<version>/linux-release.json and the tar it names under linux/.
@@ -210,8 +214,11 @@ def adopt_shards(stopped, shared):
 DLSS_BRIDGE_SOURCES = ('player/native/dlss-bridge.cpp', 'player/native/dlss-bridge.h', 'build/dlss_bridge.py')
 
 
-def build(version, tools, native=None, check_shards=0, resume=False):
+def build(version, tools, native=None, check_shards=0, resume=False, reuse=None):
     facts = check(version)
+    if reuse:
+        from reuse import check_kit as check_same_runtime, check_runtime, check_sources, player
+        check_runtime(reuse, read(ROOT/'release.lock.json')['portable'])
     out = tools['work']/version
     stopped = None
     if out.exists():
@@ -240,6 +247,9 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     refresh_browser_tools(windows, tools.get('wasm_tools'))
     log('Bunker ' + facts['bunker'])
     bunker = public_bunker(work)
+    if reuse:
+        facts['reused'] = check_sources(bunker)[1]
+        log(f'No source of the game code changed since {facts["reused"]}')
     release = work/'release'
     dependencies(windows, release)
     # An explicit pinned pair takes precedence over the previous kit's Mesa.
@@ -264,7 +274,11 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     report = prepare_site(a, work, windows, bunker, release, verify=False)
     check_kit(windows)
     exe = out/'Nier Reincarnation.exe'
-    if native:
+    if reuse:
+        count = check_same_runtime(windows, work/facts['previous']['kit'])
+        log(f'EXE (runtime of {facts["reused"]}; {count} kit files compared)')
+        player(a.node, site, a.apk, a.master, exe, reuse)
+    elif native:
         log('EXE (native tools)')
         shared = tools.get('shards') or work/'native/shards'
         if stopped and adopt_shards(stopped, shared):
@@ -274,7 +288,7 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     else:
         log('EXE (browser link)')
         run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
-    facts.update(exe={'sha256': digest(exe), 'size': exe.stat().st_size}, exeBuilder='native' if native else 'browser',
+    facts.update(exe={'sha256': digest(exe), 'size': exe.stat().st_size}, exeBuilder='reused' if reuse else 'native' if native else 'browser',
                  kitManifestSHA256=digest(windows/'kit.json'), **report)
     (out/'report.json').write_text(json.dumps(facts, indent=2) + '\n')
     summary(facts)
@@ -707,9 +721,13 @@ def main():
     add_compiler_options(parser)
     parser.add_argument('--resume', action='store_true',
                         help='restart a stopped native build with the shared cache')
+    parser.add_argument('--reuse-runtime', type=Path, metavar='FOLDER',
+                        help="build: the previous release's prepared runtime (runtime.json and its parts)")
     a = parser.parse_args()
     if a.stage != 'build' and (a.native or a.browser or a.check or a.resume):
         parser.error('--native, --browser, --check and --resume apply only to build')
+    if a.reuse_runtime and (a.stage != 'build' or a.native or a.browser or a.check or a.resume):
+        parser.error('--reuse-runtime applies to build, without --native, --browser, --check and --resume')
     if a.stage == 'notes':
         notes = release_notes((ROOT/'CHANGELOG.md').read_text(encoding='utf-8'), a.version)
         if not notes:
@@ -736,6 +754,9 @@ def main():
         pack(a.version, machine(a.machine, ())['work']/a.version)
         return
     tools = machine(a.machine, TOOLS if a.browser else tuple(t for t in TOOLS if t != 'edge'))
+    if a.reuse_runtime:
+        build(a.version, tools, reuse=a.reuse_runtime.resolve())
+        return
     build(a.version, tools, compiler(parser, a, tools.get('native')), a.check, a.resume)
 
 

@@ -5,7 +5,9 @@ machine, in place of the scripts that used to be copied and edited for each
 release. It runs `build/portable.py`'s steps in release mode: every
 project-owned file is rebuilt from this checkout and the pinned Bunker release,
 nothing is swapped in by hand, and the result is compared with the previous
-release.
+release. The one exception is [the game code of the previous
+release](#reusing-the-previous-releases-game-code), when none of its sources
+changed.
 
 ## Before a release
 
@@ -79,6 +81,51 @@ an hour; the build log says how many shards were reused and compiled. `--check N
 still recompiles N of them with the browser tools and compares. To compile every
 shard again, name an empty `shards` folder. Subfolders of older sets are not
 removed: delete the ones no release uses any more by hand.
+
+## Reusing the previous release's game code
+
+A release that changes only the launcher, the server, the pages or the setup
+can take the translated game from the previous release. `release/reuse.py`
+decides whether that is allowed and stops otherwise:
+
+- The previous files must have the SHA-256 that `release.lock.json` still pins.
+- No possible source of the game code may have changed since the previous tag,
+  in this repository or in Bunker. The `OUTSIDE` list names what is not game
+  code. Any other path counts as game code, so a new folder stops the reuse
+  until somebody adds it there.
+- On Windows the kit, its host objects and player DLLs are still built from
+  source. Every kit file that the runtime is compiled or linked from must be
+  identical to the previous kit's.
+
+Everything else is rebuilt: the launcher, the server, the Archive helper, Pod
+Programs, the setup page, the kits, the Linux Python and the Switch templates.
+Test the result like any other release.
+
+For Windows, give the folder with the previous prepared runtime
+(`runtime.json` and its parts). The Global one is in the private repository.
+The Japanese one is in the previous JP offline builder under
+`site/windows-jp/runtime`.
+
+```sh
+python release/desktop.py build 1.19.0 --reuse-runtime runtime-global
+python release/reuse.py jp --apk game.apk --master 20240405123139.bin.e \
+  --previous-kit bunker-windows-jp-browser-2.19.0-reincomp-1.18.0.zip \
+  --runtime runtime-jp --out japanese
+```
+
+`report.json` then says `"exeBuilder": "reused"` and names the release in
+`reused`. For Linux, give the packager the previous runtime archive instead of
+a stage. It takes `GameAssembly.so`, Unity's files, the graphics plugins and
+the Bunker window from it, and refuses a window built from other code.
+
+```sh
+python3 player/linux/web_runtime.py --reuse reincomp-linux-x86_64-1.18.0.tar.gz \
+  --python-prefix python --wheels wheels --bunker bunker --go go \
+  --game-plan site/windows/game-plan.json --out linux-global
+```
+
+The Linux Python is python-build-standalone's `install_only_stripped` build of
+CPython 3.12.14 (20260929).
 
 ## Machine
 

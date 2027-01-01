@@ -13,12 +13,43 @@ import tarfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "build"), str(ROOT / "recompiler/web")]
+sys.path[:0] = [str(ROOT / "build"), str(ROOT / "player/native"), str(ROOT / "recompiler/web")]
 from check_player import check_kit
 from desktop_release import VERSION, WEB, check_region, desktop_release
 from game_regions import PROFILES, digest
 from portable_inputs import PORTABLE
 from prepare_runtime_pack import prepare
+
+
+def build_kit(tools, apk, master, work):
+    """Build the Japanese host, server and browser kit into WORK. Returns the report."""
+    import game_regions
+    import portable_host as host
+    import portable_inputs
+    from desktop import refresh_browser_tools
+    from generate_abi import generate
+    from native_release import prepare_windows_pod_files
+    from types import SimpleNamespace
+    a = SimpleNamespace(**{key: tools.get(key) for key in ("unity_player", "llvm", "cxx", "go", "node", "edge")},
+                        apk=apk, master=master, jobs=int(tools.get("jobs") or 4))
+    if game_regions.check_pair(a.apk, a.master) != "jp":
+        raise ValueError("Expected the Japanese APK and master data")
+    abi = work / "generated/abi"
+    generate(a.apk, a.unity_player, a.llvm, abi, None)
+    windows = portable_inputs.prepare(work, "jp") / "windows-jp"
+    refresh_browser_tools(windows, tools.get("wasm_tools"))
+    bunker = host.public_bunker(work)
+    release = work / "release"
+    host.dependencies(windows, release)
+    host.build_go(bunker, work, a.go, release / "game", "jp")
+    prepare_windows_pod_files(release / "pods", bunker)
+    host.build_native(a, work, bunker, release, abi)
+    compiler = tools.get("first_launch_tools") or tools.get("native")
+    if compiler:
+        a.release_compiler = Path(compiler)
+    report = host.prepare_site(a, work, windows, bunker, release, verify=False)
+    check_kit(windows)
+    return report
 
 
 def check_player_pair(exe, plan):

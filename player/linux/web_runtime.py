@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -18,6 +19,8 @@ import game_regions
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "release"))
+import reuse
 
 
 def digest(path):
@@ -53,8 +56,15 @@ def package(args):
     region = game_regions.identify(plan["apkSHA256"])
     if plan.get("region", "global") != region:
         raise ValueError("Game plan region does not match its APK")
-    check_assembly(args.stage / "GameAssembly.so", region)
     suffix = "-jp" if region == "jp" else ""
+    if args.reuse:
+        # GameAssembly.so, the graphics plugins and the Bunker window of the previous release.
+        args.stage = args.window = args.out / "previous"
+        versions = reuse.unpack_linux(args.reuse.resolve(), region, args.bunker, args.stage)
+        members["GameAssembly.so"] = digest(args.stage / "GameAssembly.so")
+        args.remill_license = args.stage / "licenses/Remill-LICENSE"
+        print(f"Game code of reincomp {versions[1]}: none of its sources changed", flush=True)
+    check_assembly(args.stage / "GameAssembly.so", region)
     name = f"reincomp-linux{suffix}-x86_64-{version}.tar.gz"
     target = args.out / name
     with tempfile.TemporaryDirectory(dir=args.out) as tmp:
@@ -114,9 +124,12 @@ def package(args):
                         scripts / "unity-common-strings.json"], check=True)
         # The launcher, Pod Programs with its packages, and the Archive helper.
         add_bunker(runtime, args.bunker, work / "bunker-build", args.wheels, args.go, args.window, args.game_plan)
-        build_shader_builder(scripts / "shader-builder")
-        if not args.without_upscalers:
-            build_upscalers(runtime, args.upscaler_work.resolve())
+        if args.reuse:
+            reuse.copy_graphics(args.stage, runtime)
+        else:
+            build_shader_builder(scripts / "shader-builder")
+            if not args.without_upscalers:
+                build_upscalers(runtime, args.upscaler_work.resolve())
         check(runtime)
         packed = work / "download"
         with packed.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=5) as gz, tarfile.open(fileobj=gz, mode="w|") as tar:
@@ -138,13 +151,23 @@ def package(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    for key in ("stage", "python-prefix", "wheels", "bunker", "remill-license", "out"):
+    for key in ("python-prefix", "wheels", "bunker", "out"):
         p.add_argument("--" + key, type=Path, required=True)
+    p.add_argument("--stage", type=Path)
+    p.add_argument("--remill-license", type=Path)
+    p.add_argument("--reuse", type=Path, help="the previous release's runtime archive: take its game code, graphics plugins and "
+                                              "Bunker window if none of their sources changed (release/reuse.py)")
     p.add_argument("--server", type=Path, help="optionally verify a previously downloaded upstream server")
     p.add_argument("--game-plan", type=Path, required=True, help="game-plan.json of the browser kit pinned in bunker.lock.json")
     p.add_argument("--window", type=Path, help="folder with bunker-window and webkit/ (default: a runtime without the Bunker window)")
     p.add_argument("--go", help="Go 1.25, to compile the server, launcher and Archive helper (default: go on PATH)")
-    p.add_argument("--assembly-sha256", required=True, help="SHA-256 of the gameplay-tested GameAssembly.so")
+    p.add_argument("--assembly-sha256", help="SHA-256 of the gameplay-tested GameAssembly.so")
     p.add_argument("--upscaler-work", type=Path, default=ROOT / "build-output/linux-upscalers")
     p.add_argument("--without-upscalers", action="store_true", help="omit the optional FSR and DLSS plugin")
-    package(p.parse_args())
+    a = p.parse_args()
+    compiled = (a.stage, a.remill_license, a.assembly_sha256)
+    if a.reuse and any((*compiled, a.window, a.without_upscalers)):
+        p.error("--reuse replaces --stage, --assembly-sha256, --remill-license, --window and the upscaler build")
+    if not a.reuse and not all(compiled):
+        p.error("give --stage, --assembly-sha256 and --remill-license, or --reuse")
+    package(a)
