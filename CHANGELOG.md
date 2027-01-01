@@ -3,17 +3,65 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.19.0 (2027-01-02)
 
 ### Story controls
 
 - Hear a line again from the story's **LOG**. Lines with voice acting have a speaker beside them. Click or tap one to play its voice, and again to stop. The story stays paused, and its own voice goes on from where it was when you close the log. Lines logged before this update have no speaker.
 - **LOG** stays beside AUTO on the first stairs of the story. It used to drop far below, under a message box that was not there.
 
+### Story characters
+
+- Characters you put in someone else's place under **Pod Programs › Mods** can climb ladders and jump down. Kainé in Yurie's place used to stop at the library's ladder, and the story never went on ([issue 64](https://github.com/veritr1x/reincomp/issues/64)). The game may ask for a small download the first time.
+- They are also no wider than the character they replace, so they no longer get stuck beside a wall after a jump.
+
+### Real-time battles
+
+- Choose the camera for your battles. **Cinematic**, the new default, follows from behind your fighter with a wider view. **Tactical** is the high view from earlier versions. **Original** stays low and close, like the turn-based battles. Press **C** or **D-pad down** to switch, or tap **Camera Style** in the in-battle **MODS** dialog. Your choice is kept ([issue 65](https://github.com/veritr1x/reincomp/issues/65)).
+- The list of controls at the top no longer runs under the **MODS** button.
+- On Linux, the game no longer closes when an enemy's attack hits the fighter you control.
+
+### Controllers
+
+- **A** ticks the checkbox you chose with the D-pad, once per press. In some dialogs it pressed OK or ticked the box twice, so nothing changed ([issue 66](https://github.com/veritr1x/reincomp/issues/66)).
+- The D-pad responds sooner on screens with many buttons, and left and right leave a list that only runs up and down.
+- In the in-battle **MODS** dialog, **A** keeps switching the row you chose, and **B** or **Esc** only closes the dialog. A second **A** used to close it, and Back also opened the battle's menu.
+- On Windows and Linux, give actions to the right and middle mouse buttons, the Back and Forward buttons and the wheel. **Pod Programs › Controller** has a new **Mouse** column on every tab, beside the controller and keyboard. Each tab has its own, so the wheel can switch characters in a battle and still scroll lists in the menus. On the **Real-time** tab you can also change left click, which attacks until you do.
+- Mouse Back does what **Esc** does on more screens. It now leaves the main menu and Summons, and closes an item's pop-up. It also works on Linux.
+- On Windows and Linux, the mouse cursor is hidden while you use the controller, in the game and in Bunker. Move the mouse or click to bring it back ([Bunker issue 47](https://github.com/veritr1x/bunker/issues/47)).
+
 ### Fights on Windows with a Radeon card
 
-- Shorter freezes at the start of a fight. Radeon drivers can leave part of the work on an effect until the game first draws it. **Prepare shaders** now draws the battle effects once, out of sight, before the game starts. In our tests on one Radeon card, the longest freeze at the start of a fight fell from about 0.5 to 0.1 seconds or less.
-- Short hitches later in a fight can still happen. If yours don't get better, please tell us in [issue 48](https://github.com/veritr1x/reincomp/issues/48).
+- Shorter freezes at the start of a fight. Radeon drivers can leave part of the work on an effect until the game first draws it. **Prepare shaders** now draws the battle effects once, out of sight, before the game starts. In our tests on a PC with integrated Radeon graphics, the longest freeze at the start of a fight fell from about 0.5 to about 0.1 seconds.
+- Some newer cards, such as the RX 7600 and RX 7800 XT, need up to 0.1 seconds to load each effect that was saved for them. That made loading screens longer and the game stutter. **Prepare shaders** now times your card once. If loading is slow, the game builds its effects from their source instead, which was much faster in the logs we have from both cards. The first start prepares all effects again, which can take several minutes. We have no such card to test with, so please tell us in [issue 61](https://github.com/veritr1x/reincomp/issues/61) or [issue 48](https://github.com/veritr1x/reincomp/issues/48) whether it helps.
+- Short hitches in a fight can still happen, mostly the first time an effect is shown.
+
+### Updating on Windows and Linux
+
+- One **Update** button installs the new version. A single progress bar shows the whole download in MB with the time left, and **Cancel** stops it before anything is replaced.
+- A canceled or interrupted update continues from what it had already downloaded. Notices that did not change are not downloaded again.
+- If an update fails, the launcher says why and offers **Try again**. Your installed version keeps working.
+- If the website is missing the ready-made Windows game files, **Update** installs a compiler package instead. The next start then compiles the game on your PC, which can take tens of minutes. You can minimize the window while it works.
+- The update from 1.18.0 still runs with the old updater. You will see these changes from the next update on.
+
+### RecompLauncher
+
+- On Windows, an update could leave the previous version's `GameAssembly.dll` in the game if you started `launcher.exe` directly or had **Easy Setup** turned off. The launcher now puts the new one in place itself.
+- On Linux, an update removes the prepared players of earlier releases, about 740 MB each. Saves, settings and resources stay.
+- Checking for an update no longer opens a build window.
+- A player from the web builder that you added to RecompLauncher now tells you to open it directly to update.
+
+### Building for Windows
+
+- The web builder and the offline builder show how much of the game runtime has downloaded. You can also choose **Compile locally on first launch** to build it on your own PC.
+
+### Mission passes
+
+- Earn a finished mission pass again with **Reset pass** in **Pod Programs › Mission Editor**, on the **Pass · Daily** and **Pass · Special** tabs. Claim anything waiting first, because unclaimed rewards are lost.
+
+### Updating
+
+Global and JP include [Bunker 2.20.0](https://github.com/veritr1x/bunker/releases/tag/v2.20.0). Use **Update** in the player, or the [web builder](https://veritr1x.github.io/bunker/) to rebuild from your own files for Windows, Linux, Android, iOS or Switch. Keep your finished builds private.
 
 ## 1.18.0 (2027-01-01)
 
