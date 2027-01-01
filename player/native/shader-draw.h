@@ -25,6 +25,7 @@ struct FirstDraw {
     void (APIENTRY *colorMask)(GLboolean, GLboolean, GLboolean, GLboolean);
     void (APIENTRY *enableState)(GLenum);
     void (APIENTRY *disableState)(GLenum);
+    GLenum (APIENTRY *error)();
 
     template<class Get> bool prepare(Get get) {
         PFNGLGENVERTEXARRAYSPROC genArrays;
@@ -40,7 +41,6 @@ struct FirstDraw {
         PFNGLNAMEDFRAMEBUFFERRENDERBUFFERPROC attach;
         PFNGLCHECKNAMEDFRAMEBUFFERSTATUSPROC status;
         void (APIENTRY *blend)(GLenum, GLenum);
-        GLenum (APIENTRY *error)();
         if (!get(genArrays, "glGenVertexArrays") || !get(bindArray, "glBindVertexArray") ||
             !get(genBuffers, "glGenBuffers") || !get(bindBuffer, "glBindBuffer") ||
             !get(bufferData, "glBufferData") || !get(bindBase, "glBindBufferBase") ||
@@ -105,8 +105,8 @@ struct FirstDraw {
                 has("in_TEXCOORD1"), has("in_TEXCOORD2"), has("in_TEXCOORD3"), names == "in_POSITION0"};
     }
 
-    void run(PFNGLGETPROGRAMIVPROC getProgramiv, GLuint program, Layout layout) const {
-        if (!layout.uv2 && !layout.positionOnly) return;
+    bool run(PFNGLGETPROGRAMIVPROC getProgramiv, GLuint program, Layout layout) const {
+        if (!layout.uv2 && !layout.positionOnly) return false;
         use(program);
         // GL rejects a draw when active samplers of different types share
         // a texture unit, even when the triangle covers no pixels.
@@ -192,6 +192,7 @@ struct FirstDraw {
             mesh(36, 36, false);
         }
         use(0);
+        return true;
     }
 };
 }  // namespace shader_build

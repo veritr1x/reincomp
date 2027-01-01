@@ -77,12 +77,19 @@ const shaderRecordFile = "state.json"
 
 // next returns the program to build from, which is COUNT when the driver has
 // them all. SAMPLE is how many microseconds one of a few programs took now.
-func (r *shaderRecord) next(sample, count int) int {
+// CACHE reports a confirmed hit or a lost store when the helper can tell.
+func (r *shaderRecord) next(sample, count int, cache string) int {
 	if r.New == 0 {
 		r.New = sample
 	}
 	switch {
+	case cache == "empty":
+		r.Built, r.Kept = 0, 0
 	case r.Built < count: // the first time, or the last start was cut short
+	case cache == "cached":
+		// Radeon can take longer to validate a binary than to link it.
+		// Keep the timing heuristic for drivers without a confirmed hit.
+		r.Kept = sample
 	case r.Kept == 0:
 		// The first start after all of them were built. If they take as long as
 		// new ones, the driver kept none. Build them once more, then leave it.
@@ -178,11 +185,12 @@ func (s *shaderStep) gather(ctx context.Context, r *shaderRecord, library string
 // percentage the progress bar has reached before.
 func (s *shaderStep) hand(ctx context.Context, r *shaderRecord, library string, first int) error {
 	builder := s.build(library)
-	var count, from, sample int
+	var count, from, sample, battle int
+	var shown bool
 	var began, saved time.Time
 	err := s.helper(ctx, builder, func(line string, answer io.WriteCloser) {
 		word, rest, _ := strings.Cut(line, " ")
-		if word != "built" {
+		if word != "built" && word != "warming" {
 			fmt.Fprintln(s.log, line)
 		}
 		switch word {
@@ -191,17 +199,35 @@ func (s *shaderStep) hand(ctx context.Context, r *shaderRecord, library string, 
 				*r = shaderRecord{Source: r.Source, Files: r.Files, Driver: driver, Failures: r.Failures}
 			}
 		case "sample":
-			fmt.Sscan(rest, &sample, &count)
-			if from = r.next(sample, count); from == count {
+			var cache string
+			fmt.Sscan(rest, &sample, &count, &battle, &cache)
+			from = r.next(sample, count, cache)
+			if from == count && battle == 0 {
 				answer.Close()
 				return
 			}
-			fmt.Fprintf(s.log, "Building from %d of %d.\n", from, count)
 			fmt.Fprintln(answer, "build", from)
 			began = time.Now()
+			if from == count {
+				fmt.Fprintf(s.log, "Warming %d battle programs.\n", battle)
+				return
+			}
+			fmt.Fprintf(s.log, "Building from %d of %d.\n", from, count)
+			shown = true
 			s.show(shaderProgress{Percent: first + (100-first)*from/count})
+		case "warming":
+			// Skip must work on a slow warm-up, without opening a progress
+			// window on every quick start or moving the saved cursor back.
+			if from == count && battle > 0 && time.Since(began) >= 500*time.Millisecond {
+				warmed, _ := strconv.Atoi(rest)
+				shown = true
+				s.show(shaderProgress{Percent: 100 * warmed / battle})
+			}
 		case "built":
 			r.Built, _ = strconv.Atoi(rest)
+			if from == count {
+				return
+			}
 			progress := shaderProgress{Percent: first + (100-first)*r.Built/max(count, 1)}
 			if took := time.Since(began); took >= s.pace && r.Built > from {
 				progress.Left = timeLeft(took * time.Duration(count-r.Built) / time.Duration(r.Built-from))
@@ -215,7 +241,9 @@ func (s *shaderStep) hand(ctx context.Context, r *shaderRecord, library string, 
 		case "done":
 			r.Built = count
 			answer.Close()
-			s.show(shaderProgress{Percent: 100})
+			if shown {
+				s.show(shaderProgress{Percent: 100})
+			}
 		}
 	})
 	if !began.IsZero() {

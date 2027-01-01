@@ -1,10 +1,11 @@
 // shader-build.h with a made-up OpenGL driver, for test_shader_build.py:
-//   shader-build LIBRARY CALLS [MISSING [draw | store]]
+//   shader-build LIBRARY CALLS [MISSING [draw | store | battle | cached | skip]]
 // It writes each program that reaches the driver to CALLS and lacks the
 // function MISSING. A vertex shader with "refuse" does not link, and one with
 // "slow" takes 20 ms. "draw" first draws every program as prepareBinaries
 // (shader-build-windows.h) does the battle programs, and "store" keeps the
-// programs itself, where every fifth one already is.
+// programs itself, where every fifth one already is. "battle" warms the
+// first four, "cached" already has them all, "skip" takes longer to draw.
 #include "../shader-build.h"
 #include <cassert>
 #include <map>
@@ -20,6 +21,7 @@ std::FILE *calls;
 std::map<GLuint, std::string> shaders;
 std::map<GLuint, Program> programs;
 GLuint last = 0;
+bool slowDraw = false;
 
 GLuint APIENTRY createShader(GLenum type) { shaders[++last] = type == GL_VERTEX_SHADER ? "V:" : "F:"; return last; }
 void APIENTRY shaderSource(GLuint id, GLsizei count, const GLchar *const *texts, const GLint *lengths) {
@@ -137,6 +139,7 @@ void APIENTRY colorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
     alpha = a;
 }
 void APIENTRY draw(GLenum mode, GLint start, GLsizei count) {
+    if (slowDraw) std::this_thread::sleep_for(std::chrono::milliseconds(25));
     assert(frame && current && bindings == 4 && units[0] != units[1]);
     assert(mode == GL_TRIANGLES && start == 0 && count == 3);
     assert(alpha == (!blend && output != GL_NONE));
@@ -156,6 +159,8 @@ GLenum APIENTRY error() { return GL_NO_ERROR; }
 int main(int count, char **args) {
     if (count < 3 || !(calls = std::fopen(args[2], "wb"))) return 9;
     const std::string mode = count > 4 ? args[4] : "";
+    slowDraw = mode == "skip";
+    std::map<size_t, Program> saved;
     std::setvbuf(calls, nullptr, _IONBF, 0);
     const std::map<std::string, void *> functions = {
 #define HAS(name, function) {name, reinterpret_cast<void *>(function)}
@@ -180,14 +185,24 @@ int main(int count, char **args) {
     return shader_build::run(std::fopen(args[1], "rb"), [&](const char *name) -> void * {
         const auto function = functions.find(name);
         return function == functions.end() || (count > 3 && function->first == args[3]) ? nullptr : function->second;
-    }, [&](const shader_build::Library &, const shader_build::Functions &, auto, const std::string &driver) {
+    }, [&](const shader_build::Library &library, const shader_build::Functions &, auto, const std::string &driver) {
         shader_build::Store store;
-        if (mode != "store") return store;
+        if (mode != "store" && mode != "battle" && mode != "cached" && !slowDraw) return store;
         assert(driver == "Vendor | Card | 4.5");
         store.line = "new\n";
-        store.has = [](size_t index) { return index % 5 == 0; };
-        store.keep = [](size_t index, GLuint program) {
+        if (mode != "store") store.battle = std::min<size_t>(slowDraw ? 30 : 4, library.programs.size());
+        store.load = [&](size_t index) -> GLuint {
+            if (index % 5 && !saved.count(index) && mode != "cached" && !slowDraw) return 0;
+            const auto id = createProgram();
+            programs[id] = saved[index];
+            programs[id].linked = true;
+            programs[id].asked = 3;
+            std::fprintf(calls, "loaded %zu\n", index);
+            return id;
+        };
+        store.keep = [&](size_t index, GLuint program) {
             assert(programs.at(program).linked);
+            if (mode != "store") saved[index] = programs.at(program);
             std::fprintf(calls, "kept %zu\n", index);
         };
         return store;

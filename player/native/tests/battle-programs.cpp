@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
                                   {1, shader_build::fingerprint(library, 1), "first"},
                                   {2, shader_build::fingerprint(library, 2), "second"},
                                   {3, key, "missing"}};
-    shader_build::prioritizeBattle(library, candidates);
+    assert(shader_build::prioritizeBattle(library, candidates) == 2);
     assert(library.programs[0] == original[1] && library.programs[1] == original[2] &&
            library.programs[2] == original[0]);
     // Unity's name for a file is the MD5 of both stages' text, here of "vf".
@@ -84,9 +84,10 @@ int main(int argc, char **argv) {
     // Radeon's programs: as new ones, for this card, and only what the driver takes.
     static std::vector<std::string> given;
     static bool takes = true;
+    static int deleted = 0, errors = 0;
     shader_build::Functions gl{};
     gl.createProgram = []() -> GLuint { return 1; };
-    gl.deleteProgram = [](GLuint) {};
+    gl.deleteProgram = [](GLuint id) { assert(id == 1); ++deleted; };
     gl.getProgramiv = [](GLuint, GLenum what, GLint *value) { *value = what == GL_LINK_STATUS ? takes : 6; };
     const auto get = [](auto &function, const char *name) {
         using F = std::decay_t<decltype(function)>;
@@ -94,6 +95,11 @@ int main(int argc, char **argv) {
             function = reinterpret_cast<F>(reinterpret_cast<void *>(+[](GLuint, GLsizei, GLsizei *size, GLenum *format, void *out) {
                 std::memcpy(out, "binary", *size = 6);
                 *format = 7;
+            }));
+        else if (!std::strcmp(name, "glGetError"))
+            function = reinterpret_cast<F>(reinterpret_cast<void *>(+[]() -> GLenum {
+                ++errors;
+                return GL_INVALID_ENUM;
             }));
         else
             function = reinterpret_cast<F>(reinterpret_cast<void *>(+[](GLuint, GLenum format, const void *data, GLsizei size) {
@@ -109,19 +115,25 @@ int main(int argc, char **argv) {
     assert(!shader_build::completePrograms(library, gl, get, "NVIDIA Corporation | Card | 1", folder).keep);
     assert(!fs::exists(folder) && fs::exists("temp/reincomp-gl-0123"));
     auto store = shader_build::completePrograms(library, gl, get, card, folder);
-    assert(store.keep && store.line.rfind("#define REINCOMP_NEW_", 0) == 0 && store.line.back() == '\n');
+    assert(store.keep && store.empty && store.line.rfind("#define REINCOMP_NEW_", 0) == 0 && store.line.back() == '\n');
     // What an earlier version left for this driver is gone, and nothing else is.
     assert(!fs::exists("temp/reincomp-gl-0123") && fs::exists("temp/reincomp-gl-nv-0123") && fs::exists("temp/other"));
-    assert(!store.has(0) && given.empty());
+    assert(!store.load(0) && given.empty());
     store.keep(0, 1);
     const auto file = folder / shader_build::unityName(library, 0);
+    assert(fs::file_size(file) == 18 && Binary::read(file).format == 7);
+    std::ofstream(file) << "short";
+    assert(!store.load(0) && given.empty());
+    store.keep(0, 1);
     assert(fs::file_size(file) == 18 && Binary::read(file).format == 7);
     // Every run has a line of its own, or the driver's cache would answer.
     Sleep(20);
     auto again = shader_build::completePrograms(library, gl, get, card, folder);
-    assert(again.line != store.line && again.has(0) && given == std::vector<std::string>{"binary"});
+    const auto loaded = again.load(0);
+    assert(!again.empty && again.line != store.line && loaded == 1 && !deleted && given == std::vector<std::string>{"binary"});
+    gl.deleteProgram(loaded);
     takes = false;
-    assert(!again.has(0) && !fs::exists(file));
+    assert(!again.load(0) && deleted == 2 && errors == 1 && !fs::exists(file));
     takes = true;
     again.keep(0, 1);
     assert(shader_build::completePrograms(library, gl, get, "ATI Technologies Inc. | Other | 1", folder).keep && !fs::exists(file));

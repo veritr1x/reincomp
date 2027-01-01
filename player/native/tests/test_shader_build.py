@@ -135,6 +135,71 @@ class ShaderBuild(unittest.TestCase):
         self.assertIn("V:#version 450\nnew\nvertex1 F:#version 450\nnew\nfragment ", text)
         self.assertNotIn("450\nvertex", text)
 
+    def test_battle_warmup_loads_new_and_saved_binaries_and_leaves_the_rest_alone(self):
+        rows = [(f"v{i}", "f", "in_POSITION0") for i in range(128)]
+        rows[2] = ("ui", "f", "in_POSITION0 in_COLOR0 in_TEXCOORD0")
+        rows[3] = ("refuse", "f", "in_POSITION0")
+        child = self.start(library(rows), "", "battle")
+        child.stdout.readline()
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 128 4\n$")
+        sample = self.calls()
+        self.assertFalse(any(s.startswith("fullscreen") for s in sample))
+        child.stdin.write("build 0\n")
+        lines = child.stdout.readlines()
+        self.assertRegex(next(s for s in lines if s.startswith("draws ")),
+                         r"^draws \d+ us each, 2 of 4 battle programs, 1 unsupported, 1 failed")
+        self.assertEqual(lines[-1], "done 1\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        built = self.calls()[len(sample):]
+        self.assertEqual(built[:4], ["loaded 0", "fullscreen depth", "fullscreen color", "finish, 1 left"])
+        self.assertLess(built.index("kept 1"), built.index("loaded 1"))
+        self.assertEqual(built[built.index("loaded 1") + 1], "fullscreen depth")
+        self.assertEqual(built.count("fullscreen depth"), 2)
+        self.assertEqual(built.count("fullscreen color"), 2)
+        self.assertEqual(built.count("loaded 2"), 1)
+        self.assertEqual(built.count("refuse F:new"), 1)
+        self.assertIn("kept 127", built)
+        self.assertEqual(built[-1], "finish, 0 left")
+
+    def test_warmup_runs_on_a_complete_store_and_on_resume(self):
+        rows = [(f"v{i}", "f", "in_POSITION0") for i in range(128)]
+        for cursor in (128, 93):
+            child = self.start(library(rows), "", "cached")
+            child.stdout.readline()
+            self.assertRegex(child.stdout.readline(), r"^sample \d+ 128 4 cached\n$")
+            sample = self.calls()
+            child.stdin.write(f"build {cursor}\n")
+            self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
+            self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+            built = self.calls()[len(sample):]
+            self.assertEqual([s for s in built if s.startswith("loaded")],
+                             [f"loaded {i}" for i in [*range(4), *range(cursor, 128)]])
+            self.assertEqual(built.count("finish, 1 left"), 4)
+            self.assertEqual(built.count("fullscreen depth"), 4)
+            self.assertEqual(built[-1], "finish, 0 left")
+
+    def test_skipping_warmup_preserves_the_saved_build_cursor(self):
+        child = self.start(library([(f"v{i}", "f", "in_POSITION0") for i in range(100)]), "", "skip")
+        child.stdout.readline()
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 100 30 cached\n$")
+        child.stdin.write("build 100\n")
+        self.assertTrue(child.stdout.readline().startswith("warming "))
+        child.stdin.close()
+        self.assertEqual(child.stdout.readlines()[-1], "built 100\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        self.assertLess(self.calls().count("fullscreen depth"), 30)
+        self.assertEqual(self.calls()[-1], "finish, 0 left")
+
+    def test_unavailable_draws_still_allow_the_normal_build(self):
+        child = self.start(library([("v", "f", "in_POSITION0")] * 128), "glDrawArrays", "battle")
+        child.stdout.readline()
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 128\n$")
+        child.stdin.write("build 0\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        self.assertIn("kept 127", self.calls())
+        self.assertNotIn("fullscreen depth", self.calls())
+
     def test_it_stops_when_its_input_closes(self):
         child = self.start(library([(f"slow{n}", "fragment", "") for n in range(2000)]))
         child.stdout.readline(), child.stdout.readline()

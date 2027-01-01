@@ -62,7 +62,15 @@ func shaderChild() {
 	if kept == shaderCount && how != "keeps nothing" {
 		speed = 400
 	}
-	say("sample %d %d", speed, shaderCount)
+	switch how {
+	case "battle", "skip warm-up":
+		// This card validates its saved binaries more slowly than it linked them.
+		say("sample 68314 %d 60 cached", shaderCount)
+	case "empty":
+		say("sample 40407 %d 60 empty", shaderCount)
+	default:
+		say("sample %d %d", speed, shaderCount)
+	}
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil {
 		note("asked", "nothing")
@@ -70,6 +78,16 @@ func shaderChild() {
 	}
 	fmt.Sscanf(line, "build %d", &from)
 	note("asked", fmt.Sprint(from))
+	if how == "skip warm-up" {
+		time.Sleep(550 * time.Millisecond)
+		say("warming 30")
+		io.Copy(io.Discard, os.Stdin)
+		say("built %d", from)
+		os.Exit(0)
+	}
+	if how == "battle" {
+		say("draws 1450 us each, 53 of 60 battle programs, 7 unsupported, 0 failed")
+	}
 	for built := from + 10; built < shaderCount; built += 10 {
 		say("built %d", built)
 		time.Sleep(2 * time.Millisecond)
@@ -218,6 +236,35 @@ func TestShadersSkipped(t *testing.T) {
 	r.expect("slow", "41", 52, 0, false, skipAt(51))
 	r.expect("", "52", shaderCount, 0, false)
 	r.expect("", "nothing", shaderCount, 0, false)
+}
+
+func TestShaderBattleWarmup(t *testing.T) {
+	r := newShaderRig(t)
+	r.set("driver", "AMD | complete programs 1")
+	// An existing record made before the helper could warm saved programs.
+	r.expect("", "collect 0", shaderCount, 0, false)
+	if shown := r.expect("battle", "100", shaderCount, 0, false); len(shown) != 0 {
+		t.Fatalf("opened a window for a quick warm-up: %v", shown)
+	}
+	// On a slow start Skip stops the draws, leaving the completed build intact.
+	shown := r.expect("skip warm-up", "100", shaderCount, 0, false, func(s *shaderStep, cancel context.CancelFunc) {
+		s.patience = 3 * time.Second
+		show := s.show
+		s.show = func(p shaderProgress) {
+			show(p)
+			cancel()
+		}
+	})
+	if len(shown) != 1 || shown[0].Percent != 50 {
+		t.Fatalf("warm-up progress: %v", shown)
+	}
+	r.expect("battle", "100", shaderCount, 0, false)
+	// The temporary store can disappear without a driver or source change.
+	r.expect("empty", "0", shaderCount, 0, false)
+	// A sample hit does not complete an interrupted build.
+	r.set("driver", "another AMD | complete programs 1")
+	r.expect("crash", "0", 40, 1, true)
+	r.expect("battle", "40", shaderCount, 0, false)
 }
 
 func TestShaderFailures(t *testing.T) {

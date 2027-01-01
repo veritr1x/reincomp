@@ -10,6 +10,11 @@ above the dated sections it holds.
 - Hear a line again from the story's **LOG**. Lines with voice acting have a speaker beside them. Click or tap one to play its voice, and again to stop. The story stays paused, and its own voice goes on from where it was when you close the log. Lines logged before this update have no speaker.
 - **LOG** stays beside AUTO on the first stairs of the story. It used to drop far below, under a message box that was not there.
 
+### Fights on Windows with a Radeon card
+
+- Shorter freezes at the start of a fight. Radeon drivers can leave part of the work on an effect until the game first draws it. **Prepare shaders** now draws the battle effects once, out of sight, before the game starts. In our tests on one Radeon card, the longest freeze at the start of a fight fell from about 0.5 to 0.1 seconds or less.
+- Short hitches later in a fight can still happen. If yours don't get better, please tell us in [issue 48](https://github.com/veritr1x/reincomp/issues/48).
+
 ## 1.18.0 (2027-01-01)
 
 ### Story controls

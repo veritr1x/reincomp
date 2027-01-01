@@ -23,12 +23,13 @@ inline uint64_t fingerprint(const Library &library, size_t index) {
 // A preparation that is skipped has the battle programs first. The profile
 // is in ascending order, so no swap changes a later candidate.
 template<size_t N>
-void prioritizeBattle(Library &library, const battle_programs::Program (&profile)[N]) {
+size_t prioritizeBattle(Library &library, const battle_programs::Program (&profile)[N]) {
     size_t next = 0;
     for (const auto &item : profile) {
         if (item.index < library.programs.size() && fingerprint(library, item.index) == item.fingerprint)
             std::swap(library.programs[next++], library.programs[item.index]);
     }
+    return next;
 }
 
 // Unity's name for the cache file of a program: the MD5 of its stages' text
@@ -49,7 +50,8 @@ inline std::string unityName(const Library &library, size_t index) {
     return name;
 }
 
-inline void writeBinary(const Functions &gl, PFNGLGETPROGRAMBINARYPROC binary, GLuint program, const battle_programs::fs::path &path) {
+inline void writeBinary(const Functions &gl, PFNGLGETPROGRAMBINARYPROC binary, GLuint program,
+                        const battle_programs::fs::path &path, DWORD flags = 0) {
     GLint size = 0;
     gl.getProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &size);
     if (size <= 0 || size > 1 << 24) return;
@@ -65,26 +67,24 @@ inline void writeBinary(const Functions &gl, PFNGLGETPROGRAMBINARYPROC binary, G
     if (auto file = _wfopen(temp.c_str(), L"wb")) {
         const bool ok = std::fwrite(header, sizeof header, 1, file) == 1 &&
                         std::fwrite(bytes.data(), written, 1, file) == 1;
-        if (std::fclose(file) || !ok || !MoveFileW(temp.c_str(), path.c_str()))
+        if (std::fclose(file) || !ok || !MoveFileExW(temp.c_str(), path.c_str(), flags))
             DeleteFileW(temp.c_str());
     }
 }
 
-// Radeon's driver returns a program that is new to it complete. The same
-// program from its cache links ten times faster, but its binary is a third
-// smaller, and its first draw with every kind of target compiles for tens of
-// milliseconds. Filling the cache beforehand therefore gave the game, and
-// Unity's own cache, only the second kind. So build every program as a new
-// one and keep its binary where the game puts it into Unity's cache
-// (battle-programs.h). DRIVER names the card, its driver and its version.
+// Radeon can return a smaller binary from its own cache that compiles on
+// first use. Build each program as a new one and save the result for Unity
+// (battle-programs.h). Even these binaries can still need a first draw on
+// some cards. DRIVER names the card, its driver and its version.
 template<class Get>
 Store completePrograms(const Library &library, const Functions &gl, Get get, const std::string &driver,
                        const battle_programs::fs::path &folder = battle_programs::directory()) {
     namespace fs = battle_programs::fs;
     PFNGLGETPROGRAMBINARYPROC binary;
     PFNGLPROGRAMBINARYPROC load;
+    GLenum (APIENTRY *error)();
     if (driver.rfind("ATI Technologies Inc.", 0) || folder.empty() || !get(binary, "glGetProgramBinary") ||
-        !get(load, "glProgramBinary") || unityName(library, 0).empty()) return {};
+        !get(load, "glProgramBinary") || !get(error, "glGetError") || unityName(library, 0).empty()) return {};
     std::error_code bad;
     // What earlier drivers and versions left would never be used again.
     for (const auto &other : fs::directory_iterator(folder.parent_path(), bad)) {
@@ -123,54 +123,24 @@ Store completePrograms(const Library &library, const Functions &gl, Get get, con
     char line[80];
     std::snprintf(line, sizeof line, "#define REINCOMP_NEW_%08lx%08lx_%lx\n", now.dwHighDateTime, now.dwLowDateTime,
                   GetCurrentProcessId());
-    return {line, [&library, &gl, load, folder](size_t index) {
+    return {line, [&library, &gl, load, error, folder](size_t index) -> GLuint {
         const auto path = folder / unityName(library, index);
         const auto program = battle_programs::Binary::read(path);
-        if (!program) return false;
+        if (!program) return 0;
         const GLuint id = gl.createProgram();
+        if (!id) return 0;
         load(id, program.format, program.bytes.data(), GLsizei(program.bytes.size()));
         GLint linked = 0;
         gl.getProgramiv(id, GL_LINK_STATUS, &linked);
+        if (linked) return id;
+        error();  // An invalid binary format must not fail the next offscreen draw or its setup.
         gl.deleteProgram(id);
-        if (!linked) DeleteFileW(path.c_str());
-        return linked != 0;
+        DeleteFileW(path.c_str());
+        return 0;
     }, [&library, &gl, binary, folder, room](size_t index, GLuint program) {
-        if (room) writeBinary(gl, binary, program, folder / unityName(library, index));
-    }};
-}
-
-// How long the first draws of a few kept programs take, for shaders.log: a
-// card on which that is not a few milliseconds still stalls in the game.
-template<class Get>
-void timeDraws(const Library &library, const Functions &gl, Get get) {
-    PFNGLPROGRAMBINARYPROC load;
-    FirstDraw firstDraw{};
-    const auto folder = battle_programs::directory();
-    if (folder.empty() || !get(load, "glProgramBinary") || !firstDraw.prepare(get)) return;
-    size_t drawn = 0;
-    std::chrono::steady_clock::duration took{};
-    for (size_t i = 0; i < library.programs.size() && drawn < 16; i += library.programs.size() / 64 + 1) {
-        const auto layout = FirstDraw::layout(library.text(library.programs[i][2]));
-        const auto kept = layout.uv2 ? battle_programs::Binary::read(folder / unityName(library, i)) : battle_programs::Binary{};
-        if (!kept) continue;
-        const GLuint program = gl.createProgram();
-        load(program, kept.format, kept.bytes.data(), GLsizei(kept.bytes.size()));
-        GLint linked = 0;
-        gl.getProgramiv(program, GL_LINK_STATUS, &linked);
-        if (linked) {
-            const auto start = std::chrono::steady_clock::now();
-            firstDraw.run(gl.getProgramiv, program, layout);
-            gl.finish();
-            took += std::chrono::steady_clock::now() - start;
-            ++drawn;
-        }
-        gl.deleteProgram(program);
-    }
-    if (!drawn) return;
-    char line[80];
-    std::snprintf(line, sizeof line, "draws %lld us each, first draws of %zu kept programs\n", static_cast<long long>(
-        std::chrono::duration_cast<std::chrono::microseconds>(took).count() / drawn), drawn);
-    say(line);
+        // A truncated file also counts as a miss. Replace it only once the new binary is on disk.
+        if (room) writeBinary(gl, binary, program, folder / unityName(library, index), MOVEFILE_REPLACE_EXISTING);
+    }, of != driver};
 }
 
 template<class Get>
@@ -234,14 +204,13 @@ inline int runOnWindows(const wchar_t *library) {
     const int result = run(_wfopen(library, L"rb"), [&](const char *name) {
         const auto function = reinterpret_cast<void *>(wglGetProcAddress(name));
         return function ? function : reinterpret_cast<void *>(GetProcAddress(gl, name));  // OpenGL 1.1's own
-    }, [](const Library &programs, const Functions &functions, auto get, const std::string &driver) {
-        return completePrograms(programs, functions, get, driver);
-    }, [](Library &programs, const Functions &functions, auto get) {
+    }, [](Library &programs, const Functions &functions, auto get, const std::string &driver) {
+        auto store = completePrograms(programs, functions, get, driver);
+        if (GetModuleHandleW(L"atio6axx.dll") && !GetModuleHandleW(L"nvoglv64.dll"))
+            store.battle = prioritizeBattle(programs, battle_programs::profile);
+        return store;
+    }, [](const Library &programs, const Functions &functions, auto get) {
         if (GetModuleHandleW(L"nvoglv64.dll")) prepareBinaries(programs, functions, get);
-        else if (GetModuleHandleW(L"atio6axx.dll")) {
-            timeDraws(programs, functions, get);
-            prioritizeBattle(programs, battle_programs::profile);
-        }
     });
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(context);

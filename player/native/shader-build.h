@@ -13,6 +13,10 @@
 //   driver VENDOR | RENDERER | VERSION [| complete programs 1]
 //   sample US COUNT     the time one program took on average, in microseconds,
 //                       from a few spread over the file, and how many it holds
+//                       optionally followed by the number of battle programs
+//                       and "cached" if every sampled binary loaded, or
+//                       "empty" if the store had to be created again
+//   warming N           battle programs processed, independent of the build cursor
 //   built N             the programs before number N are built
 //   done REFUSED        after the last one
 // After "sample" it waits for "build N" on stdin, to go on from program N.
@@ -101,8 +105,10 @@ struct Functions {
 // Where finished programs go when the driver's own cache is no help to the game.
 struct Store {
     std::string line;                          // goes below the version line of every shader
-    std::function<bool(size_t)> has;           // whether a program is there and the driver still takes it
+    std::function<GLuint(size_t)> load;        // a linked program for the caller to delete, or zero
     std::function<void(size_t, GLuint)> keep;  // a linked program
+    bool empty = false;                        // the previous store is gone
+    size_t battle = 0;                         // matching programs moved to the front
 };
 
 inline std::atomic<bool> stopped{false};
@@ -134,9 +140,19 @@ struct Builder {
         gl.compileShader(id);
         return id;
     }
+    // Returns true if the driver accepted an existing binary.
+    bool add(size_t index, PFNGLGETSHADERIVPROC checkStage = nullptr) {
+        if (store) {
+            if (const GLuint program = store->load(index)) {
+                gl.deleteProgram(program);
+                return true;
+            }
+        }
+        link(index, checkStage);
+        return false;
+    }
     // As Unity puts a program together. A driver's store also goes by these settings.
-    void add(size_t index, PFNGLGETSHADERIVPROC checkStage = nullptr) {
-        if (store && store->has(index)) return;
+    void link(size_t index, PFNGLGETSHADERIVPROC checkStage = nullptr) {
         const auto &[vertex, fragment, attributes] = library.programs[index];
         const GLuint program = gl.createProgram();
         const GLuint parts[] = {shader(GL_VERTEX_SHADER, vertex), shader(GL_FRAGMENT_SHADER, fragment)};
@@ -182,6 +198,50 @@ inline void say(const char *line) {
     std::fflush(stdout);
 }
 
+// Even an accepted Radeon binary can compile on the first draw with a
+// particular target and vertex stream. Exercise the exact binary Unity will
+// load, including on a resumed build or when the whole store is already there.
+inline size_t warmBattle(Builder &builder, const FirstDraw &draw) {
+    using Clock = std::chrono::steady_clock;
+    const auto &store = *builder.store;
+    const auto &gl = builder.gl;
+    size_t processed = 0, drawn = 0, failed = 0;
+    Clock::duration took{};
+    auto told = Clock::now();
+    char line[160];
+    while (processed < store.battle && !stopped) {
+        const size_t index = processed++;
+        GLuint program = store.load(index);
+        if (!program) {
+            builder.link(index);
+            builder.finishOne();
+            program = store.load(index);
+        }
+        if (program) {
+            const auto layout = FirstDraw::layout(builder.library.text(builder.library.programs[index][2]));
+            const auto start = Clock::now();
+            if (draw.run(gl.getProgramiv, program, layout)) {
+                // Bound the driver's queue and let Skip take effect between programs.
+                gl.finish();
+                if (draw.error() == GL_NO_ERROR) {
+                    took += Clock::now() - start;
+                    ++drawn;
+                } else ++failed;
+            }
+            gl.deleteProgram(program);
+        } else ++failed;
+        if (Clock::now() - told < std::chrono::milliseconds(100)) continue;
+        told = Clock::now();
+        std::snprintf(line, sizeof line, "warming %zu\n", processed);
+        say(line);
+    }
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(took).count();
+    std::snprintf(line, sizeof line, "draws %lld us each, %zu of %zu battle programs, %zu unsupported, %zu failed\n",
+                  static_cast<long long>(drawn ? us / drawn : 0), drawn, processed, processed - drawn - failed, failed);
+    say(line);
+    return processed;
+}
+
 // The caller has made an OpenGL context current, of the kind the game uses.
 // OPEN returns the Store to use with this driver, or one without a function
 // for the driver's own cache. PREPARE runs before the programs are timed.
@@ -216,10 +276,17 @@ int run(std::FILE *from, Find find, Open open = {}, Prepare prepare = {}) {
     using Clock = std::chrono::steady_clock;
     const size_t count = library.programs.size(), few = std::min<size_t>(count, 64);
     const auto start = Clock::now();
-    for (size_t i = 0; i < few; ++i) builder.add(i * count / few);
+    size_t hits = 0;
+    for (size_t i = 0; i < few; ++i) hits += builder.add(i * count / few);
     builder.finish();
     const auto took = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
-    std::snprintf(line, sizeof line, "sample %lld %zu\n", static_cast<long long>(took / few), count);
+    FirstDraw draw{};
+    const bool warm = builder.store && store.battle && draw.prepare(get);
+    if (builder.store && (warm || store.empty || hits == few))
+        std::snprintf(line, sizeof line, "sample %lld %zu %zu%s\n", static_cast<long long>(took / few), count,
+                      warm ? store.battle : 0, hits == few ? " cached" : store.empty ? " empty" : "");
+    else
+        std::snprintf(line, sizeof line, "sample %lld %zu\n", static_cast<long long>(took / few), count);
     say(line);
 
     size_t next = 0;
@@ -230,16 +297,18 @@ int run(std::FILE *from, Find find, Open open = {}, Prepare prepare = {}) {
         stopped = true;
     }).detach();
     builder.refused = 0;
+    if (warm) next = std::max(next, warmBattle(builder, draw));
     auto told = Clock::now();
     while (next < count && !stopped) {
         builder.add(next++);
         if (Clock::now() - told < std::chrono::milliseconds(100)) continue;
         told = Clock::now();
-        std::snprintf(line, sizeof line, "built %zu\n", next - builder.waiting.size());
+        std::snprintf(line, sizeof line, "built %zu\n", builder.waiting.empty() ? next : builder.waiting.front().index);
         say(line);
     }
     builder.finish();
-    std::snprintf(line, sizeof line, next < count ? "built %zu\n" : "done %zu\n", next < count ? next : size_t(builder.refused));
+    if (next < count || stopped) std::snprintf(line, sizeof line, "built %zu\n", next);
+    else std::snprintf(line, sizeof line, "done %zu\n", size_t(builder.refused));
     say(line);
     return 0;
 }

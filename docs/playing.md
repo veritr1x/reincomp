@@ -332,7 +332,7 @@ Open **Bunker → Display → Window mode** and choose **Windowed** or **Borderl
 
 **Graphics card** appears when your computer has more than one. **Automatic** leaves the choice to Windows or your Linux desktop, which usually takes the card your screen is plugged into. Pick a card by name to use it from the next start. The page also shows which card the game last ran on. NVIDIA DLSS is offered only while the game uses an NVIDIA card.
 
-**Graphics → Prepare shaders** has your graphics driver get the game's effects ready before the game starts. Without it, the game freezes for a moment when a fight or scene first shows a new one. The first start takes half a minute longer, or more on a slower computer. So does the first start after a driver update. Other starts only check that everything is still there. **Skip** starts the game right away, and the next start picks up where this one stopped. On Linux, a start without the launcher window spends at most 30 seconds on this.
+**Graphics → Prepare shaders** has your graphics driver get the game's effects ready before the game starts. Without it, the game freezes for a moment when a fight or scene first shows a new one. The first start takes half a minute longer, or more on a slower computer. So does the first start after a driver update. Other starts only check that everything is still there. On Windows with a Radeon card they also draw the battle effects once out of sight, which usually takes less than a second. **Skip** starts the game right away, and the next start picks up where this one stopped. On Linux, a start without the launcher window spends at most 30 seconds on this.
 
 ### Steam Deck frame pacing
 
