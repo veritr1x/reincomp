@@ -8,7 +8,7 @@
 namespace {
 int number=0,real=0;
 bool mouse=false,press=false,release=false,right=false,left=false,focused=true;
-bool rightButton=false;
+bool rightButton=false,backButton=false;
 float mouseY=250,wheelY=0;
 bool control=false,letter=false,view=false,options=false;
 bool tapped=false;
@@ -36,11 +36,11 @@ int main() {
     reg("UnityEngine.Application::get_isFocused",[]()->uint8_t{return focused;});
     reg("UnityEngine.Input::get_mousePosition_Injected",[](float *p){p[0]=320;p[1]=mouseY;});
     reg("UnityEngine.Input::get_mouseScrollDelta_Injected",[](float *p){p[0]=0;p[1]=wheelY;});
-    reg("UnityEngine.Input::GetMouseButton",[](int i)->uint8_t{return i==1 ? rightButton : mouse;});
-    auto clicked=reg("UnityEngine.Input::GetMouseButtonDown",[](int i)->uint8_t{return i==1 ? rightButton : press;});
+    reg("UnityEngine.Input::GetMouseButton",[](int i)->uint8_t{return i==4 ? backButton : i==1 ? rightButton : !i && mouse;});
+    auto clicked=reg("UnityEngine.Input::GetMouseButtonDown",[](int i)->uint8_t{return i==4 ? backButton : i==1 ? rightButton : !i && press;});
     reg("UnityEngine.Input::GetKeyDownInt",[](int key)->uint8_t{return tapped && (key==306 || key=='b');});
     reg("UnityEngine.Input::GetMouseButtonUp",[](int)->uint8_t{return release;});
-    reg("UnityEngine.Input::GetKeyInt",[](int key)->uint8_t{
+    auto keyHeld=reg("UnityEngine.Input::GetKeyInt",[](int key)->uint8_t{
         return (right && key=='d') || (left && key=='a') || (control && key==306) || (letter && key=='b') || (view && key==336) || (options && key==339);
     });
     auto count=reg("UnityEngine.Input::get_touchCount",[]{return real;});
@@ -119,6 +119,23 @@ int main() {
     auto buttonDown=[&]{state.gpr.x0.qword=0;clicked(state);return state.gpr.x0.qword;};
     ++number; mouse=press=true; pane.open=false; assert(buttonDown()==1);
     ++number; pane.open=true; assert(buttonDown()==0);
+    // Mouse Back is the game's Back (Escape) through the game side, unless it has an action or is not for the game.
+    static int backs; backs=0;
+    input.play.core.backs=[]()->unsigned{return backs<<1;};
+    input.play.core.request=[](int button){backs+=button==(desktop_pad::B|desktop_pad::HostBack);};
+    auto buttonHeld=[&](int i){state.gpr.x0.qword=i;clicked(state);return state.gpr.x0.qword!=0;};
+    auto escape=[&]{state.gpr.x0.qword=27;keyHeld(state);return state.gpr.x0.qword!=0;};
+    ++number; pane.open=mouse=press=false; assert(!escape() && !backs);
+    ++number; backButton=true; assert(escape() && backs==1 && buttonHeld(4) && !buttonHeld(3));
+    ++number; assert(escape() && backs==1);
+    ++number; backButton=false; assert(!escape());
+    ++number; assert(!escape()); ++number; pane.open=backButton=true; assert(!escape() && backs==1);
+    ++number; pane.open=backButton=false; assert(!escape());
+    cb_parse(&input.play.bindings,"mouse.0.3=133\n");
+    ++number; backButton=true; assert(!escape() && backs==1 && !buttonHeld(4));
+    ++number; backButton=false; assert(!escape());
+    cb_parse(&input.play.bindings,"");
+    input.play.core.backs=nullptr; input.play.core.request=nullptr;
     bunker::battle::Controls controls;
     bunker::battle::Display display{1,1};
     bunker::battle::Input actions;

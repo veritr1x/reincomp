@@ -25,7 +25,8 @@ struct State {struct {Register x0,x1,x30;} gpr;};
 using Call=void(*)(State &,void *);
 using P=void *;
 template<class R,class... A> void invoke(State &s,void *fn){
-    if constexpr(std::is_void_v<R>)reinterpret_cast<void(*)(int,P)>(fn)(s.gpr.x0.dword,reinterpret_cast<P>(s.gpr.x1.qword));
+    if constexpr(std::is_void_v<R> && sizeof...(A)==1)reinterpret_cast<void(*)(P)>(fn)(reinterpret_cast<P>(s.gpr.x0.qword));
+    else if constexpr(std::is_void_v<R>)reinterpret_cast<void(*)(int,P)>(fn)(s.gpr.x0.dword,reinterpret_cast<P>(s.gpr.x1.qword));
     else s.gpr.x0.qword=reinterpret_cast<R(*)(int)>(fn)(s.gpr.x0.dword);
 }
 static bool focus=true,connected=false;
@@ -168,7 +169,7 @@ static bool down,held,up;
 static std::array<bool,512> keys{};
 static std::array<bool,512> pressed{};
 static bool sideDown,sideHeld,sideUp;
-static bool rightDown,rightHeld;
+static bool rightDown,rightHeld,middleHeld,forwardHeld;
 static std::array<int,2> deviceIds{100,101};
 static void readPhysical(int i,desktop_input::Touch *out){
     auto &t=*out;
@@ -289,8 +290,8 @@ int main(){
     using namespace bunker::desktop_touch;
     frame=[] {return tick;};width=[] {return w;};height=[] {return h;};deltaTime=[] {return .01f;};
     physicalCount=[] {return physical;};physicalTouch=readPhysical; mousePosition=[](float *p){p[0]=x;p[1]=y;p[2]=0;};
-    mouseHeld=[](int i)->uint8_t{return i==3?sideHeld:i==1?rightHeld:(i==0&&held);};
-    mouseDown=[](int i)->uint8_t{return i==3?sideDown:i==1?rightDown:(i==0&&down);};
+    mouseHeld=[](int i)->uint8_t{return i==4?forwardHeld:i==3?sideHeld:i==2?middleHeld:i==1?rightHeld:(i==0&&held);};
+    mouseDown=[](int i)->uint8_t{return i==4?forwardHeld:i==3?sideDown:i==1?rightDown:(i==0&&down);};
     mouseUp=[](int i)->uint8_t{return i==3?sideUp:(i==0&&up);};keyHeld=[](int k)->uint8_t{return keys.at(k);};
     keyDown=[](int k)->uint8_t{return pressed.at(k);};
     auto read=[](int i){State s{};Touch result{};s.gpr.x0.qword=i;s.gpr.x1.qword=uintptr_t(&result);
@@ -746,6 +747,20 @@ int main(){
     unityEscape=true;assert(!escape(0) && !escape(1));
     next();windowsKey=0;next();assert(!escape(1) && !escape(2));
     next();assert(!escape(0));unityEscape=false;popoverOpen=false;clockMs+=300;next();
+    // Mouse Back is another Escape: the game side hears of it too, which closes the pop-up or presses the back arrow.
+    fired=requests.size();sideDown=sideHeld=true;next();
+    assert(requests.size()==fired+1 && requests.back()==(desktop_pad::B|desktop_pad::HostBack));
+    assert(escape(0) && escape(1) && !escape(2));
+    sideDown=false;next();assert(escape(0) && !escape(1) && requests.size()==fired+1);
+    sideHeld=false;sideUp=true;next();sideUp=false;assert(!escape(0) && escape(2));
+    next();assert(!escape(0) && !escape(2));clockMs+=300;next();
+    popoverOpen=true;sideDown=sideHeld=true;next();assert(requests.size()==fired+2 && !escape(0) && !escape(1));
+    sideDown=sideHeld=false;sideUp=true;next();sideUp=false;assert(!escape(1) && !escape(2));
+    popoverOpen=false;next();clockMs+=300;next();
+    // A press shorter than a frame, and one that began in another window.
+    sideDown=sideUp=true;next();sideDown=sideUp=false;assert(requests.size()==fired+3 && escape(1));
+    next();assert(escape(2));next();clockMs+=300;next();
+    sideHeld=true;next();assert(requests.size()==fired+3 && !escape(0));sideHeld=false;next();
     // No answer (the game side was covered): the press goes through after 100 ms.
     answering=false;windowsKey=VK_ESCAPE;next();assert(!escape(0) && !escape(1));
     clockMs+=100;next();assert(escape(0) && escape(1));
@@ -819,6 +834,67 @@ int main(){
     freeCam.active=nullptr;next();assert(scrolls.size()==2);
     mouseScroll=nullptr;mouseWheel(.5f,.5f,-WHEEL_DELTA/2);next();
     assert(scrolls.size()==3 && scrolls.back()[3]==.125f);
+    // The mouse's buttons and wheel can have an action on every screen, each its own. Until then they are the game's.
+    {
+        State button{};
+        const auto sees=[&](int which){button.gpr.x0.qword=which;mouseButton(button,reinterpret_cast<void *>(mouseHeld));return button.gpr.x0.qword!=0;};
+        float seen[2];
+        const auto wheelSeen=[&]{button.gpr.x0.qword=uint64_t(seen);wheelDelta(button,reinterpret_cast<void *>(mouseScroll));return seen[1];};
+        const auto click=[&](bool &which){requests.clear();which=true;next();next();which=false;next();};
+        mouseScroll=[](float *delta){delta[0]=0;delta[1]=wheelY;};
+        shown=desktop_pad::Field;scrolls.clear();next();
+        rightHeld=true;next();assert(sees(1));rightHeld=false;next();
+        sideDown=sideHeld=true;next();assert(mouseBackHeld && sees(3));sideDown=sideHeld=false;next();
+        //  field: right uses, middle skips, back opens the menu, forward walks   battle: right, first skill
+        //  menus: back and the wheel change the tab, forward confirms            camera: forward is fast, middle turns
+        cb_parse(&bindings,"mouse.0.1=133\nmouse.0.2=64\nmouse.0.3=141\nmouse.0.4=336\nmouse.1.1=81\nmouse.2.3=145\n"
+                           "mouse.2.4=45\nmouse.2.5=145\nmouse.2.6=133\nmouse.4.4=336\nmouse.4.2=320\nmouse.0.0=133\n");
+        next();next();skipRequested=false;
+        click(rightHeld);assert(requests==std::vector<int>{desktop_pad::RB|desktop_pad::Key});
+        rightHeld=true;next();assert(!sees(1));rightHeld=false;next();
+        click(middleHeld);assert(requests.empty() && skipRequested);skipRequested=false;
+        sideDown=sideHeld=true;requests.clear();next();
+        assert(requests==std::vector<int>{desktop_pad::Menu|desktop_pad::Key} && !mouseBackDown && !mouseBackHeld);
+        // The menu opens under the button: it is still not Back, and not the menus' tab either.
+        shown=desktop_pad::Menus;sideDown=false;next();next();
+        assert(requests.size()==1 && !mouseBackHeld && !sees(3));
+        sideHeld=false;sideUp=true;next();assert(!mouseBackUp);sideUp=false;next();
+        click(sideHeld);assert(requests==std::vector<int>{desktop_pad::LB|desktop_pad::Key});
+        click(forwardHeld);assert(requests==std::vector<int>{desktop_pad::A|desktop_pad::Key});
+        click(rightHeld);assert(requests.empty());
+        requests.clear();scrolls.clear();
+        wheelY=1;next();assert(wheelSeen()==0);wheelY=0;next();
+        assert(requests==std::vector<int>{desktop_pad::LB|desktop_pad::Key});
+        wheelY=-1;next();wheelY=0;next();
+        assert(requests.size()==2 && requests.back()==(desktop_pad::RB|desktop_pad::Key) && scrolls.empty());
+        shown=desktop_pad::Battle;next();
+        click(rightHeld);assert(requests==std::vector<int>{desktop_pad::X|desktop_pad::Key});
+        // Only the screen that gave the wheel an action takes it from the lists.
+        wheelY=-1;next();assert(wheelSeen()==-1);wheelY=0;next();assert(scrolls.size()==1);
+        // A left click taps wherever there is no arena.
+        shown=desktop_pad::Field;next();requests.clear();
+        down=held=true;assert(next()==1);down=held=false;up=true;next();up=false;next();assert(requests.empty());
+        // The free camera has its own buttons, and only while it is on.
+        static bool fast;static int followed;
+        fast=false;followed=-1;
+        freeCam.input=[](const float *values){fast=values[free_cam_controls::Fast]!=0;};
+        freeCam.follow=[](int way){followed=way;};
+        freeCam.active=[]{return 1;};next();
+        forwardHeld=true;next();assert(fast && !sees(4));forwardHeld=false;next();assert(!fast);
+        click(middleHeld);assert(followed==int(free_cam_controls::Follow::Relative) && !skipRequested);
+        click(rightHeld);assert(requests.empty());
+        // Following a character, the camera's buttons go before the field's, and the rest are the field's.
+        freeCam.active=[]{return 2;};followed=-1;next();
+        click(middleHeld);assert(followed==int(free_cam_controls::Follow::Relative) && !skipRequested);
+        click(rightHeld);assert(requests==std::vector<int>{desktop_pad::RB|desktop_pad::Key});
+        freeCam.active=[]{return 0;};freeCam.follow=nullptr;next();
+        click(middleHeld);assert(skipRequested);skipRequested=false;
+        // In Bunker or another window none of it reaches the game.
+        dashboardOpen=true;click(rightHeld);dashboardOpen=false;next();assert(requests.empty());
+        focus=false;click(rightHeld);focus=true;next();assert(requests.empty());
+        freeCam.active=nullptr;cb_parse(&bindings,"");mouseScroll=nullptr;
+        requests.clear();scrolls.clear();scrolls.resize(3);next();next();
+    }
     // A single fast message or several messages between frames may carry
     // multiple notches. Do not collapse them into one snap or lose their target.
     scrolls.clear();
@@ -965,6 +1041,45 @@ int main(){
     windowsKey=0;next();frame();
     pad.wButtons=XINPUT_GAMEPAD_DPAD_LEFT;next();frame();assert(styles==4 && requests.size()==fired+1);
     pad.wButtons=0;cb_parse(&desktop_input::bindings,"");next();frame();
+    // Every mouse input can have an action of its own. Side buttons are the game's Back only without one.
+    requests.clear();x=w*.5f;y=h*.5f;
+    sideDown=sideHeld=true;next();frame();assert(mouseBackDown && !input.dodge && !input.change);
+    sideDown=sideHeld=false;next();frame();requests.clear();
+    //          left: target     right: nothing  middle: camera  back: dodge    forward: skill  wheel: switch
+    cb_parse(&desktop_input::bindings,"mouse.3.0=148\nmouse.3.1=0\nmouse.3.2=131\nmouse.3.3=139\nmouse.3.4=83\nmouse.3.5=145\nmouse.3.6=133\n");
+    next();frame();
+    down=held=true;assert(next()==0);frame();assert(input.cycle && !input.attack && !input.held);
+    down=held=false;up=true;next();up=false;next();frame();
+    rightDown=rightHeld=true;next();frame();assert(!input.dodge);
+    assert(!battleMouse.consumes(1));rightDown=rightHeld=false;next();frame();
+    middleHeld=true;next();frame();next();frame();assert(styles==5);middleHeld=false;next();frame();
+    sideDown=sideHeld=true;next();frame();
+    assert(input.dodge && !mouseBackDown && !mouseBackHeld && battleMouse.consumes(3));
+    sideDown=false;next();frame();assert(!input.dodge && !mouseBackHeld);
+    sideHeld=false;sideUp=true;next();frame();assert(!mouseBackUp && !padBack);sideUp=false;next();frame();
+    forwardHeld=true;next();frame();next();frame();
+    assert(requests.size()==1 && requests.back()==(desktop_pad::RT|desktop_pad::Key));
+    forwardHeld=false;next();frame();
+    // One press for each notch, never more than three behind, and no list scrolls by them.
+    static float battleWheel;
+    mouseScroll=[](float *delta){delta[0]=0;delta[1]=battleWheel;};
+    static int scrolled;
+    padLink.scroll=[](float,float,float,float){++scrolled;};
+    const auto spin=[&](float by){
+        int previous=0,following=0;
+        battleWheel=by;
+        for(int i=0;i<12;++i){next();battleWheel=0;frame();previous+=input.change==-1;following+=input.change==1;}
+        return previous*10+following;
+    };
+    assert(spin(1)==10 && spin(-1)==1 && spin(2)==20 && spin(-9)==3);
+    assert(spin(.5f)==0 && spin(.5f)==10 && !scrolled);
+    // Without an action the wheel scrolls as anywhere else, and a press outside the arena stays the game's.
+    cb_parse(&desktop_input::bindings,"mouse.3.3=0\n");next();frame();
+    assert(spin(1)==0 && scrolled);
+    down=held=true;assert(next()==0);frame();assert(input.attack);
+    down=held=false;up=true;next();up=false;next();frame();
+    mouseScroll=nullptr;cb_parse(&desktop_input::bindings,"");next();frame();
+    requests.resize(fired+1);
     pad.wButtons=XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_B;next();frame();
     assert(input.attack && input.held && input.dodge && !padBack);
     next();frame();assert(!input.attack && input.held && !input.dodge && !padBack);

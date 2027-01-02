@@ -169,7 +169,7 @@
   },
   "player/native/control_bindings.h": {
     "from": "native/control_bindings.h",
-    "sha256": "1a849c339dfa7c6edfcd1d7332723e759ea8d85a4499bc6076b1c5240a872299"
+    "sha256": "71e1d513d065514815db7559e88df08a0729f04bd96cdbd5b40a2cac5e49b144"
   },
   "player/native/desktop-move.h": {
     "from": "native/desktop-move.h",

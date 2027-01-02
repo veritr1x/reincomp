@@ -37,6 +37,7 @@ class LinuxDesktopInput {
     bunker::desktop_touch::Pinch pinch;
     bool wasFlying=false;
     bunker::desktop_touch::BattleMouse battleMouse;
+    bunker::desktop_touch::MouseButtons cameraMouse;  // while the free camera is on
     bunker::desktop_touch::BattleRing battleRing;
     BunkerViewPort *view=nullptr;
     bool chordHeld=false,covered=false,storyCovered=false;
@@ -44,7 +45,7 @@ class LinuxDesktopInput {
     int screenSent=0;
     unsigned cursorRevision=0;
     bool remoteProfile=false;
-    bool padBack=false,lastBack=false,walkTurn=false;
+    bool padBack=false,lastBack=false,mouseBack=false,walkTurn=false;
     int ring[3]{-1,-1,0};
     double pointerAway=0;
     free_cam_controls::Controls camera;
@@ -122,15 +123,30 @@ class LinuxDesktopInput {
         }
     }
 
+    // Unity's Linux players count the side buttons from 4, one higher than on Windows: X11's 8 and 9 are 4 and 5.
+    static int unityButton(int input) { return input>=CB_BACK ? input+1 : input; }
+    static unsigned clicks(uint8_t (*read)(int)) {
+        return bunker::desktop_touch::MouseButtons::read([read](int input){ return read(unityButton(input)); });
+    }
+    bool taken(int button) const {
+        for (int input=CB_LEFT; input<=CB_FORWARD; ++input)
+            if (unityButton(input)==button) return battleMouse.consumes(input) || cameraMouse.consumes(input);
+        return false;
+    }
+    // The free camera's mouse buttons, which are the game's while it is off.
+    unsigned cameraButtons() const {
+        return freeCam.active && freeCam.active() ? cb_mouse_used(&play.bindings,CB_CAMERA) : 0;
+    }
     // The free camera (Bunker's free_cam.c), when Pod Programs > Mods allows it. True while the camera is flown:
     // the keys, the wheel and the controller fly it then and are not the game's (free-cam-controls.h says
     // which). The left mouse button still presses the game's buttons.
-    bool fly(bool game,linux_pad::State &pad,Point mouse,bool look,float *wheel,float dt) {
+    bool fly(bool game,linux_pad::State &pad,Point mouse,bool look,float *wheel,float dt,bool inside) {
         if (!freeCam.toggle || !freeCam.active || !freeCam.input) return false;
+        const unsigned pressedMouse=cameraMouse.sample(game && !backgroundInput,CB_CAMERA,inside,clicks(down),clicks(held),cameraButtons());
         const auto pressed=[&](int code){
             const int physical=cb_key(&play.bindings,CB_CAMERA,code);
-            return game && !backgroundInput && physical>=0 && !filterKeyboard.consumes(physical) &&
-                   (key(physical) || (physical==304 && key(303)));
+            return game && !backgroundInput && (cb_mouse_key(&play.bindings,CB_CAMERA,pressedMouse,code) ||
+                   (physical>=0 && !filterKeyboard.consumes(physical) && (key(physical) || (physical==304 && key(303)))));
         };
         auto cameraPad=pad;
         play_controller::remap(cameraPad,play.bindings,CB_CAMERA);
@@ -266,7 +282,7 @@ class LinuxDesktopInput {
             pinch.sample(ready,ctrlWheel ? wheel[1] : 0,at,float(std::max(std::min(w,h),1)),dt,first,second);
             if (ctrlWheel) wheel[0]=wheel[1]=0;
         }
-        const bool flying=fly(!inactive,pad,at,focused && held(1)!=0,wheel,dt);
+        const bool flying=fly(!inactive,pad,at,focused && held(1)!=0,wheel,dt,at.x>=0 && at.x<w && at.y>=0 && at.y<h);
         wasFlying=flying;
 
         play_controller::Frame f;
@@ -285,8 +301,18 @@ class LinuxDesktopInput {
         if (injected) log("automation mouse down=%d held=%d up=%d at=%.0f,%.0f visible=%d phase=%d id=%d",pressed,button,released,
                           at.x,at.y,pointer.visible,int(pointer.touch.phase),mouseId);
         const bool battle=play.combat && play.combat->active(uint64_t(now*1000)) && !play.combat->state.cleared;
-        f.battleButtons=battleMouse.sample(battle && focused && !f.covered && !flying && !mirroredMouse,
-                                           pointer,at,w,h,down(1),held(1),battle?&play.combat->state.bar:nullptr);
+        f.mouseInputs=[&](int scope){
+            float notches=wheel[1]*2.f; // as for the lists (play_controller.h)
+            const bool cleared=scope==CB_REALTIME && !battle;
+            const unsigned pressed=battleMouse.sample(focused && !f.covered && !flying && !mirroredMouse && !cleared,
+                                                      scope,pointer,at,w,h,clicks(down),clicks(held),notches,
+                                                      cb_mouse_used(&play.bindings,scope) & ~cameraButtons(),
+                                                      battle?&play.combat->state.bar:nullptr);
+            // Mouse Back without an action is another Escape, once it is pressed over the game, however short.
+            mouseBack=focused && !f.covered && !battleMouse.consumes(3) && !cameraMouse.consumes(3) &&
+                      (down(unityButton(CB_BACK)) || (mouseBack && held(unityButton(CB_BACK))));
+            return play_controller::Frame::Mouse{pressed,battleMouse.techniques,battleMouse.wheelTaken,mouseBack};
+        };
         f.key=[this,flying](int code){
             return !flying && !filterKeyboard.consumes(code) &&
                    (key(code) || (keyDown && keyDown(code)) || (automated && automation_pointer::keyRead(code,0)));
@@ -352,7 +378,7 @@ class LinuxDesktopInput {
         return [this,&read](State &s){
             sample();
             const int button=static_cast<int32_t>(s.gpr.x0.dword);
-            s.gpr.x0.qword=backgroundInput || covered || storyCovered || battleMouse.consumes(button) ? 0 : read(button);
+            s.gpr.x0.qword=backgroundInput || covered || storyCovered || taken(button) ? 0 : read(button);
         };
     }
     // B is the game's Back, as Escape is: held, pressed this frame or let go this frame.
@@ -411,7 +437,17 @@ public:
         else if (name=="UnityEngine.Screen::get_dpi") dpi=reinterpret_cast<decltype(dpi)>(fn);
         else if (name=="UnityEngine.Time::get_unscaledDeltaTime") delta=reinterpret_cast<decltype(delta)>(fn);
         else if (name=="UnityEngine.Input::get_mousePosition_Injected") position=reinterpret_cast<decltype(position)>(fn);
-        else if (name=="UnityEngine.Input::get_mouseScrollDelta_Injected") scrollDelta=reinterpret_cast<decltype(scrollDelta)>(fn);
+        else if (name=="UnityEngine.Input::get_mouseScrollDelta_Injected") {
+            scrollDelta=reinterpret_cast<decltype(scrollDelta)>(fn);
+            // The game's own lists must not also scroll by a wheel that has an action.
+            return [this](State &s){
+                const auto delta=reinterpret_cast<float *>(s.gpr.x0.qword);
+                scrollDelta(delta);
+                if (!(play.bindings.active & 1u<<CB_COUNT)) return;
+                sample();
+                if (battleMouse.wheelTaken) delta[0]=delta[1]=0;
+            };
+        }
         // Unity's own UI reads the mouse directly; under the pane it must see no button.
         else if (name=="UnityEngine.Input::GetMouseButton") { held=reinterpret_cast<decltype(held)>(fn); return button(held); }
         else if (name=="UnityEngine.Input::GetMouseButtonDown") { down=reinterpret_cast<decltype(down)>(fn); return button(down); }

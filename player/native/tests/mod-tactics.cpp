@@ -181,10 +181,13 @@ int main(int argc,char **argv) {
     bunker::desktop_touch::Contact contact;
     bunker::desktop_touch::BattleMouse mouse;
     contact.sample(1,true,true,false,false,{552,607},{552,607},.02f);
-    assert(mouse.sample(true,contact,{},1280,720,false,false,&d.bar)==QuickBar::key(0));
+    ControlBindings plain{};
+    float wheel=0;
+    auto click=[&]{ return mouse.sample(true,CB_REALTIME,contact,{},1280,720,0,0,wheel,cb_mouse_used(&plain,CB_REALTIME),&d.bar); };
+    assert(!click() && mouse.techniques==QuickBar::key(0));
     assert(!contact.visible && mouse.consumes(0));
     contact.sample(1,false,false,true,false,{552,607},{580,606},.02f);
-    assert(!mouse.sample(true,contact,{},1280,720,false,false,&d.bar));
+    assert(!click() && !mouse.techniques);
     assert(!contact.visible && mouse.consumes(0));
 
     // An A press on the controller ring is a single technique, never a tap

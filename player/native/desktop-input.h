@@ -128,6 +128,7 @@ static void sampleFingers(void (*read)(int,Touch *)){
 static bool padBack, lastBack;
 static bunker::battle::Controls combat;
 static bunker::desktop_touch::BattleMouse battleMouse;
+static bunker::desktop_touch::MouseButtons cameraMouse; // while the free camera is on
 static bunker::desktop_touch::BattleRing battleRing;
 // The game side of the controller's direct buttons (GameAssembly.dll): Bunker's controller code.
 struct PadLink {
@@ -277,11 +278,16 @@ struct FreeCam {
         profilePad=reinterpret_cast<decltype(profilePad)>(GetProcAddress(dll,"DesktopFollowPad"));
         input=reinterpret_cast<void(*)(const float *)>(GetProcAddress(dll,"DesktopFreeCamInput"));
     }
+    // The camera's mouse buttons, which are the game's while it is off.
+    unsigned buttons() const { return active && active() ? cb_mouse_used(&bindings,CB_CAMERA) : 0; }
     // True while the camera is flown: the controller and the wheel are used up here.
-    bool sample(bool game,bool connected,XINPUT_GAMEPAD &pad,Point mouse,bool look,float *wheel,float dt,float dead,bool keyboard){
+    bool sample(bool game,bool connected,XINPUT_GAMEPAD &pad,Point mouse,bool look,float *wheel,float dt,float dead,bool keyboard,bool inside){
         resolve();
         if(!toggle || !active || !input)return false;
-        const auto held=[&](int vk){return game && keyboard && boundKey(CB_CAMERA,vk);};
+        const unsigned pressed=cameraMouse.sample(game && keyboard,CB_CAMERA,inside,cameraMouse.read(mouseDown),cameraMouse.read(mouseHeld),buttons());
+        const auto held=[&](int vk){
+            return game && keyboard && (boundKey(CB_CAMERA,vk) || cb_mouse_key(&bindings,CB_CAMERA,pressed,unityKey(vk)));
+        };
         auto cameraPad=pad;
         mapPad(cameraPad,CB_CAMERA);
         free_cam_controls::Keys keys;
@@ -923,7 +929,8 @@ static void advance(){
     if (!inBattle && !bindings.active) pad.wButtons &= ~battleButtons;
     if(!tuning.touchpad){swipe={};touchpadClick=false;}
     flying=freeCam.sample((gameKeys || backgroundPad) && !storyCovered,padConnected,pad,pos,
-                          gameKeys && mouseHeld(1)!=0,wheel,dt,tuning.dead,gameKeys);
+                          gameKeys && mouseHeld(1)!=0,wheel,dt,tuning.dead,gameKeys,
+                          mouse[0]>=0 && mouse[0]<w && mouse[1]>=0 && mouse[1]<h);
     if(flying){swipe={};touchpadClick=false;}
     // Which screen the game shows decides what X, Y and the D-pad do; a battle rests the ring on the selected character.
     int screen=desktop_pad::Field;
@@ -1062,7 +1069,14 @@ static void advance(){
     static bool walking=false;
     // Poll shortcuts on one clock. Unity can report a delayed key-down after
     // the Win32 release of the same press.
-    const auto heldKey=[&](int vk){return keyboardInput && !flying && boundKey(scope,vk);};
+    float notches=wheel[1];
+    const unsigned mousePressed=battleMouse.sample(keyboardInput && !flying && !suppressMouse && !(inBattle && combat.state.cleared),
+                                                   scope,pointer,{mouse[0],mouse[1]},w,h,cameraMouse.read(mouseDown),cameraMouse.read(mouseHeld),
+                                                   notches,cb_mouse_used(&bindings,scope) & ~freeCam.buttons(),&combat.state.bar);
+    if(!notches)wheel[0]=wheel[1]=0;
+    const auto heldKey=[&](int vk){
+        return keyboardInput && !flying && (boundKey(scope,vk) || cb_mouse_key(&bindings,scope,mousePressed,unityKey(vk)));
+    };
     using Buttons = bunker::battle::Controls;
     unsigned combatKeys=0,padButtons=0;
     if (inBattle) {
@@ -1081,8 +1095,7 @@ static void advance(){
         if (pad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) padButtons |= Buttons::Next;
         if (pad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) padButtons |= Buttons::Target;
     }
-    combatKeys |= battleMouse.sample(inBattle && keyboardInput && !flying && !suppressMouse && !combat.state.cleared,
-                                    pointer,{mouse[0],mouse[1]},w,h,mouseDown(1),mouseHeld(1),&combat.state.bar);
+    combatKeys |= battleMouse.techniques;
     const bool playing=combat.sample(combatNow,fieldInput && !flying,combatKeys,padConnected,padButtons);
     battleRing.sample(&combat,playing && padConnected,padPointer,w,h);
     static bool padHints=false;
@@ -1150,7 +1163,14 @@ static void advance(){
         padLink.request(desktop_pad::A|desktop_pad::Key);
     const ULONGLONG pageEscaped=pageEscapeAt.exchange(0);
     const bool fromPage=keyboardInput && pageEscaped && GetTickCount64()-pageEscaped<500;
-    escapeKey.sample(heldKey(VK_ESCAPE) || fromPage,current,GetTickCount64());
+    // Mouse Back is another Escape: pages that ignore the game's own Back key go back with it too.
+    const bool backWasHeld=mouseBackHeld;
+    const bool backInput=keyboardInput && !battleMouse.consumes(3) && !cameraMouse.consumes(3);
+    const bool backButton=backInput && mouseHeld(3);
+    mouseBackDown=backInput && mouseDown(3);
+    mouseBackHeld=backButton && (backWasHeld || mouseBackDown);
+    mouseBackUp=keyboardInput && (backWasHeld || mouseBackDown) && mouseUp(3);
+    escapeKey.sample(heldKey(VK_ESCAPE) || fromPage || mouseBackDown || mouseBackHeld,current,GetTickCount64());
     // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
     // Both ways go to the game side, which uses the one the list scrolls along (a list that scrolls only
     // sideways takes an amount down when there is none to the right, so the wheel and Page keys move it too).
@@ -1196,11 +1216,6 @@ static void advance(){
     if(screen==desktop_pad::Battle)
         pad.wButtons&=~(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
     if(!fieldInput){skipRequested=false;autoRunRequested=false;pauseRequested=false;}
-    const bool backWasHeld=mouseBackHeld;
-    const bool backButton=keyboardInput && mouseHeld(3);
-    mouseBackDown=keyboardInput && mouseDown(3);
-    mouseBackHeld=backButton && (backWasHeld || mouseBackDown);
-    mouseBackUp=keyboardInput && (backWasHeld || mouseBackDown) && mouseUp(3);
     // Native movement (desktop-move.h, through pad-native.h; native_movement=on or REINCOMP_PAD_MOVE): the
     // game side moves the character from the stick, as a pan with no touch. What it takes is not also a push
     // on the movement finger below. In a real-time battle it goes to the battle's pan listener; the battle
@@ -1338,7 +1353,7 @@ template<int edge> static void key(State &s,void *fn){
         advance();
         if(storyCovered){s.gpr.x0.qword=0;return;}
         bool active=edge==0?padBack:edge==1?padBack&&!lastBack:!padBack&&lastBack;
-        active|=edge==0?mouseBackHeld:edge==1?mouseBackDown:mouseBackUp;
+        if(!padLink.request || !padLink.backs)active|=edge==0?mouseBackHeld:edge==1?mouseBackDown:mouseBackUp;
         const int escape=escapeKey.report(edge,frameNumber,GetTickCount64());
         if(active || escape>=0){s.gpr.x0.qword=active || escape>0;return;}
     }
@@ -1347,9 +1362,19 @@ template<int edge> static void key(State &s,void *fn){
 }
 static void mouseButton(State &s,void *fn){
     // StandaloneInputModule also polls the physical buttons directly.
-    if(tuning.background || combat.state.wave || battleMouse.hidden || storyCovered || (mouseDown && mouseDown(0)))advance();
-    if(backgroundInput || storyCovered || battleMouse.consumes(int(s.gpr.x0.dword))){s.gpr.x0.qword=0;return;}
+    const int button=int(s.gpr.x0.dword);
+    if(tuning.background || combat.state.wave || battleMouse.buttons.hidden || (bindings.active & 1u<<CB_COUNT) || storyCovered ||
+       (mouseDown && mouseDown(0)))advance();
+    if(backgroundInput || storyCovered || battleMouse.consumes(button) || cameraMouse.consumes(button)){s.gpr.x0.qword=0;return;}
     invoke<uint8_t,int32_t>(s,fn);
+}
+// The game's own lists must not also scroll by a wheel that has an action.
+static void wheelDelta(State &s,void *fn){
+    const auto delta=reinterpret_cast<float *>(s.gpr.x0.qword);
+    invoke<void,P>(s,fn);
+    if(!(bindings.active & 1u<<CB_COUNT))return;
+    advance();
+    if(battleMouse.wheelTaken)delta[0]=delta[1]=0;
 }
 static Call bind(const char *keyName,void *fn){
     std::string_view keyNameView(keyName);
@@ -1362,7 +1387,7 @@ static Call bind(const char *keyName,void *fn){
     else if(keyNameView=="UnityEngine.Input::GetMouseButtonDown"){mouseDown=reinterpret_cast<decltype(mouseDown)>(fn);return mouseButton;}
     else if(keyNameView=="UnityEngine.Input::GetMouseButtonUp"){mouseUp=reinterpret_cast<decltype(mouseUp)>(fn);return mouseButton;}
     else if(keyNameView=="UnityEngine.Input::get_mousePosition_Injected")mousePosition=reinterpret_cast<decltype(mousePosition)>(fn);
-    else if(keyNameView=="UnityEngine.Input::get_mouseScrollDelta_Injected")mouseScroll=reinterpret_cast<decltype(mouseScroll)>(fn);
+    else if(keyNameView=="UnityEngine.Input::get_mouseScrollDelta_Injected"){mouseScroll=reinterpret_cast<decltype(mouseScroll)>(fn);return wheelDelta;}
     else if(keyNameView=="UnityEngine.Input::get_mousePresent")return [](State &s,void *original){
         // Global 3.7.1 StandaloneInputModule.Process, immediately after its
         // BaseInput.mousePresent call. Only its idle ProcessMouseEvent raycast

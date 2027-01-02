@@ -1264,6 +1264,10 @@ static void prompts() {
     assert(!std::strcmp(view.padPrompts.cue,"A   DODGE"));
     control_hints::refresh(view,"");
     assert(!std::strcmp(view.padPrompts.dodge,"B") && !std::strcmp(view.keyboard.attack,"J/LMB"));
+    control_hints::refresh(view,"mouse.3.1=0\nmouse.3.3=139\n");
+    assert(!std::strcmp(view.keyboard.attack,"J/LMB") && !std::strcmp(view.keyboard.dodge,"K/MB4"));
+    control_hints::refresh(view,"mouse.3.0=139\nmouse.3.1=0\n");
+    assert(!std::strcmp(view.keyboard.attack,"J") && !std::strcmp(view.keyboard.dodge,"K/LMB"));
 }
 
 int main() {

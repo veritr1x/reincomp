@@ -27,11 +27,18 @@ void refresh(View &view,const char *text) {
         static const char *names[]={"-","X","Y","B","LB","RB","LT","RT","L3","R3","Menu","D-U","D-R","A","D-L","D-D"};
         return names[cb_pad(&b,CB_REALTIME,code)];
     };
+    // A key and the mouse input that does the same.
+    const auto both=[&](char (&out)[16],int code){
+        static const char *names[]={"LMB","RMB","MMB","MB4","MB5","WhU","WhD"};
+        std::string text=key(code);
+        for (int i=0;i<CB_MOUSE;++i) if (cb_mouse(&b,CB_REALTIME,i)==code+CB_KEY) { text+="/"; text+=names[i]; break; }
+        std::snprintf(out,sizeof out,"%s",text.c_str());
+    };
     auto &kb=view.keyboard;
     const std::string move=key('w')+key('a')+key('s')+key('d');
     std::snprintf(kb.move,sizeof kb.move,"%s",move.size()>7 ? "Arrows" : move.c_str());
-    std::snprintf(kb.attack,sizeof kb.attack,"%s/LMB",key('j').c_str());
-    std::snprintf(kb.dodge,sizeof kb.dodge,"%s/RMB",key('k').c_str());
+    both(kb.attack,'j');
+    both(kb.dodge,'k');
     std::snprintf(kb.target,sizeof kb.target,"%s",key('t').c_str());
     std::snprintf(kb.change,sizeof kb.change,"%s / %s",key('q').c_str(),key('e').c_str());
     auto &pad=view.padPrompts;

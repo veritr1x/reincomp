@@ -280,6 +280,12 @@ supported quests. The controls below describe the standard battle system.
 
 Open **Bunker → Pod Programs → Controller** in the new interface. Choose **Field**, **Menus**, **Battle**, **Real-time** or **Camera**, then select the key or button next to an action. Press the new input or pick it on screen. If another action on that tab already uses it, you can swap the two.
 
+On Windows and Linux, the **Mouse** column gives an action a mouse button or a direction of the wheel: right or middle click, the Back or Forward button, wheel up or wheel down. Each tab has its own, so the wheel can change the character in a battle and still scroll lists in the menus. Each input does one action on a tab. Choose **None** to take the mouse off an action.
+
+- Left click taps, so only **Real-time** lets you change it.
+- Mouse Back goes back and the wheel scrolls lists where you gave them no action.
+- The free camera uses the right button to look around and the wheel for its speed. **Camera** offers the middle, Back and Forward buttons.
+
 **Test inputs** checks your draft. **Save changes** applies it when you return to play. **Discard** undoes unsaved edits, and **Reset this tab** restores one set of defaults. When configuring another device, select its platform first. Windows, Linux, Android and iOS each keep their own settings.
 
 Xbox and PlayStation show different names for the same controller buttons. **Basics** lists fixed controls, including the shortcut to open Bunker. Touch and mouse gestures stay available. The illustrated guide and the list below show the defaults.
@@ -299,7 +305,7 @@ Xbox and PlayStation show different names for the same controller buttons. **Bas
   - Battle: LB and RB or Q and E choose a character, and the ring rests on the chosen one. X and Y (Square, Triangle) or 1 and 2 use that character’s weapon skills, RT (R2) or 3 uses the character skill, and LT (L2) or 4 opens the companion skills. D-pad up or F switches Auto, D-pad right or G switches double speed, the right-stick click (R3) or T aims at the next enemy in the order of their panels from the top (after the last, the first again), and Menu or M opens the battle menu.
   - When several controllers are connected, move a stick or press a button on the one you want to use. On Linux, let the sticks return to centre after connecting a controller. The game and Bunker check the device's axes and buttons and ignore motion sensors. If a controller moves things on its own in the Bunker pane on Linux, attach `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP) to your report: it lists the controllers the pane took or skipped and what made each one active.
   - To play with the keyboard and mouse only, open **Bunker → Pod Programs → Controller → Settings**, turn **Gamepad input** off and save. This setting defaults to **On** and takes priority over **Background gamepad input**. **Test inputs** shows stick positions when the browser provides standard gamepad axes.
-  - On Linux the Bunker window draws the ring. Mouse Back and the DualSense touchpad are available on Windows.
+  - On Linux the Bunker window draws the ring. The DualSense touchpad is available on Windows.
 - **Zoom.** On Windows and Linux, hold Ctrl and scroll where the game takes a two-finger pinch, such as the character and costume viewers and full-size pictures. Scroll up to zoom in and down to zoom out.
 - **Free camera.** Enable it under Bunker → Pod Programs → Mods → Camera. In the story's 3D scenes and the 3D Viewer, click **CAM**, press **F6** or press both sticks together to position the camera. Use WASD to move, E/Q to rise or sink, Shift to speed up and the right mouse button to look. Scroll to change speed or hold Alt and scroll to zoom. On a controller, use the sticks to move and look, the triggers to sink and rise and A to speed up.
   - **TURN** (F7 or X) attaches the shot and eases around the character as they turn. A shot from behind stays behind, and a side view stays a side view. Movement uses the game's normal camera direction. **FIXED** (F8 or Y) follows movement while keeping the camera facing the same world direction. Both preserve your offset, pitch and zoom. Movement controls return to the character.

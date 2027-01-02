@@ -546,6 +546,14 @@ void screens() {
     CHECK(r.c.escape(2,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==0 && r.c.escape(1,r.f.frame,r.f.now)==0);
     r.step(.3); r.step(.3); r.f.covered=false; r.step();
     CHECK(r.c.escape(0,r.f.frame,r.f.now)==-1 && requests.size()==4);
+    // Mouse Back is another Escape.
+    bool back=true;
+    r.f.mouseInputs=[&](int){ return play_controller::Frame::Mouse{0,0,false,back}; };
+    r.step();
+    CHECK(requests.size()==5 && requests[4]==(desktop_pad::B|desktop_pad::HostBack) && r.c.escape(1,r.f.frame,r.f.now)==1);
+    back=false; r.step();
+    CHECK(r.c.escape(2,r.f.frame,r.f.now)==1 && requests.size()==5);
+    r.step(.3); r.step(.3); r.f.mouseInputs=nullptr; r.step();
     // Each key of the direct buttons.
     requests.clear(); shown={};
     const int expect[][2]={{'q',desktop_pad::LB},{'e',desktop_pad::RB},{'1',desktop_pad::X},{'2',desktop_pad::Y},{'3',desktop_pad::RT},
@@ -619,6 +627,65 @@ static void pauseKey() {
     r.step(); keys.insert('p'); r.step(); CHECK(pauses==1);
     keys.clear(); r.step(); keys.insert('l'); r.step(); CHECK(pauses==2);
     keys.clear(); requests.clear();
+}
+
+// The mouse in a real-time battle: its inputs do what the Controller page gives them.
+static void battleMouse() {
+    namespace battle=bunker::battle;
+    static int styles;
+    Rig r; r.pad.connected=false;
+    battle::Controls controls;
+    battle::Display display{1,1};
+    battle::Input in;
+    r.c.combat=&controls;
+    r.c.core.camera=[]{ ++styles; };
+    shown.screen=desktop_pad::Battle;
+    const auto press=[&](unsigned mouse) {
+        r.f.mouseInputs=[mouse](int scope){ return play_controller::Frame::Mouse{scope==CB_REALTIME ? mouse : 0}; }; r.step(); in={};
+        controls.frame(&display,&in,uint64_t(r.f.now*1000));
+    };
+    controls.frame(&display,&in,uint64_t(r.f.now*1000)); press(0); press(0);
+    press(1u<<CB_LEFT); CHECK(in.attack && !in.dodge);
+    press(1u<<CB_RIGHT); CHECK(in.dodge);
+    press(0); press(1u<<CB_BACK|1u<<CB_MIDDLE|1u<<CB_WHEEL_UP); CHECK(!in.dodge && !in.change && !styles);
+    press(0); requests.clear();
+    cb_parse(&r.c.bindings,"mouse.3.1=0\nmouse.3.2=131\nmouse.3.3=139\nmouse.3.4=83\nmouse.3.5=145\nmouse.3.9=145\nmouse.3.6=85\n");
+    press(0);
+    press(1u<<CB_RIGHT); CHECK(!in.dodge); press(0);
+    press(1u<<CB_BACK); CHECK(in.dodge); press(0);
+    press(1u<<CB_WHEEL_UP); CHECK(in.change==-1); press(0);
+    press(1u<<CB_WHEEL_DOWN); CHECK(!in.change && !in.techniques && requests.empty()); press(0); // 5 is a technique's: refused
+    press(1u<<CB_MIDDLE); press(1u<<CB_MIDDLE); CHECK(styles==1); press(0);
+    press(1u<<CB_FORWARD); CHECK(asked(desktop_pad::RT|desktop_pad::Key));
+    press(0); requests.clear(); shown={};
+}
+// The same on the other screens, where each has its own.
+static void screenMouse() {
+    Rig r; r.pad.connected=false;
+    unsigned mouse=0; bool wheel=false; int scope=-1;
+    r.f.mouseInputs=[&](int at){ scope=at; return play_controller::Frame::Mouse{mouse,0,wheel}; };
+    const auto press=[&](unsigned inputs) { requests.clear(); mouse=inputs; r.step(); mouse=0; r.step(); };
+    const auto key=[](int button) { return asked(button|desktop_pad::Key); };
+    //  field: right uses, middle auto-runs, back opens the menu     battle: wheel, first skill   menus: wheel, tabs
+    cb_parse(&r.c.bindings,"mouse.0.1=133\nmouse.0.2=146\nmouse.0.3=141\nmouse.1.5=145\nmouse.1.6=133\nmouse.1.1=81\n"
+                           "mouse.2.5=145\nmouse.2.6=133\nmouse.2.0=45\nmouse.4.1=321\n");
+    CHECK(!cb_mouse(&r.c.bindings,CB_MENUS,CB_LEFT) && !cb_mouse(&r.c.bindings,CB_CAMERA,CB_RIGHT)); // taps and looks
+    shown={}; shown.screen=desktop_pad::Field; r.step(); r.step();
+    press(1u<<CB_RIGHT); CHECK(scope==CB_FIELD && key(desktop_pad::RB) && requests.size()==1);
+    press(1u<<CB_MIDDLE); CHECK(asked(desktop_pad::X) && requests.size()==1);
+    press(1u<<CB_BACK); CHECK(key(desktop_pad::Menu) && requests.size()==1);
+    press(1u<<CB_WHEEL_UP); CHECK(requests.empty());
+    shown.screen=desktop_pad::Battle; r.step(); r.step();
+    press(1u<<CB_RIGHT); CHECK(scope==CB_BATTLE && key(desktop_pad::X) && requests.size()==1);
+    press(1u<<CB_WHEEL_DOWN); CHECK(key(desktop_pad::RB) && requests.size()==1);
+    press(1u<<CB_BACK); CHECK(requests.empty());
+    shown.screen=desktop_pad::Menus; r.step(); r.step();
+    press(1u<<CB_WHEEL_UP); CHECK(scope==CB_MENUS && key(desktop_pad::LB) && requests.size()==1);
+    press(1u<<CB_RIGHT); CHECK(requests.empty());
+    // A wheel with an action does not also scroll the list.
+    scrolls.clear(); r.f.wheel=.5f; wheel=true; r.step(); r.f.wheel=0; r.step(); CHECK(scrolls.empty());
+    r.f.wheel=.5f; wheel=false; r.step(); r.f.wheel=0; r.step(); CHECK(scrolls.size()==1);
+    scrolls.clear(); requests.clear(); shown={};
 }
 
 // The native focus and movement (pad-native.h) through the core's game side, as on Windows.
@@ -728,6 +795,8 @@ int main() {
     virtualPad();
     native();
     customBindings();
+    battleMouse();
+    screenMouse();
     pauseKey();
     ringUnderTheLog();
     pointerAside();

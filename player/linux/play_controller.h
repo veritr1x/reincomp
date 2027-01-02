@@ -63,7 +63,11 @@ struct Frame {
     bool story=false;        // what covers it is a story's own screen, such as its log
     Point mouse;             // Unity's mouse position, from the bottom left
     bool mouseUsed=false;    // the mouse moved, pressed or scrolled
-    unsigned battleButtons=0; // mouse presses captured in the real-time arena
+    // The mouse's inputs that act on the screen (control_bindings.h's scope), the technique buttons pressed in
+    // the real-time arena, and whether an action used the wheel up (battle-mouse.h). back: the Back button is down
+    // and has no action.
+    struct Mouse { unsigned pressed=0, techniques=0; bool wheel=false, back=false; };
+    std::function<Mouse(int scope)> mouseInputs;
     float wheel=0;           // Unity's mouseScrollDelta.y
     std::function<bool(int)> key;  // a Unity key held, or pressed during this frame
     bool pageEscape=false;   // Escape pressed in one of the game's pages, which gave the keyboard back (Unity never saw it)
@@ -305,7 +309,10 @@ public:
         latch.begin(bindings,!game ? CB_COUNT : f.flying ? CB_CAMERA : scope,
                     [&](int code){ return f.focused && f.key && (f.key(code) || (code==304 && f.key(303))); });
         if (game && !f.flying) remap(pad,bindings,scope,&latch);
+        const Frame::Mouse clicks=f.mouseInputs ? f.mouseInputs(scope) : Frame::Mouse{};
+        const float wheel=clicks.wheel ? 0 : f.wheel;
         auto read=[&](int code){
+            if (f.focused && cb_mouse_key(&bindings,scope,clicks.pressed,code)) return true;
             const int physical=keyCode(code);
             if (!f.focused || !f.key || physical<0) return false;
             if (physical==Return && (f.key(LeftAlt) || f.key(RightAlt))) return false;
@@ -319,7 +326,7 @@ public:
         using Actions=bunker::battle::Controls;
         if (combat) {
             const auto now=uint64_t(f.now*1000);
-            unsigned keys=f.focused ? f.battleButtons : 0,buttons=0;
+            unsigned keys=f.focused ? clicks.techniques : 0,buttons=0;
             for (int i=0;i<4;++i) if (combat->state.bar.slots[i].label[0] && read('5'+i))
                 keys|=bunker::battle::QuickBar::key(i);
             const struct { int key,button; unsigned bit; } bindings[]={
@@ -434,7 +441,7 @@ public:
         // Enter confirms as A does (not with Alt: Alt+Enter is the window's), and Esc also closes an item's pop-up.
         if (enterKey.sample(game,false,(key(Return) || key(KeypadEnter)) && !key(LeftAlt) && !key(RightAlt),false))
             request(desktop_pad::A|desktop_pad::Key);
-        escapeKey.sample(core,(game && key(Escape)) || (f.focused && f.pageEscape),f.frame,f.now);
+        escapeKey.sample(core,(game && (key(Escape) || clicks.back)) || (f.focused && f.pageEscape),f.frame,f.now);
 
         // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
         Point left_stick=connected && game ? bunker::desktop_touch::thumb(pad.lx,up_positive(pad.ly),7849*tuning.dead) : Point{};
@@ -447,8 +454,8 @@ public:
             if (pageUp.sample(game,false,key(PageUp),false)) downward-=.9f;
             // This Unity Linux player reports half a unit per wheel notch.
             // Passing it through unchanged makes a quick spin look like a held stick.
-            const bool wheelEnabled=f.focused && game && !f.flying && !downward && (!f.mouseUsed || f.wheel);
-            downward+=listWheel.sample(wheelEnabled,f.wheel*2.f,place);
+            const bool wheelEnabled=f.focused && game && !f.flying && !downward && (!f.mouseUsed || wheel);
+            downward+=listWheel.sample(wheelEnabled,wheel*2.f,place);
             if (game && screen==desktop_pad::Menus) {
                 Point axis=left_stick;
                 if (up) axis.y=1;

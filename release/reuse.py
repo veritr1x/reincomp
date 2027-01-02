@@ -66,11 +66,13 @@ ADAPTER = {
                  'player/linux/desktop_input.h', 'player/linux/play_controller.h', 'player/linux/linux_pad.h',
                  'player/linux/game_assembly.cpp',      # runs the callbacks of the player's code in the game's own code
                  'player/native/pad-native.h', 'player/native/desktop-focus.h', 'player/native/desktop-skip.h',
+                 'player/native/battle-mouse.h', 'player/native/control_bindings.h', 'player/native/control_hints.h',
                  # what the player draws and does in a real-time battle, and the calls into it each frame
                  'host/real_time_art.h', 'host/real_time_camera.h', 'host/real_time_scene.h', 'host/real_time_view.h',
                  'player/native/native-frame-log.h', 'player/linux/play_core.cpp', 'player/linux/header_button.cpp'),
     'bunker': ('native/ui/story_*', 'native/battle/battle_mods*', 'native/real_time/*',
-               'native/input/controller_*', 'native/input/mobile_bindings.h', 'native/input/pad-native.h',
+               'native/input/controller_*', 'native/input/control_bindings.h', 'native/input/mobile_bindings.h',
+               'native/input/pad-native.h',
                'native/input/desktop-focus.h', 'native/input/desktop-skip.h'),
 }
 # Compiled into bunker-window, the program that shows the Bunker over the game on Linux.
