@@ -5,6 +5,7 @@
 #include "program-source.h"
 #include "registry-file.h"
 #include "shader-build-windows.h"
+#include "shared-folders.h"
 #include "unity-semaphores.h"
 #include "script-lookup-windows.h"
 
@@ -23,10 +24,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
     // Unity startup can occupy the translated IL2CPP image's range, on Proton
     // and on Windows (the game then stops with exit status 130). Load the guest
     // runtime first so it can reserve both fixed-address images.
-    if (!LoadLibraryExW(L"GuestRuntime.dll", nullptr, search)) {
+    const auto runtime = LoadLibraryExW(L"GuestRuntime.dll", nullptr, search);
+    if (!runtime) {
         std::fprintf(stderr, "Could not load GuestRuntime.dll (Windows error %lu)\n", GetLastError());
         return 1;
     }
+    if (!shared_folders::install(runtime))
+        std::fprintf(stderr, "The game's new folders stay closed to other Windows accounts\n");
     gpu_choice::install(std::getenv("REINCOMP_GPU"), NvOptimusEnablement, AmdPowerXpressRequestHighPerformance);
     auto unity = LoadLibraryExW(L"UnityPlayer.dll", nullptr, search);
     using UnityMain = int (WINAPI *)(HINSTANCE, HINSTANCE, PWSTR, int);

@@ -77,12 +77,13 @@ class Sources(Folder):
                      'third_party/dlss/LICENSE.txt'):
             self.assertTrue(inside('reincomp', name), name)
         for name in ('player/linux/shader-builder.cpp', 'player/native/shader-build.h', 'player/native/shader-build-windows.h',
-                     'player/native/shader-draw.h', 'player/native/program-source.h', 'player/native/player-entry.cpp'):
+                     'player/native/shader-draw.h', 'player/native/program-source.h', 'player/native/player-entry.cpp',
+                     'player/native/shared-folders.h'):
             self.assertFalse(inside('reincomp', name), name)
         # Only the two programs that every release builds may use them.
         users = {path.name for path in (reuse.ROOT/'player').glob('*/*') if path.suffix in ('.h', '.cpp', '.c', '.inc') and
                  any(f'{name}.h"' in path.read_text(encoding='utf-8')
-                     for name in ('shader-build', 'shader-build-windows', 'shader-draw', 'program-source'))}
+                     for name in ('shader-build', 'shader-build-windows', 'shader-draw', 'program-source', 'shared-folders'))}
         self.assertEqual(users, {'shader-build.h', 'shader-build-windows.h', 'player-entry.cpp', 'shader-builder.cpp'})
         for name in ('native/display_patch.c', 'field_vm/src/lib.rs', 'android/tools/game_patch.py', 'scripts/flat_native.py',
                      'android/summon-search.json', 'patches/110-lunar-tear-guerrilla.patch'):

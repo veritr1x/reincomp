@@ -36,6 +36,10 @@ above the dated sections it holds.
 - Some newer cards, such as the RX 7600 and RX 7800 XT, need up to 0.1 seconds to load each effect that was saved for them. That made loading screens longer and the game stutter. **Prepare shaders** now times your card once. If loading is slow, the game builds its effects from their source instead, which was much faster in the logs we have from both cards. The first start prepares all effects again, which can take several minutes. We have no such card to test with, so please tell us in [issue 61](https://github.com/veritr1x/reincomp/issues/61) or [issue 48](https://github.com/veritr1x/reincomp/issues/48) whether it helps.
 - Short hitches in a fight can still happen, mostly the first time an effect is shown.
 
+### After installing Windows again
+
+- The game starts again after you reinstall Windows, or with its disk in another computer. Only the Windows account that first played could open the game's downloads, so a new account waited on a loading screen for ever. New downloads no longer belong to one account. The launcher sets the old ones aside, and the game makes them again from your own files. Your save is not touched.
+
 ### Updating on Windows and Linux
 
 - One **Update** button installs the new version. A single progress bar shows the whole download in MB with the time left, and **Cancel** stops it before anything is replaced.

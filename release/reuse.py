@@ -50,6 +50,7 @@ OUTSIDE = {
                  'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs',
                  'player/native/shader-build.h', 'player/native/shader-build-windows.h', 'player/native/shader-draw.h',
                  'player/linux/shader-builder.cpp', 'player/native/player-entry.cpp', 'player/native/program-source.h',
+                 'player/native/shared-folders.h',
                  'player/native/automate.py'),         # drives a running player; no player contains it
     'bunker': ('*.md', 'VERSION', '.github/*', 'docs/*', 'app/*', 'ios/*', 'overlays/*', 'translations/*', 'web/*',
                'windows/*', '*/tests/*', 'android/app/*',

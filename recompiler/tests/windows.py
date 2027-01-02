@@ -55,6 +55,7 @@ CASES = (
     ("-O2 -static -DREINCOMP_JP " + PLAYER + "battle-results.cpp",),
     ("-O2 -static " + PLAYER + "field-load-queue.cpp",),
     ("-O2 -static " + PLAYER + "unity-semaphores.cpp -lsynchronization",),
+    ("-O2 -static -municode " + PLAYER + "shared-folders.cpp -lsynchronization", FOLDER),
     ("-O2 -static " + PLAYER + "bone-chains.cpp",),
     ("-O2 -static " + PLAYER + "lookups.cpp",),
     ("-O2 -static " + RUNTIME + PLAYER + "gc-mark.cpp",),

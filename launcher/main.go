@@ -566,6 +566,10 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 	}
 
+	if err := reopenDownloads(data, log); err != nil {
+		return err
+	}
+
 	var octoLibrary string
 	if desktop && host == "" {
 		helper := filepath.Join(root, "game", "octo_cache.py")
