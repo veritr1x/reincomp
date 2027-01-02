@@ -339,10 +339,10 @@ class Assembly {
         };
     }
     uint64_t runCallback(addr_t pc,const std::vector<addr_t> &args) {
-        Args values{};
-        if (args.size() > values.size()) fail("unexpected guest callback argument count");
-        std::copy(args.begin(), args.end(), values.begin());
-        return run(pc,values);
+        std::array<uint64_t,8> x{}; // every register that carries a game function's arguments
+        if (args.size() > x.size()) fail("unexpected guest callback argument count");
+        std::copy(args.begin(), args.end(), x.begin());
+        return run(pc,{x[0],x[1],x[2],x[3],x[4],x[5]},x[6],x[7]);
     }
 public:
     Assembly() : libc([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);}) {
@@ -556,7 +556,7 @@ public:
         if (!local.execution) local.execution=std::make_shared<GuestThread>(signals,collector,local);
         return *static_cast<GuestThread *>(local.execution.get());
     }
-    uint64_t run(addr_t pc, const Args &args) {
+    uint64_t run(addr_t pc, const Args &args, uint64_t x6 = 0, uint64_t x7 = 0) {
         auto &thread=guestThread();
         // Unity calls into the game about a thousand times a frame (each script's
         // Update among them): initialise the State once, from the caller's when
@@ -568,6 +568,7 @@ public:
         state.gpr.x30.qword = bunker::windows::GuestThreadReturnAddress();
         state.gpr.x0.qword=args[0]; state.gpr.x1.qword=args[1]; state.gpr.x2.qword=args[2];
         state.gpr.x3.qword=args[3]; state.gpr.x4.qword=args[4]; state.gpr.x5.qword=args[5];
+        state.gpr.x6.qword=x6; state.gpr.x7.qword=x7;
         native_gc::GuestScope invocation(thread.roots->depth);
         runtime.Run(state,pc);
         return state.gpr.x0.qword;

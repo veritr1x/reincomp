@@ -64,6 +64,7 @@ ADAPTER = {
                  'player/native/pointer-aside.h', 'host/web_controller.h', 'host/bunker_navigation.h',
                  'host/bunker_view.cpp',
                  'player/linux/desktop_input.h', 'player/linux/play_controller.h', 'player/linux/linux_pad.h',
+                 'player/linux/game_assembly.cpp',      # runs the callbacks of the player's code in the game's own code
                  'player/native/pad-native.h', 'player/native/desktop-focus.h', 'player/native/desktop-skip.h',
                  # what the player draws and does in a real-time battle, and the calls into it each frame
                  'host/real_time_art.h', 'host/real_time_camera.h', 'host/real_time_scene.h', 'host/real_time_view.h',
