@@ -200,6 +200,34 @@ class ShaderBuild(unittest.TestCase):
         self.assertIn("kept 127", self.calls())
         self.assertNotIn("fullscreen depth", self.calls())
 
+    def test_a_card_that_loads_slowly_gets_every_program_from_its_source_and_drawn(self):
+        rows = [(f"v{i}", "f", "in_POSITION0") for i in range(100)]
+        rows[7], rows[70] = ("refuse", "f", "in_POSITION0"), ("ui", "f", "in_POSITION0 in_COLOR0 in_TEXCOORD0")
+        child = self.start(library(rows), "", "source")
+        # Progress of a version that kept the programs, or drew none, does not count.
+        self.assertEqual(child.stdout.readline(), "driver Vendor | Card | 4.5 | first draw 4\n")
+        self.assertRegex(child.stdout.readline(), r"^sample \d+ 100\n$")
+        sample = self.calls()
+        # The driver is waited for before it holds the draws of many programs.
+        self.assertEqual([line for line in sample if line.startswith("finish")], ["finish, 0 left"] * 5)
+        child.stdin.write("build 30\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        built = self.calls()[len(sample):]
+        self.assertEqual([line.split()[0] for line in built if line.startswith("V:")], [f"V:{row[0]}" for row in rows[30:]])
+        self.assertEqual(built.count("fullscreen depth"), 69)
+        self.assertEqual(built.count("fullscreen color"), 69)
+        self.assertEqual([line for line in built if line.startswith("finish")], ["finish, 0 left"] * 6)
+        self.assertFalse(any(line.startswith(("kept", "loaded")) for line in self.calls()))
+
+    def test_without_draws_a_card_that_loads_slowly_still_gets_every_program(self):
+        child = self.start(library([("v", "f", "in_POSITION0")] * 40), "glDrawArrays", "source")
+        child.stdout.readline(), child.stdout.readline()
+        child.stdin.write("build 0\n")
+        self.assertEqual(child.stdout.readlines()[-1], "done 0\n")
+        self.assertEqual((child.wait(10), child.stderr.read()), (0, ""))
+        self.assertFalse(any(line.startswith("fullscreen") for line in self.calls()))
+
     def test_it_stops_when_its_input_closes(self):
         child = self.start(library([(f"slow{n}", "fragment", "") for n in range(2000)]))
         child.stdout.readline(), child.stdout.readline()

@@ -39,8 +39,8 @@ sys.path[:0] = [str(ROOT/'build'), str(ROOT/'player/native'), str(ROOT/'recompil
 
 # Not part of the game code. Patterns match whole paths, and * crosses folders.
 OUTSIDE = {
-    # The last two lines are the program that hands the game's shaders to the driver, which every release builds
-    # again: in WindowsPlayer.exe on Windows, and tools/shader-builder on Linux.
+    # The last three lines are WindowsPlayer.exe, which starts the game on Windows and hands its shaders to the
+    # driver, and tools/shader-builder, which does that on Linux. Every release builds both again.
     'reincomp': ('*.md', '.github/*', 'docs/*', 'release/*', 'launcher/*', 'switch/*', '*/tests/*',
                  'release.lock.json', 'bunker.lock.json', 'bunker.shared.json',
                  'build/offline_builder/*', 'build/recomplauncher/*', 'build/desktop_release.py',
@@ -49,7 +49,7 @@ OUTSIDE = {
                  'player/native/resource-setup.*', 'player/native/resource_setup.py',
                  'recompiler/web/compiler.mjs', 'recompiler/web/package-exe.mjs',
                  'player/native/shader-build.h', 'player/native/shader-build-windows.h', 'player/native/shader-draw.h',
-                 'player/linux/shader-builder.cpp',
+                 'player/linux/shader-builder.cpp', 'player/native/player-entry.cpp', 'player/native/program-source.h',
                  'player/native/automate.py'),         # drives a running player; no player contains it
     'bunker': ('*.md', 'VERSION', '.github/*', 'docs/*', 'app/*', 'ios/*', 'overlays/*', 'translations/*', 'web/*',
                'windows/*', '*/tests/*', 'android/app/*',

@@ -1,11 +1,12 @@
 // shader-build.h with a made-up OpenGL driver, for test_shader_build.py:
-//   shader-build LIBRARY CALLS [MISSING [draw | store | battle | cached | skip]]
+//   shader-build LIBRARY CALLS [MISSING [draw | store | battle | cached | skip | source]]
 // It writes each program that reaches the driver to CALLS and lacks the
 // function MISSING. A vertex shader with "refuse" does not link, and one with
 // "slow" takes 20 ms. "draw" first draws every program as prepareBinaries
 // (shader-build-windows.h) does the battle programs, and "store" keeps the
 // programs itself, where every fifth one already is. "battle" warms the
 // first four, "cached" already has them all, "skip" takes longer to draw.
+// "source" is a card that loads saved programs slowly.
 #include "../shader-build.h"
 #include <cassert>
 #include <map>
@@ -187,6 +188,7 @@ int main(int count, char **args) {
         return function == functions.end() || (count > 3 && function->first == args[3]) ? nullptr : function->second;
     }, [&](const shader_build::Library &library, const shader_build::Functions &, auto, const std::string &driver) {
         shader_build::Store store;
+        store.fromSource = mode == "source";
         if (mode != "store" && mode != "battle" && mode != "cached" && !slowDraw) return store;
         assert(driver == "Vendor | Card | 4.5");
         store.line = "new\n";

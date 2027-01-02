@@ -73,15 +73,16 @@ class Sources(Folder):
                      'recompiler/native/compile.mjs', 'recompiler/native/profile-global.json', 'recompiler/web/translate.mjs',
                      'recompiler/lift_all.py', 'player/native/engine-calls.cpp', 'player/native/fsr31.cpp', 'build/build.py',
                      'player/linux/build_game_assembly.py', 'player/linux/native_gc.cpp', 'player/native/battle-programs.h',
-                     'player/native/player-entry.cpp', 'player/linux/upscalers.py', 'player/linux/bunker_window/window.c',
+                     'player/linux/upscalers.py', 'player/linux/bunker_window/window.c',
                      'third_party/dlss/LICENSE.txt'):
             self.assertTrue(inside('reincomp', name), name)
         for name in ('player/linux/shader-builder.cpp', 'player/native/shader-build.h', 'player/native/shader-build-windows.h',
-                     'player/native/shader-draw.h'):
+                     'player/native/shader-draw.h', 'player/native/program-source.h', 'player/native/player-entry.cpp'):
             self.assertFalse(inside('reincomp', name), name)
         # Only the two programs that every release builds may use them.
         users = {path.name for path in (reuse.ROOT/'player').glob('*/*') if path.suffix in ('.h', '.cpp', '.c', '.inc') and
-                 any(f'shader-{name}.h"' in path.read_text(encoding='utf-8') for name in ('build', 'build-windows', 'draw'))}
+                 any(f'{name}.h"' in path.read_text(encoding='utf-8')
+                     for name in ('shader-build', 'shader-build-windows', 'shader-draw', 'program-source'))}
         self.assertEqual(users, {'shader-build.h', 'shader-build-windows.h', 'player-entry.cpp', 'shader-builder.cpp'})
         for name in ('native/display_patch.c', 'field_vm/src/lib.rs', 'android/tools/game_patch.py', 'scripts/flat_native.py',
                      'android/summon-search.json', 'patches/110-lunar-tear-guerrilla.patch'):

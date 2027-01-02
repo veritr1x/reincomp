@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "gpu-choice.h"
+#include "program-source.h"
 #include "registry-file.h"
 #include "shader-build-windows.h"
 #include "unity-semaphores.h"
@@ -40,5 +41,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
         std::fprintf(stderr, "Unity keeps its original script search\n");
     if (!unity_semaphores::install(unity))
         std::fprintf(stderr, "Unity keeps the semaphores of Windows\n");
+    if (!program_source::install(unity))
+        std::fprintf(stderr, "Unity keeps loading saved shader programs\n");
     return start(instance, previous, commandLine, show);
 }

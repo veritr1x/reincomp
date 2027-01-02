@@ -7,6 +7,7 @@
 #include <winioctl.h>
 #include "shader-build.h"
 #include "battle-programs.h"
+#include "program-source.h"
 
 namespace shader_build {
 inline uint64_t fingerprint(const Library &library, size_t index) {
@@ -72,13 +73,72 @@ inline void writeBinary(const Functions &gl, PFNGLGETPROGRAMBINARYPROC binary, G
     }
 }
 
+// How long this driver takes to load a saved program, in microseconds, or -1.
+// Takes the first few of FOLDER, in a process that did not build them.
+constexpr size_t fewLoads = 8;
+template<class Get>
+long timeLoads(const Functions &gl, Get get, const battle_programs::fs::path &folder) {
+    PFNGLPROGRAMBINARYPROC load;
+    if (!get(load, "glProgramBinary")) return -1;
+    std::chrono::steady_clock::duration took{};
+    long loaded = 0;
+    for (const auto &[name, file] : battle_programs::list(folder)) {
+        const auto program = battle_programs::Binary::read(folder / name);
+        if (!program) continue;
+        const GLuint id = gl.createProgram();
+        GLint linked = 0;
+        const auto start = std::chrono::steady_clock::now();
+        load(id, program.format, program.bytes.data(), GLsizei(program.bytes.size()));
+        gl.getProgramiv(id, GL_LINK_STATUS, &linked);
+        if (linked) took += std::chrono::steady_clock::now() - start;
+        gl.deleteProgram(id);
+        if (linked && ++loaded == fewLoads) break;
+    }
+    return loaded ? long(std::chrono::duration_cast<std::chrono::microseconds>(took).count() / loaded) : -1;
+}
+
+// Runs this program once more, for timeLoads. Its exit status is the answer.
+constexpr wchar_t timeLoadsOf[] = L"REINCOMP_TIME_LOADS";
+constexpr DWORD loadsTimed = 1000;
+inline long loadsInNewProcess(const battle_programs::fs::path &folder) {
+    wchar_t self[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
+    if (!n || n >= MAX_PATH) return -1;
+    std::wstring command = L"\"" + std::wstring(self) + L"\"";
+    STARTUPINFOW start{};
+    start.cb = sizeof start;
+    PROCESS_INFORMATION child{};
+    // A card chosen in Display has a temporary folder of its own (gpu-choice.h), which the new process finds again.
+    const auto temp = folder.parent_path();
+    const bool own = !temp.filename().wstring().rfind(L"reincomp-", 0);
+    if (own) SetEnvironmentVariableW(L"TMP", temp.parent_path().c_str());
+    SetEnvironmentVariableW(timeLoadsOf, folder.c_str());
+    const bool started = CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &child);
+    SetEnvironmentVariableW(timeLoadsOf, nullptr);
+    if (own) SetEnvironmentVariableW(L"TMP", temp.c_str());
+    if (!started) return -1;
+    DWORD status = 0;
+    if (WaitForSingleObject(child.hProcess, 30000) != WAIT_OBJECT_0) TerminateProcess(child.hProcess, 0);
+    else GetExitCodeProcess(child.hProcess, &status);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return status >= loadsTimed && status < 1u << 30 ? long(status - loadsTimed) : -1;
+}
+
 // Radeon can return a smaller binary from its own cache that compiles on
 // first use. Build each program as a new one and save the result for Unity
 // (battle-programs.h). Even these binaries can still need a first draw on
 // some cards. DRIVER names the card, its driver and its version.
+//
+// Where loading saved programs is slow in itself, the store only names that:
+// the driver's own cache then gets every program, drawn once (program-source.h).
+// SLOWLOAD lies far from both kinds: 1 ms on RDNA 2, and 68 and 107 ms on an
+// RX 7800 XT and an RX 7600.
+constexpr long slowLoad = 20000;
 template<class Get>
 Store completePrograms(const Library &library, const Functions &gl, Get get, const std::string &driver,
-                       const battle_programs::fs::path &folder = battle_programs::directory()) {
+                       const battle_programs::fs::path &folder = battle_programs::directory(),
+                       const std::function<long(const battle_programs::fs::path &)> &timed = loadsInNewProcess) {
     namespace fs = battle_programs::fs;
     PFNGLGETPROGRAMBINARYPROC binary;
     PFNGLPROGRAMBINARYPROC load;
@@ -86,22 +146,37 @@ Store completePrograms(const Library &library, const Functions &gl, Get get, con
     if (driver.rfind("ATI Technologies Inc.", 0) || folder.empty() || !get(binary, "glGetProgramBinary") ||
         !get(load, "glProgramBinary") || !get(error, "glGetError") || unityName(library, 0).empty()) return {};
     std::error_code bad;
+    const auto source = program_source::mark(folder);
     // What earlier drivers and versions left would never be used again.
     for (const auto &other : fs::directory_iterator(folder.parent_path(), bad)) {
         const auto name = other.path().filename().wstring();
-        if (!name.rfind(L"reincomp-gl-", 0) && name.rfind(L"reincomp-gl-nv-", 0) && other.path() != folder)
+        if (!name.rfind(L"reincomp-gl-", 0) && name.rfind(L"reincomp-gl-nv-", 0) && other.path() != folder && other.path() != source)
             fs::remove_all(other.path(), bad);
     }
     // One driver serves several cards and takes only the binaries of the same one.
-    const auto stamp = folder / "driver";
-    std::string of(driver.size() + 1, '\0');
-    if (auto file = _wfopen(stamp.c_str(), L"rb")) {
+    const auto names = [&](const fs::path &path) {
+        std::string of(driver.size() + 1, '\0');
+        auto file = _wfopen(path.c_str(), L"rb");
+        if (!file) return false;
         of.resize(std::fread(of.data(), 1, of.size(), file));
         std::fclose(file);
-    }
-    if (of != driver) fs::remove_all(folder, bad);
+        return of == driver;
+    };
+    const auto sign = [&](const fs::path &path) {
+        auto file = _wfopen(path.c_str(), L"wb");
+        if (!file) return false;
+        const bool ok = std::fwrite(driver.data(), 1, driver.size(), file) == driver.size();
+        return !std::fclose(file) && ok;
+    };
+    Store fromSource;
+    fromSource.fromSource = true;
+    if (names(source)) return fromSource;
+    DeleteFileW(source.c_str());
+    const auto stamp = folder / "driver";
+    const bool fresh = !names(stamp);
+    if (fresh) fs::remove_all(folder, bad);
     if (!CreateDirectoryW(folder.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return {};
-    if (of != driver) {
+    if (fresh) {
         // All of the programs are half a gigabyte. NTFS packs new files in here to less than half of that.
         const HANDLE opened = CreateFileW(folder.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -111,10 +186,7 @@ Store completePrograms(const Library &library, const Functions &gl, Get get, con
             DeviceIoControl(opened, FSCTL_SET_COMPRESSION, &format, sizeof format, nullptr, 0, &none, nullptr);
             CloseHandle(opened);
         }
-        auto file = _wfopen(stamp.c_str(), L"wb");
-        if (!file) return {};
-        const bool ok = std::fwrite(driver.data(), 1, driver.size(), file) == driver.size();
-        if (std::fclose(file) || !ok) return {};
+        if (!sign(stamp)) return {};
     }
     const bool room = fs::space(folder, bad).available >= 1ull << 30 && !bad;
     FILETIME now;
@@ -123,7 +195,7 @@ Store completePrograms(const Library &library, const Functions &gl, Get get, con
     char line[80];
     std::snprintf(line, sizeof line, "#define REINCOMP_NEW_%08lx%08lx_%lx\n", now.dwHighDateTime, now.dwLowDateTime,
                   GetCurrentProcessId());
-    return {line, [&library, &gl, load, error, folder](size_t index) -> GLuint {
+    Store store{line, [&library, &gl, load, error, folder](size_t index) -> GLuint {
         const auto path = folder / unityName(library, index);
         const auto program = battle_programs::Binary::read(path);
         if (!program) return 0;
@@ -140,7 +212,30 @@ Store completePrograms(const Library &library, const Functions &gl, Get get, con
     }, [&library, &gl, binary, folder, room](size_t index, GLuint program) {
         // A truncated file also counts as a miss. Replace it only once the new binary is on disk.
         if (room) writeBinary(gl, binary, program, folder / unityName(library, index), MOVEFILE_REPLACE_EXISTING);
-    }, of != driver};
+    }, fresh};
+    // Once for each card and driver, with programs of this run or an earlier one.
+    const auto tried = folder / "timed";
+    if (!names(tried)) {
+        Builder builder{library, gl, {}, nullptr, &store};
+        const size_t count = library.programs.size(), few = std::min(count, fewLoads);
+        if (battle_programs::list(folder).size() < few) {
+            for (size_t i = 0; i < few; ++i) builder.link(i * count / few);
+            builder.finish();
+        }
+        const long us = timed(folder);
+        char said[96];
+        std::snprintf(said, sizeof said, "loads %ld us each from saved programs%s\n", us, us > slowLoad ? ", so the game links from source" : "");
+        say(us < 0 ? "loads were not timed\n" : said);
+        if (us > slowLoad && sign(source)) {
+            // Unity's caches hold the same files, under the names of both editions (battle-programs.h).
+            fs::remove_all(folder, bad);
+            for (const auto company : {L"SQUARE ENIX Co_,Ltd_", L"SQUARE ENIX Co_,Ltd_ (JP)"})
+                fs::remove_all(folder.parent_path() / company / L"Nier Reincarnation" / L"UnityShaderCache", bad);
+            return fromSource;
+        }
+        if (us >= 0) sign(tried);
+    }
+    return store;
 }
 
 template<class Get>
@@ -201,10 +296,20 @@ inline int runOnWindows(const wchar_t *library) {
         std::fprintf(stderr, "Shaders: no OpenGL 4.5 (Windows error %lu)\n", GetLastError());
         return 1;
     }
-    const int result = run(_wfopen(library, L"rb"), [&](const char *name) {
+    const auto find = [&](const char *name) {
         const auto function = reinterpret_cast<void *>(wglGetProcAddress(name));
         return function ? function : reinterpret_cast<void *>(GetProcAddress(gl, name));  // OpenGL 1.1's own
-    }, [](Library &programs, const Functions &functions, auto get, const std::string &driver) {
+    };
+    if (const wchar_t *folder = _wgetenv(timeLoadsOf)) {
+        Functions functions;
+        const auto get = [&](auto &function, const char *name) {
+            function = reinterpret_cast<std::decay_t<decltype(function)>>(find(name));
+            return function != nullptr;
+        };
+        const long us = functions.load(get) ? timeLoads(functions, get, folder) : -1;
+        return us < 0 ? 1 : int(loadsTimed + std::min(us, 1L << 29));
+    }
+    const int result = run(_wfopen(library, L"rb"), find, [](Library &programs, const Functions &functions, auto get, const std::string &driver) {
         auto store = completePrograms(programs, functions, get, driver);
         if (GetModuleHandleW(L"atio6axx.dll") && !GetModuleHandleW(L"nvoglv64.dll"))
             store.battle = prioritizeBattle(programs, battle_programs::profile);

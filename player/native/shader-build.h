@@ -109,6 +109,7 @@ struct Store {
     std::function<void(size_t, GLuint)> keep;  // a linked program
     bool empty = false;                        // the previous store is gone
     size_t battle = 0;                         // matching programs moved to the front
+    bool fromSource = false;                   // none is kept: the driver's own cache gets each program, drawn once
 };
 
 inline std::atomic<bool> stopped{false};
@@ -118,6 +119,10 @@ inline std::atomic<bool> stopped{false};
 // on AMD and crashed NVIDIA's driver.
 struct Builder {
     static constexpr size_t ahead = 8;
+    // A linked program can still have up to six first draws queued in the
+    // Radeon driver, and deleting it does not wait for them. Without a limit
+    // the launcher hears nothing for a minute and ends this program.
+    static constexpr size_t drawBatch = 16;
     const Library &library;
     const Functions &gl;
     struct Pending {
@@ -268,19 +273,24 @@ int run(std::FILE *from, Find find, Open open = {}, Prepare prepare = {}) {
     const Store store = open(library, gl, get, driver);
     // The launcher keys its progress by this line, so programs that only the
     // driver's cache holds from an earlier version don't count as prepared.
-    std::snprintf(line, sizeof line, "driver %s%s\n", driver.c_str(), store.keep ? " | complete programs 1" : "");
+    std::snprintf(line, sizeof line, "driver %s%s\n", driver.c_str(),
+                  store.keep ? " | complete programs 1" : store.fromSource ? " | first draw 4" : "");
     say(line);
     prepare(library, gl, get);
 
-    Builder builder{library, gl, {}, nullptr, store.keep ? &store : nullptr};
+    FirstDraw draw{};
+    const bool drawAll = store.fromSource && draw.prepare(get);
+    Builder builder{library, gl, {}, drawAll ? &draw : nullptr, store.keep ? &store : nullptr};
     using Clock = std::chrono::steady_clock;
     const size_t count = library.programs.size(), few = std::min<size_t>(count, 64);
     const auto start = Clock::now();
     size_t hits = 0;
-    for (size_t i = 0; i < few; ++i) hits += builder.add(i * count / few);
+    for (size_t i = 0; i < few; ++i) {
+        hits += builder.add(i * count / few);
+        if (drawAll && (i + 1) % Builder::drawBatch == 0) builder.finish();
+    }
     builder.finish();
     const auto took = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
-    FirstDraw draw{};
     const bool warm = builder.store && store.battle && draw.prepare(get);
     if (builder.store && (warm || store.empty || hits == few))
         std::snprintf(line, sizeof line, "sample %lld %zu %zu%s\n", static_cast<long long>(took / few), count,
@@ -301,6 +311,11 @@ int run(std::FILE *from, Find find, Open open = {}, Prepare prepare = {}) {
     auto told = Clock::now();
     while (next < count && !stopped) {
         builder.add(next++);
+        // A start that is cut short goes on from programs whose draws are done.
+        if (drawAll) {
+            if (next % Builder::drawBatch) continue;
+            builder.finish();
+        }
         if (Clock::now() - told < std::chrono::milliseconds(100)) continue;
         told = Clock::now();
         std::snprintf(line, sizeof line, "built %zu\n", builder.waiting.empty() ? next : builder.waiting.front().index);
