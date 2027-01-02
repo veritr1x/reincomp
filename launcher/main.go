@@ -193,6 +193,9 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 	desktop := nativeErr == nil
 	if desktop {
 		game = player
+		if e = finishManagedUpdate(root); e != nil {
+			return e
+		}
 	}
 	server := filepath.Join(root, "server", "bunker-server.exe")
 	for _, f := range []string{game, server} {
